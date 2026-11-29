@@ -156,7 +156,8 @@ export function typedExtents(prompt: string): TypedExtents | null {
     if (feet) return { width: feet.a, depth: feet.b, labeled: { width: true, height: false, depth: true } };
     if (!trip) return null;
   }
-  const t = prompt.replace(/×/g, "x").replace(/″/g, '"');
+  // "2 tall" in "3 across 2 tall cubbies" is the row count, already skipped by triple().
+  const t = withoutCountGrid(prompt.replace(/×/g, "x").replace(/″/g, '"'));
   const lower = t.toLowerCase();
   // Keywords bind first (wide / tall / deep / long, letter H, diameter); position only fills what is left.
   const diameter = spokenDiameterInches(t);

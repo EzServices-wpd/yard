@@ -11,6 +11,7 @@
  */
 import { plainFractions, readLengths, readNumber, releaseReads } from "./lengthReader";
 import { inchFrac } from "./inchText";
+import { withoutCountGrid } from "./countGrid";
 
 // A unit word ends at any non-letter, a digit included: "5ft6in" is 5 ft 6 in ("ft\b" would miss it and read 6").
 const FT = String.raw`(?:'|ft(?![a-z])\.?|feet(?![a-z])|foot(?![a-z]))`;
@@ -112,7 +113,8 @@ export type TypedMeasures = { width?: number; depth?: number; height?: number; t
 
 /** The sizes a prompt types, in inches, read through canonicalMeasures: axis words ("24 1/2 wide") and a W x D x H string. */
 export function typedMeasures(prompt: string): TypedMeasures {
-  const s = canonicalMeasures(prompt).toLowerCase();
+  // A row count written "2 tall" before cubbies is not a 2" height.
+  const s = canonicalMeasures(withoutCountGrid(prompt)).toLowerCase();
   const out: TypedMeasures = {};
   const AX = { wide: "width", deep: "depth", tall: "height", high: "height" } as const;
   for (const m of s.matchAll(/(?<![\d.x×])(\d+(?:\.\d+)?)\s*(ft(?![a-z])\.?|feet(?![a-z])|foot(?![a-z])|'|"|in(?![a-z])\.?|inch(?:es)?(?![a-z]))?\s*(wide|deep|tall|high)\b/g)) {

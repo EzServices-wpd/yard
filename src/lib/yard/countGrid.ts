@@ -32,8 +32,9 @@ export type CountGrid = {
   depth?: number;
 };
 
+// Plurals are the count. A singular "shelf" is the board ("2 x 4 shelf"), not a grid of shelves.
 const NOUN =
-  "cubbyholes|cubbyhole|cubbies|cubby|compartments|compartment|cubes|cube|drawers|drawer|shelves|shelf|bays|bay";
+  "cubbyholes|cubbyhole|cubbies|cubby|compartments|compartment|cubes|cube|drawers|drawer|shelves|bays|bay|cells|cell|doors|door";
 const PAIR = new RegExp(
   String.raw`(?<![\d./])(\d+)(?![\d.])(\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|")?)(\s*)(x|×|by)(\s*)(\d+)(?![\d.])`,
   "gi",
@@ -53,7 +54,7 @@ function defaultCell(family: GridFamily): number {
   return CUBBY_BAY_IN;
 }
 
-/** Compact lumber names ("1x4", "2x4") stay stock. A spaced "2 x 4" does not. */
+/** Compact lumber names ("2x4 drawers", "1x4") stay stock. A spaced "2 x 4 drawers" is a count. */
 function compactLumber(raw: string, joiner: string, a: number, b: number): boolean {
   if (/\s/.test(raw) || !/^[x×]$/i.test(joiner)) return false;
   return (a === 1 || a === 2 || a === 4) && LUMBER_B.has(b);
@@ -73,49 +74,88 @@ function cellSize(text: string, family: GridFamily): { inches: number; cube: boo
   return null;
 }
 
+type Hit = { index: number; pairLength: number; a: number; b: number; noun: string; nounEnd: number };
+
+/** "3 across 2 tall cubbies": the same columns × rows, with the row count written as "N tall". */
+const ACROSS = new RegExp(
+  String.raw`(?<![\d./])(\d+)(?![\d.])\s+across\s+(\d+)(?![\d.])\s+tall(?=\s+(?:${NOUN})\b)`,
+  "gi",
+);
+
+function hitOf(src: string, index: number, pairLength: number, a: number, b: number): Hit | null {
+  if (!(a >= 1 && b >= 1)) return null;
+  const rest = src.slice(index + pairLength);
+  const nounM = rest.match(new RegExp(String.raw`^\s+(${NOUN})\b`, "i"));
+  if (!nounM) return null;
+  return {
+    index,
+    pairLength,
+    a,
+    b,
+    noun: nounM[1].toLowerCase(),
+    nounEnd: index + pairLength + nounM[0].length,
+  };
+}
+
+/** A bare "13 inch" after the count noun is the cell, when nobody wrote "13 inch cells". */
+function trailingCell(src: string, nounEnd: number): number | null {
+  const m = src.slice(nounEnd).match(/^\s+(\d+(?:\.\d+)?)(?![\d.])\s*(?:in(?:ch(?:es)?)?|")(?!\s*(?:wide|width|tall|high|height|deep|depth|long|length)\b)/i);
+  if (!m) return null;
+  const inches = Number(m[1]);
+  return inches > 0 && inches <= 96 ? inches : null;
+}
+
+function gridFrom(src: string, hit: Hit): CountGrid {
+  const family = familyOf(hit.noun);
+  const said = cellSize(src, family);
+  const cell = said?.inches ?? trailingCell(src, hit.nounEnd) ?? defaultCell(family);
+  const cube = /^cubes?$/.test(hit.noun) || !!said?.cube;
+  // A board between every cell, plus the two outer walls. Drawer rows have no shelf between them, so the height adds only the top and the bottom.
+  const width = hit.a * cell + (hit.a + 1) * P;
+  const height = hit.b * cell + (family === "drawer" ? 2 : hit.b + 1) * P;
+  return {
+    cols: hit.a,
+    rows: hit.b,
+    noun: hit.noun,
+    family,
+    cell,
+    cube,
+    index: hit.index,
+    pairLength: hit.pairLength,
+    width,
+    height,
+    depth: cube ? cell + CUBE_BACK_IN : undefined,
+  };
+}
+
 /**
  * The first unitless pair tied directly to a count noun, or null.
  * A unit on either number ("24 by 36 inch shelf") stays a size. A third number stays a triple.
+ * "N across M tall cubbies" is the same pair. Compact lumber ("2x4 drawers") stays stock.
  */
 export function countGrid(text: string): CountGrid | null {
   const src = text.replace(/×/g, "x");
+  const hits: Hit[] = [];
   for (const m of src.matchAll(new RegExp(PAIR.source, "gi"))) {
     const a = Number(m[1]);
     const b = Number(m[6]);
     const joiner = m[4];
-    if (!(a >= 1 && b >= 1)) continue;
     if (UNIT.test(m[2] ?? "")) continue;
     const at = m.index ?? 0;
-    const pairEnd = at + m[0].length;
-    const rest = src.slice(pairEnd);
+    const rest = src.slice(at + m[0].length);
     if (/^\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|")/i.test(rest)) continue;
     if (/^\s*(?:x|×|by)\s*\d/i.test(rest)) continue;
-    const nounM = rest.match(new RegExp(String.raw`^\s+(${NOUN})\b`, "i"));
-    if (!nounM) continue;
     if (compactLumber(m[0], joiner, a, b)) continue;
-    const noun = nounM[1].toLowerCase();
-    const family = familyOf(noun);
-    const said = cellSize(src, family);
-    const cell = said?.inches ?? defaultCell(family);
-    const cube = /^cubes?$/.test(noun) || !!said?.cube;
-    // A board between every cell, plus the two outer walls. Drawer rows have no shelf between them, so the height adds only the top and the bottom.
-    const width = a * cell + (a + 1) * P;
-    const height = b * cell + (family === "drawer" ? 2 : b + 1) * P;
-    return {
-      cols: a,
-      rows: b,
-      noun,
-      family,
-      cell,
-      cube,
-      index: at,
-      pairLength: m[0].length,
-      width,
-      height,
-      depth: cube ? cell + CUBE_BACK_IN : undefined,
-    };
+    const hit = hitOf(src, at, m[0].length, a, b);
+    if (hit) hits.push(hit);
   }
-  return null;
+  for (const m of src.matchAll(new RegExp(ACROSS.source, "gi"))) {
+    const at = m.index ?? 0;
+    const hit = hitOf(src, at, m[0].length, Number(m[1]), Number(m[2]));
+    if (hit) hits.push(hit);
+  }
+  hits.sort((x, y) => x.index - y.index);
+  return hits[0] ? gridFrom(src, hits[0]) : null;
 }
 
 /** The prompt with a count-grid pair removed, so a size reader cannot take those numbers as inches. */

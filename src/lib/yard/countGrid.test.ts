@@ -64,11 +64,45 @@ describe("a unitless N by N on a count noun is a grid, not inches", () => {
     assert.deepEqual(bayClears(p.panels), [12, 12, 12, 12]);
   });
 
+  it("bookcase 2 by 4 cells 13 inch is 2 columns of 4 cells", () => {
+    const g = countGrid("bookcase 2 by 4 cells 13 inch");
+    assert.equal(g?.cols, 2);
+    assert.equal(g?.rows, 4);
+    assert.equal(g?.cell, 13);
+    const { p } = usd("bookcase 2 by 4 cells 13 inch");
+    assert.equal(p.refused, undefined);
+    assert.equal(p.overall.width, 28.25);
+    assert.equal(p.overall.height, 55.75);
+    assert.match(p.notes?.[0] ?? "", /8 bays \(~13" wide\)/);
+    assert.deepEqual(bayClears(p.panels), [13, 13]);
+  });
+
+  it("cabinet 3 across 2 tall cubbies 15 inch does not read 2 tall as 2 inches", () => {
+    const g = countGrid("cabinet 3 across 2 tall cubbies 15 inch");
+    assert.equal(g?.cols, 3);
+    assert.equal(g?.rows, 2);
+    assert.equal(g?.cell, 15);
+    const { p } = usd("cabinet 3 across 2 tall cubbies 15 inch");
+    assert.equal(p.refused, undefined);
+    assert.equal(p.overall.width, 48);
+    assert.equal(p.overall.height, 32.25);
+    assert.notEqual(p.overall.height, 2);
+    assert.notEqual(p.overall.width, 3);
+    assert.match(p.notes?.[0] ?? "", /6 bays \(~15" wide\)/);
+    assert.deepEqual(bayClears(p.panels), [15, 15, 15]);
+    assert.equal(headerTitle(p).includes('2"'), false);
+  });
+
   it("2 by 4 bench stays a size, and a unit on a shelf stays a size", () => {
     assert.equal(countGrid("2 by 4 bench"), null);
     assert.equal(countGrid("24 by 36 inch shelf"), null);
     assert.equal(countGrid("24 by 36\" shelf"), null);
     assert.equal(countGrid("1x4 shelf"), null);
+    assert.equal(countGrid("2x4 shelf"), null);
+    assert.equal(countGrid("2x4 drawers"), null);
+    assert.equal(countGrid("2x4 bench"), null);
+    assert.equal(countGrid("2 x 4 shelf"), null);
+    assert.equal(countGrid("2 x 4 bench"), null);
     const bench = usd("2 by 4 bench");
     assert.equal(bench.p.name, 'Bench 2" × 4" × 4"');
     assert.deepEqual([bench.p.overall.width, bench.p.overall.height, bench.p.overall.depth], [2, 4, 4]);
@@ -81,6 +115,23 @@ describe("a unitless N by N on a count noun is a grid, not inches", () => {
     const marked = usd('24 by 36" shelf');
     assert.deepEqual([marked.p.overall.width, marked.p.overall.height, marked.p.overall.depth], [24, 36, 12]);
     assert.equal(marked.price, 93.33);
+  });
+
+  it("2x4 bench, 2x4 drawers, and 2 x 4 shelf stay 2x4 lumber, as release ff7865c7 builds them", () => {
+    const lumber = (q: string, size: [number, number, number], price: number, pieces: number, buy: number, steps: number) => {
+      const got = usd(q);
+      assert.equal(countGrid(q), null, q);
+      assert.equal(got.p.refused, undefined, q);
+      assert.equal(got.p.primaryMaterialId, "lumber-2x4-8", q);
+      assert.deepEqual([got.p.overall.width, got.p.overall.height, got.p.overall.depth], size, q);
+      assert.equal(got.price, price, q);
+      assert.equal(got.pl.totals.pieces, pieces, q);
+      assert.equal(got.pl.bom.length, buy, q);
+      assert.equal(got.pl.instructions.length, steps, q);
+    };
+    lumber("2x4 bench", [48, 18, 16], 47.62, 12, 3, 7);
+    lumber("2x4 drawers", [36, 30, 16], 229.2, 20, 9, 10);
+    lumber("2 x 4 shelf", [36, 18, 12], 93.32, 9, 5, 7);
   });
 
   it("linen cabinet 31.5x78x16 stays the canary", () => {

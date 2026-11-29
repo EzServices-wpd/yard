@@ -6,6 +6,7 @@ import { feetLengthAt, releaseReads } from "./lengthReader";
 import { placePair } from "./sizePhrases";
 import { canonicalMeasures } from "./measureText";
 import { namedLumberFromPrompt } from "./namedLumberSpecies";
+import { withoutCountGrid } from "./countGrid";
 import type { AssemblyStep, CatalogItem, CutLine } from "./types";
 
 /**
@@ -863,7 +864,8 @@ export function isRoundUnitEnvelope(opts: {
  * Lumber nominals (2x4s) are not a size. NaN when that axis was not spoken.
  */
 export function spokenAxisInches(prompt: string, axis: "w" | "h" | "d"): number {
-  const raw = normalizeUserPrompt(prompt).replace(/×/g, "x").replace(/[″""]/g, '"');
+  // "2 tall" inside "3 across 2 tall cubbies" is the row count, not a 2" height.
+  const raw = withoutCountGrid(normalizeUserPrompt(prompt).replace(/×/g, "x").replace(/[″""]/g, '"'));
   const t = raw.replace(
     /\b(?:[124]\s*[x×]\s*(?:2|4|6|8|10|12)|1x2|1\s*[x×]\s*3|1x3|1x4|1x6|1x8|1x12|2x2|2x4|2x6|2x8|2x10|2x12|4x4)(?:\s*[x×]\s*\d+)?(?:\s*(?:ft|foot|feet|in|inch|inches))?(?:'s|s)?\b/gi,
     " ",
