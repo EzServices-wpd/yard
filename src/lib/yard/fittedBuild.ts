@@ -1112,20 +1112,23 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(panel("back", "Back", x0 + P, 0, 0, W - P * 2, H, backT));
     panels.push(panel("bottom", "Bottom", x0 + P, 0, backT, W - P * 2, P, D - backT));
     panels.push(panel("top", "Top", x0 + P, H - P, backT, W - P * 2, P, D - backT));
+    // Cells split the built overall evenly: a typed width or height wins over the cell module, never a short last cell.
+    const cellW = openingGrid ? (W - P * (openingGrid.cols + 1)) / openingGrid.cols : 0;
+    const cellH = openingGrid ? (H - P * (openingGrid.rows + 1)) / openingGrid.rows : 0;
     for (let i = 1; i < cubbyN; i++) {
-      const x = openingGrid ? x0 + P + i * openingGrid.cell + (i - 1) * P : x0 + (W * i) / cubbyN - P / 2;
+      const x = openingGrid ? x0 + Math.round((P + i * cellW + (i - 1) * P) * 8) / 8 : x0 + (W * i) / cubbyN - P / 2;
       panels.push(panel("divider", `Cubby divider ${i}`, x, P, backT, P, H - 2 * P, D - backT));
     }
     if (shelfN >= 1) {
       for (let s = 1; s <= shelfN; s++) {
-        const y = openingGrid ? P + s * openingGrid.cell + (s - 1) * P : Math.round(((H * s) / (shelfN + 1)) * 8) / 8;
+        const y = openingGrid ? Math.round((P + s * cellH + (s - 1) * P) * 8) / 8 : Math.round(((H * s) / (shelfN + 1)) * 8) / 8;
         panels.push(
           panel("shelf", shelfN === 1 ? "Cubby shelf" : `Cubby shelf ${s}`, x0 + P, y, backT, W - P * 2, P, D - backT),
         );
       }
     }
     const bayCount = openingGrid ? openingGrid.cols * openingGrid.rows : cubbyN;
-    const bayW = openingGrid ? openingGrid.cell : Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
+    const bayW = openingGrid ? Math.round(cellW * 10) / 10 : Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
     const name = `${stem} ${W}" × ${H}" × ${D}"`;
     return {
       id: createId("proj"),

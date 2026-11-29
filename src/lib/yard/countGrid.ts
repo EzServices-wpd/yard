@@ -33,8 +33,9 @@ export type CountGrid = {
 };
 
 // Plurals are the count. A singular "shelf" is the board ("2 x 4 shelf"), not a grid of shelves.
+// Doors are fronts, not cells: the open-cell builder cannot hang them, so "2 by 2 doors" is never a grid.
 const NOUN =
-  "cubbyholes|cubbyhole|cubbies|cubby|compartments|compartment|cubes|cube|drawers|drawer|shelves|bays|bay|cells|cell|doors|door";
+  "cubbyholes|cubbyhole|cubbies|cubby|compartments|compartment|cubes|cube|drawers|drawer|shelves|bays|bay|cells|cell";
 const PAIR = new RegExp(
   String.raw`(?<![\d./])(\d+)(?![\d.])(\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|")?)(\s*)(x|×|by)(\s*)(\d+)(?![\d.])`,
   "gi",
@@ -82,8 +83,11 @@ const ACROSS = new RegExp(
   "gi",
 );
 
+/** A grid count is small. A number past this on either side ("36 by 12 shelves") is a size in inches, as before. */
+const MAX_GRID_COUNT = 6;
+
 function hitOf(src: string, index: number, pairLength: number, a: number, b: number): Hit | null {
-  if (!(a >= 1 && b >= 1)) return null;
+  if (!(a >= 1 && b >= 1) || a > MAX_GRID_COUNT || b > MAX_GRID_COUNT) return null;
   const rest = src.slice(index + pairLength);
   const nounM = rest.match(new RegExp(String.raw`^\s+(${NOUN})\b`, "i"));
   if (!nounM) return null;
@@ -156,6 +160,16 @@ export function countGrid(text: string): CountGrid | null {
   }
   hits.sort((x, y) => x.index - y.index);
   return hits[0] ? gridFrom(src, hits[0]) : null;
+}
+
+/**
+ * The prompt with a count-grid pair said as its cell count ("3 by 2 drawers" → "6 drawers"), for count readers.
+ * A shelf grid keeps its words: its rows are shelf levels, not columns × rows of shelves.
+ */
+export function withGridAsCount(text: string): string {
+  const g = countGrid(text);
+  if (!g || g.family === "shelf") return text;
+  return `${text.slice(0, g.index)}${g.cols * g.rows}${text.slice(g.index + g.pairLength)}`;
 }
 
 /** The prompt with a count-grid pair removed, so a size reader cannot take those numbers as inches. */
