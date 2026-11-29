@@ -85,7 +85,7 @@ test("floor glides: indoor floor furniture keeps its felt pads and does not gain
     assert.doesNotMatch(text, /\bglides?\b/i, q);
   }
   const linen = planOf("linen closet 31.5 wide 78 tall 16 deep");
-  assert.equal(linen.plan.totals.estCostUsd.toFixed(2), "193.68");
+  assert.equal(linen.plan.totals.estCostUsd.toFixed(2), "180.70");
   assert.equal(linen.plan.totals.pieces, 11);
   assert.equal(linen.plan.bom.length, 8);
   assert.equal(linen.plan.instructions.length, 9);

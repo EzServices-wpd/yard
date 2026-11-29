@@ -13,6 +13,7 @@ import { isHingedLidChest, isLiftOffLidPrompt, isToyChest } from "./family";
 import { isNoLidPrompt } from "./cueRules";
 import { doorHingesLeft, isHingedLidPanel } from "./operateFaces";
 import { getCatalogItem } from "./catalog";
+import { catalogLengthIn } from "./listings";
 
 type Bom = BuildPlan["bom"];
 type BomLine = Bom[number];
@@ -177,6 +178,21 @@ export function leafSvgAttrs(project: YardProject): (id: string) => Record<strin
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** Length of the hinge axis, in inches: the span one continuous hinge has to cover. */
+export function hingeEdgeSpan(axis: Leaf["axis"]): number {
+  const [a, b] = axis;
+  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+
+/**
+ * How many of the catalog's continuous hinge to buy for one edge. The only piano hinge is 48",
+ * so a 72" lid buys 2 and a 30" lid buys 1. Each hinged edge rounds up on its own.
+ */
+export function continuousHingeQty(spanIn: number, stockIn = catalogLengthIn("piano-hinge")): number {
+  if (!(stockIn > 0) || !(spanIn > 0)) return 1;
+  return Math.max(1, Math.ceil(spanIn / stockIn));
+}
+
 /**
  * Buy lines for every leaf: hinges by kind, lid stays, latches and door pulls, with prices.
  * Lines already on the Buy list (a fold-down board's piano hinge) are not added twice.
@@ -228,8 +244,9 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
   for (const l of declared) {
     const s = specOfDeclared(l, outdoor);
     const t = tally.get(s.kind) ?? { n: 0, where: [] };
-    t.n += s.count;
-    t.where.push(`${s.count} on the ${l.part.name.toLowerCase()}`);
+    const n = s.kind === "piano" ? continuousHingeQty(hingeEdgeSpan(l.axis)) : s.count;
+    t.n += n;
+    t.where.push(`${n} on the ${l.part.name.toLowerCase()}`);
     tally.set(s.kind, t);
     if (s.stay) stays++;
     if (s.latch) bolts++;
@@ -250,7 +267,9 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
   const chestLid = lids.length > 0 || (hangsLid(project) && !declared.length);
   if (chestLid) {
     if (!/piano hinge/i.test(have())) {
-      extra.push({ name: HW.piano.name, quantity: 1, unit: "pc", catalogId: HW.piano.catalogId, searchQuery: HW.piano.searchQuery, estimatedCost: HW.piano.each, notes: `Along the back edge of the lid · length ≈ ${project.overall.width}" (chest width). Long continuous hinge — not two butt hinges.` });
+      const spans = lids.length ? lids.map((l) => hingeEdgeSpan(l.axis)) : [project.overall.width];
+      const qty = spans.reduce((sum, span) => sum + continuousHingeQty(span), 0);
+      extra.push({ name: HW.piano.name, quantity: qty, unit: qty === 1 ? "pc" : "pcs", catalogId: HW.piano.catalogId, searchQuery: HW.piano.searchQuery, estimatedCost: Math.round(HW.piano.each * qty * 100) / 100, notes: `Along the back edge of the lid · length ≈ ${project.overall.width}" (chest width). Long continuous hinge — not two butt hinges.` });
     }
     if (!/lid stay|lid support/i.test(have())) {
       extra.push({ name: "Lid stay / lid support", quantity: 1, unit: "pc", catalogId: "lid-stay", searchQuery: "toy chest lid support or lid stay", estimatedCost: STAY.each, notes: "Keeps the lid from slamming. Mount per the stay instructions — usually one side of the lid into the main box." });
@@ -260,9 +279,10 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
 }
 
 /** A fold-down or ironing board hangs on a piano hinge along its bottom edge, its support leg on a short hinge. */
-export function foldDownBuy(ironing: boolean): BomLine[] {
+export function foldDownBuy(ironing: boolean, spanIn?: number): BomLine[] {
+  const qty = continuousHingeQty(spanIn && spanIn > 0 ? spanIn : catalogLengthIn("piano-hinge"));
   return [
-    { name: "Piano hinge", quantity: 1, unit: "pc", catalogId: "piano-hinge", searchQuery: "1-1/2 inch x 48 inch piano hinge continuous", estimatedCost: 14.98, notes: `Continuous hinge along the bottom edge of the ${ironing ? "ironing" : "fold-down"} board so it folds down.` },
+    { name: "Piano hinge", quantity: qty, unit: qty === 1 ? "pc" : "pcs", catalogId: "piano-hinge", searchQuery: "1-1/2 inch x 48 inch piano hinge continuous", estimatedCost: Math.round(14.98 * qty * 100) / 100, notes: `Continuous hinge along the bottom edge of the ${ironing ? "ironing" : "fold-down"} board so it folds down.` },
     { name: "Support-leg hinge", quantity: 1, unit: "pc", catalogId: "utility-hinges", searchQuery: "narrow utility hinge 1-1/2 inch", estimatedCost: 3.48, notes: "Short hinge so the support leg kicks out to the floor when the board is down." },
   ];
 }

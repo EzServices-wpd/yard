@@ -75,7 +75,7 @@ describe("house span: no shipped horizontal past its stock limit", () => {
 });
 
 describe("span canaries stay the release build", () => {
-  it("linen cabinet 31.5 × 78 × 16 is 11 parts, 8 Buy lines, 9 steps, $193.68", () => {
+  it("linen cabinet 31.5 × 78 × 16 is 11 parts, 8 Buy lines, 9 steps, $180.70", () => {
     for (const prompt of ["linen cabinet 31.5 wide 78 tall 16 deep", "linen closet 31.5 wide 78 tall 16 deep"]) {
       const project = generateFromPrompt(prompt);
       const plan = buildPlan(project);
@@ -83,7 +83,7 @@ describe("span canaries stay the release build", () => {
       assert.equal(plan.totals.pieces, 11, prompt);
       assert.equal(plan.bom.length, 8, prompt);
       assert.equal(plan.instructions.length, 9, prompt);
-      assert.equal(plan.totals.estCostUsd, 193.68, prompt);
+      assert.equal(plan.totals.estCostUsd, 180.70, prompt);
       const hash = createHash("sha256").update(plan.instructions.map((s) => `${s.step}|${s.title}|${s.description}`).join("\n")).digest("hex").slice(0, 16);
       assert.equal(hash, "5cd4b414bca8bb8b", prompt);
     }
@@ -98,7 +98,7 @@ describe("span canaries stay the release build", () => {
       assert.equal(plan.bom.length, bom, prompt);
       assert.equal(plan.instructions.length, steps, prompt);
     };
-    pin("pocket vanity", 636.23, 50, 15, 17);
+    pin("pocket vanity", 558.35, 50, 15, 17);
     pin("Andersen 36x48", 439.26, 14, 8, 10);
     pin("desk 60x30x29", 381.97, 41, 8, 12);
     pin("3 foot Eiffel Tower from popsicle sticks", 19.96, 784, 2, 10);

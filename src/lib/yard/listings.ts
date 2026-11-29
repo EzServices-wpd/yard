@@ -1281,6 +1281,30 @@ export function sortOffersByPrice<T extends Pick<ShopOffer, "lineTotal" | "unitP
     .map((x) => x.o);
 }
 
+/**
+ * Pieces one purchase holds. A title that names the pack ("5 pack", "pack of 5", "knobs, 4-pack") is that
+ * purchase unit when the row stored 1. A row that already records packQty > 1 keeps it (a 50-pack of pins,
+ * an 8-pack of fittings). "50 count" is not a pack word: a box line already counts boxes.
+ */
+export function purchasePackQty(offer: { packQty: number; title?: string }): number {
+  const title = offer.title ?? "";
+  const named = title.match(/\b(\d+)\s*-?\s*packs?\b/i) ?? title.match(/\bpacks?\s+of\s+(\d+)\b/i);
+  const n = named ? Number(named[1]) : 0;
+  if (n > 1 && !(offer.packQty > 1)) return n;
+  return Math.max(1, offer.packQty || 1);
+}
+
+/** Packs to buy so `piecesNeeded` pieces are covered. At least one pack. */
+export function packsForPieces(piecesNeeded: number, packQty: number): number {
+  return Math.max(1, Math.ceil(Math.max(0, piecesNeeded) / Math.max(1, packQty)));
+}
+
+/** The shortest stock length a catalog id is sold in (the only piano hinge is 48"). 0 when none is listed. */
+export function catalogLengthIn(catalogId: string): number {
+  const lens = LISTINGS.filter((o) => o.catalogId === catalogId && o.lengthIn > 0).map((o) => o.lengthIn);
+  return lens.length ? Math.min(...lens) : 0;
+}
+
 export function offersFor(
   catalogId: string,
   piecesNeeded: number,
@@ -1321,7 +1345,8 @@ export function offersFor(
     }));
   }
   const priced = rows.map((o) => {
-    const packsNeeded = Math.max(1, Math.ceil(piecesNeeded / Math.max(1, o.packQty)));
+    const pack = purchasePackQty(o);
+    const packsNeeded = packsForPieces(piecesNeeded, pack);
     const href = outboundHref(
       o.retailer === "amazon"
         ? o.asin
@@ -1332,7 +1357,8 @@ export function offersFor(
     return {
       ...o,
       href,
-      unitPrice: o.packPrice / Math.max(1, o.packQty),
+      packQty: pack,
+      unitPrice: o.packPrice / pack,
       packsNeeded,
       lineTotal: packsNeeded * o.packPrice,
       best: false,
@@ -1567,9 +1593,17 @@ export function decorateBom(lines: BomLine[]): BomLine[] {
     const priced = canPriceFromCatalog
       ? offersFor(id!, Math.max(1, pieces), dims)
       : [];
+    // A line whose unit is already "pack" / "packs" counted purchase units (2 packs of shelf pins). Do not
+    // divide that count by the pieces in the pack again: 2 packs price as 2.
+    const barePack = /^\s*packs?\s*$/i.test(line.unit);
     // A line bought in packs of N prices each listing as a pack: packs = ceil(count / N), never one per item.
     const packN = packMatch ? parseInt(packMatch[1], 10) : 0;
     const packed = priced.map((o) => {
+      if (barePack) {
+        const packsNeeded = Math.max(1, Math.round(line.quantity));
+        if (packsNeeded === o.packsNeeded) return o;
+        return { ...o, packsNeeded, lineTotal: Math.round(o.packPrice * packsNeeded * 100) / 100 };
+      }
       if (!(packN > 1 && o.packQty === 1)) return o;
       const packsNeeded = Math.ceil(pieces / packN);
       return { ...o, packQty: packN, unitPrice: o.packPrice / packN, packsNeeded, lineTotal: Math.round(o.packPrice * packsNeeded * 100) / 100 };
