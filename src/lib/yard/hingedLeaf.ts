@@ -267,8 +267,9 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
   const chestLid = lids.length > 0 || (hangsLid(project) && !declared.length);
   if (chestLid) {
     if (!/piano hinge/i.test(have())) {
-      const spans = lids.length ? lids.map((l) => hingeEdgeSpan(l.axis)) : [project.overall.width];
-      const qty = spans.reduce((sum, span) => sum + continuousHingeQty(span), 0);
+      // Only a measured hinge edge (a lid leaf the build draws) scales the count. With no lid leaf there is no
+      // edge to measure (a bench built without its lid, an enclosure whose lids hang on T-hinges): keep one.
+      const qty = lids.length ? lids.reduce((sum, l) => sum + continuousHingeQty(hingeEdgeSpan(l.axis)), 0) : 1;
       extra.push({ name: HW.piano.name, quantity: qty, unit: qty === 1 ? "pc" : "pcs", catalogId: HW.piano.catalogId, searchQuery: HW.piano.searchQuery, estimatedCost: Math.round(HW.piano.each * qty * 100) / 100, notes: `Along the back edge of the lid · length ≈ ${project.overall.width}" (chest width). Long continuous hinge — not two butt hinges.` });
     }
     if (!/lid stay|lid support/i.test(have())) {
