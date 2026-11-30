@@ -430,15 +430,27 @@ export function buildOpenBench(spec: FittedSpec, prompt: string, affordances: Ho
   };
 }
 
+/** A typed depth, including a plan pair the spec already placed ("60x24" → the unit's 24). */
+function typedStandDepth(prompt: string, uDepth: number): number | null {
+  const word = typedDepth(prompt);
+  if (word != null) return word;
+  const m = prompt.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const b = Number(m[2]);
+  if (Math.abs(uDepth - b) < 0.51 || Math.abs(uDepth - b * 12) < 0.51) return uDepth;
+  return null;
+}
+
 /** Porch swing you can name from the shape: stand, beam, hanging seat, back. */
 export function buildPorchSwing(spec: FittedSpec, prompt: string): YardProject {
   const u = spec.unit;
   const W = typedAxisNumber(prompt, "width") ?? typedAxisNumber(prompt, "length") ?? (u.width >= 36 ? u.width : 48);
   const standH = typedAxisOrUsual(prompt, "height", u.height >= 48 ? u.height : 78);
-  const seatD = 18;
-  // A typed depth is the stand. The 36" swing clearance is the untyped default, not a floor under a typed depth.
-  const typedD = typedDepth(prompt);
-  const standD = typedD != null ? Math.max(typedD, seatD + 4) : Math.max(36, u.depth || 0, seatD + 16);
+  // A typed depth is the stand, seat and back included. The 36" swing clearance is only the untyped default.
+  const typedD = typedStandDepth(prompt, u.depth);
+  const standD = typedD != null ? typedD : Math.max(36, u.depth || 0, 18 + 16);
+  const backHang = 1.5;
+  const seatD = typedD != null && 18 / 2 + backHang > standD / 2 ? Math.max(8, standD - 2 * backHang) : 18;
   const x0 = -W / 2;
   const z0 = -standD / 2;
   const seatY = 18;
@@ -1634,8 +1646,9 @@ export function buildDaybed(spec: FittedSpec, prompt: string, affordances: House
   // Sleep deck sits low enough that the backrest is a real back, still inside the typed height.
   const deckY = Math.min(Math.max(12, Math.round(H * 0.5)), Math.max(12, H - 9));
   const backH = Math.max(8, H - deckY - P);
-  const innerW = Math.max(12, W - post * 2);
-  const innerD = Math.max(20, D - post * 2);
+  const typedPlan = typedAxisNumber(prompt, "width") != null || typedAxisNumber(prompt, "length") != null || typedDepth(prompt) != null;
+  const innerW = typedPlan ? Math.max(1, W - post * 2) : Math.max(12, W - post * 2);
+  const innerD = typedPlan ? Math.max(1, D - post * 2) : Math.max(20, D - post * 2);
   const panels: Panel[] = [];
   panels.push(sleepFrameLeg("Leg front left", x0, 0, D - post, post, deckY + P));
   panels.push(sleepFrameLeg("Leg front right", x0 + W - post, 0, D - post, post, deckY + P));
@@ -1704,8 +1717,11 @@ export function buildPlatformBed(spec: FittedSpec, prompt: string, affordances: 
   // Shared bed frame: 4×4 legs to the rail tops, the deck 1½" under them on slats, ledgers and rails.
   // A named mattress fits between the legs.
   const mattress = mattressDeck(prompt.toLowerCase());
-  if (mattress && bedTyped(prompt, "wide") == null && W - 7 < mattress.width - 0.25) W = mattress.width + 7;
-  if (mattress && bedTyped(prompt, "long") == null && D - 7 < mattress.length - 0.25) D = mattress.length + 7;
+  const sole = soleBedAxis(prompt);
+  if (sole.wide != null) W = sole.wide;
+  else if (mattress && bedTyped(prompt, "wide") == null && W - 7 < mattress.width - 0.25) W = mattress.width + 7;
+  if (sole.long != null) D = sole.long;
+  else if (mattress && bedTyped(prompt, "long") == null && D - 7 < mattress.length - 0.25) D = mattress.length + 7;
   const x0 = -W / 2;
   const panels: Panel[] = [];
   pushBedPosts(panels, x0, W, D, H, false);
@@ -1814,6 +1830,16 @@ export function bedHonesty(project: YardProject, prompt: string): YardProject {
         : `${room.width < 37.5 ? "Narrow deck — too narrow for even a twin (38\" wide)" : "Short deck — too short for a twin (75\" long)"}: ${inchFrac(L)}" × ${inchFrac(Wd)}" outside leaves ${inchFrac(room.length)}" × ${inchFrac(room.width)}" inside.`;
   const notes = (project.notes ?? []).map((n, i) => (i === 0 ? n.replace(project.name ?? "", name) : n));
   return { ...project, name, notes: [notes[0], fit, ...notes.slice(1)].filter(Boolean), ...(project.fitted ? { fitted: { ...project.fitted, name } } : {}) };
+}
+
+/** One typed plan axis, and no second size. That number is the outside, even when it is the mattress's own. */
+function soleBedAxis(prompt: string): { wide: number | null; long: number | null } {
+  const wide = prompt.match(/(\d+(?:\.\d+)?)\s*(?:["″]|in(?:ch(?:es)?)?)?\s*(?:wide|width)\b/i);
+  const long = prompt.match(/(\d+(?:\.\d+)?)\s*(?:["″]|in(?:ch(?:es)?)?)?\s*(?:long|length)\b/i);
+  const deep = /\b(?:deep|depth)\b/i.test(prompt);
+  const pair = /\d[\d\s./]*\s*(?:x|×|by)\s*\d/i.test(prompt);
+  if (deep || pair || (wide && long)) return { wide: null, long: null };
+  return { wide: wide ? Number(wide[1]) : null, long: long ? Number(long[1]) : null };
 }
 
 /** A typed bed size on one axis ('wide' or 'long'), unless it is the named mattress's own dimension. */
@@ -1944,8 +1970,11 @@ export function buildBunkBed(spec: FittedSpec, prompt: string, affordances: Hous
   // 'wide' is across the mattress and 'long' along it, as typed; an untyped side frames the mattress.
   let W = u.width;
   let D = u.depth;
-  if (bedTyped(prompt, "wide") == null && W - postX * 2 < mattress.width - 0.25) W = mattress.width + postX * 2;
-  if (bedTyped(prompt, "long") == null && D - postZ * 2 < mattress.length - 0.25) D = mattress.length + postZ * 2;
+  const sole = soleBedAxis(prompt);
+  if (sole.wide != null) W = sole.wide;
+  else if (bedTyped(prompt, "wide") == null && W - postX * 2 < mattress.width - 0.25) W = mattress.width + postX * 2;
+  if (sole.long != null) D = sole.long;
+  else if (bedTyped(prompt, "long") == null && D - postZ * 2 < mattress.length - 0.25) D = mattress.length + postZ * 2;
   const x0 = -W / 2;
   // Upper guard tops sit ½" under the post tops; the lower deck sits about a foot up.
   const upperY = H - 0.5 - BED_MATTRESS_T - 5;
