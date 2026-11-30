@@ -330,7 +330,7 @@ function holeArrays(recipe: Recipe, panels: Panel[]): void {
  * from its foot to the top centre (a tipi); a spoke part fans round the wheel centre as rods across the wheel.
  * Each rod keeps its bounding box (so contact checks still hold) and cuts from a blank of its true length.
  */
-function curvedParts(recipe: Recipe, panels: Panel[], size: { width: number; height: number; depth: number }): Panel[] {
+function curvedParts(recipe: Recipe, panels: Panel[], size: { width: number; height: number; depth: number }, typed: Partial<Size> = {}): Panel[] {
   const out: Panel[] = [];
   for (const p of panels) {
     const part = recipe.parts.find((q) => q.name === p.name || q.name === p.name.replace(/ \d+$/, ""));
@@ -347,8 +347,22 @@ function curvedParts(recipe: Recipe, panels: Panel[], size: { width: number; hei
       continue;
     }
     if (part?.spokes && part.spokes > 1) {
-      const n = Math.round(part.spokes), D = Math.max(p.size.width, p.size.height), t = p.size.depth;
-      const c = { x: p.position.x + p.size.width / 2, y: p.position.y + p.size.height / 2 };
+      const n = Math.round(part.spokes), t = p.size.depth;
+      // Untyped, a spoke is its own box. A typed width or height is the outside: a spoke that would
+      // cross it ends on the rim it joins (that rim was already sized to the typed box).
+      let D = Math.max(p.size.width, p.size.height);
+      let c = { x: p.position.x + p.size.width / 2, y: p.position.y + p.size.height / 2 };
+      const overW = typed.width != null && (c.x - D / 2 < -0.01 || c.x + D / 2 > typed.width + 0.01);
+      const overH = typed.height != null && (c.y - D / 2 < -0.01 || c.y + D / 2 > typed.height + 0.01);
+      if (overW || overH) {
+        const host = (part.on ?? []).map((name) => panels.find((q) => q.name === name || q.name.replace(/ \d+$/, "") === name)).find(Boolean);
+        if (host) {
+          D = Math.max(host.size.width, host.size.height);
+          c = { x: host.position.x + host.size.width / 2, y: host.position.y + host.size.height / 2 };
+          if (typed.width != null && D > typed.width) D = typed.width;
+          if (typed.height != null && D > typed.height) D = typed.height;
+        }
+      }
       const base = p.name.replace(/ \d+$/, "");
       for (let k = 0; k < n; k++) {
         const th = (k * Math.PI) / n, hx = (Math.sin(th) * D) / 2, hy = (Math.cos(th) * D) / 2;
@@ -1592,7 +1606,7 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
   roundParts(recipe, panels);
   holeArrays(recipe, panels);
   proudParts(recipe, panels);
-  panels.splice(0, panels.length, ...curvedParts(recipe, panels, size));
+  panels.splice(0, panels.length, ...curvedParts(recipe, panels, size, typedSize(prompt, recipe)));
   const rowNotes: string[] = widened ? [widened] : [];
   const asked = { ...typedSize(prompt, recipe), ...(sizeOverride && !widened ? sizeOverride : {}) };
   const row = fitRodArrays(panels, count, rowNotes, { typed: countWasTyped(prompt, recipe), strict: STRICT_SIZE.test(prompt), title: recipe.title, typedSize: asked });
