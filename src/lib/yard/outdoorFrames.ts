@@ -284,13 +284,13 @@ function aFramePanels({ beamL, Hb, spread, beamId, bd, legId, legW, inset }: AFr
   return panels;
 }
 
-type ABoard = { id: string; face: number; label: string };
+type ABoard = { id: string; face: number; label: string; sold: number };
 const A_BOARDS: ABoard[] = [
-  { id: "lumber-2x10-10", face: 9.25, label: "2×10" },
-  { id: "lumber-2x8-8", face: 7.25, label: "2×8" },
-  { id: L.two6, face: 5.5, label: "2×6" },
-  { id: L.two4, face: 3.5, label: "2×4" },
-  { id: "lumber-2x2-8", face: 1.5, label: "2×2" },
+  { id: "lumber-2x10-10", face: 9.25, label: "2×10", sold: 120 },
+  { id: "lumber-2x8-8", face: 7.25, label: "2×8", sold: 96 },
+  { id: L.two6, face: 5.5, label: "2×6", sold: 96 },
+  { id: L.two4, face: 3.5, label: "2×4", sold: 96 },
+  { id: "lumber-2x2-8", face: 1.5, label: "2×2", sold: 96 },
 ];
 
 /** A real A inside the typed box: the leg board's outer edge stays on the spread, and the brace fits under the beam. */
@@ -301,12 +301,14 @@ function aFrameFits(beamFace: number, legFace: number, Hb: number, spread: numbe
   return across <= spread / 2 + 0.01 && legFace <= beamY * 0.6 + 0.01;
 }
 
-/** The usual 2×10 / 2×6 when it fits. A typed box too small for that section steps down until the A fits. */
-function pickAFrame(Hb: number, spread: number, usualBeam: ABoard, usualLeg: ABoard): { beam: ABoard; leg: ABoard } {
+/** The usual 2×10 / 2×6 when it fits. A typed box too small for that section steps down until the A fits.
+ * A stepped-down beam still comes in one board as long as the beam: a swing beam is never spliced. */
+function pickAFrame(Hb: number, spread: number, beamL: number, usualBeam: ABoard, usualLeg: ABoard): { beam: ABoard; leg: ABoard } {
   if (aFrameFits(usualBeam.face, usualLeg.face, Hb, spread)) return { beam: usualBeam, leg: usualLeg };
   let best: { beam: ABoard; leg: ABoard } | null = null;
   for (const beam of A_BOARDS) for (const leg of A_BOARDS) {
     if (beam.face > usualBeam.face + 0.01 || leg.face > usualLeg.face + 0.01) continue;
+    if (beam !== usualBeam && beam.sold < beamL - 0.01) continue;
     if (!aFrameFits(beam.face, leg.face, Hb, spread)) continue;
     // The biggest leg that fits, then the biggest beam: a typed box steps the section down, it does not leave a stub.
     if (!best || leg.face > best.leg.face + 0.01 || (Math.abs(leg.face - best.leg.face) < 0.01 && beam.face > best.beam.face + 0.01)) best = { beam, leg };
@@ -330,7 +332,7 @@ export function buildSwingSet(prompt: string, size?: { width: number; height: nu
   const Hb = Math.min(94, size?.height ?? axis(lower, /tall|high|height/) ?? 92);
   const spread = deep != null || long != null ? (wide ?? Math.round(Hb * 0.75)) : Math.round(Hb * 0.75);
   const swings = Math.max(1, Math.min(4, num(lower, /(\d)\s*swings?/) ?? (beamL >= 96 ? 2 : 1)));
-  const stock = pickAFrame(Hb, spread, A_BOARDS[0], A_BOARDS[2]);
+  const stock = pickAFrame(Hb, spread, beamL, A_BOARDS[0], A_BOARDS[2]);
   const panels = aFramePanels({ beamL, Hb, spread, beamId: stock.beam.id, bd: stock.beam.face, legId: stock.leg.id, legW: stock.leg.face, inset: 0.5 });
   // The steel A-frame bracket at each end wraps the beam and the leg tops.
   for (const [i, z] of [[1, 0], [2, beamL - 2]] as const) {

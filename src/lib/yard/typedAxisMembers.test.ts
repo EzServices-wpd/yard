@@ -42,6 +42,12 @@ describe("typed axes size the members", () => {
     assert.match(s.steps[0].description, /Unit 12" wide × 8" deep × 12" high/);
   });
 
+  it("a stepped-down swing beam is never spliced", () => {
+    const s = drawn("a-frame swing 18 tall");
+    assert.equal(s.steps.filter((x) => /splice/i.test(x.title)).length, 0);
+    assert.ok(!(s.p.notes ?? []).some((n) => /doubled 2×8/.test(n)), "a 10 ft beam stays on a 10 ft board");
+  });
+
   it("a synonym phrasing is the same swing", () => {
     const a = drawn("swing set 12 wide 12 tall 8 deep");
     const b = drawn("a-frame swing 12 inches wide 12 inches tall 8 inches deep");
@@ -91,12 +97,14 @@ describe("typed axes size the members", () => {
     assert.equal(counted.steps.length, plain.steps.length);
   });
 
-  it("a mattress pair is not an outside axis, and a typed height keeps the guards on the posts", () => {
+  it("a typed bed length equal to the named mattress is the mattress, and a mattress pair is not", () => {
+    const typed = drawn("twin platform bed 75 long");
+    near(typed.w, 82, "mattress long frames around it");
+    assert.match(typed.notes, /Fits a 75" twin mattress, 82" outside/);
+    const queen = drawn("queen platform bed 60 wide");
+    near(queen.d, 67, "mattress wide frames around it");
     const pair = drawn("platform bed twin 39 by 75");
     assert.equal(pair.header, 'Platform bed 82" long x 39" wide x 14" tall · 82" W × 39" D × 14" H (H assumed)');
-    const twin = drawn("bunk bed twin over twin 75 long");
-    near(twin.w, 82, "mattress length stays the frame");
-    assert.match(twin.notes, /Fits a 75" twin mattress, 82" outside/);
     const tall = drawn("platform bed 75 tall");
     near(tall.h, 75, "guard height");
     const guards = tall.p.panels.filter((p) => /guard/i.test(p.name));
