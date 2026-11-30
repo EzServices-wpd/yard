@@ -2356,14 +2356,14 @@
       },
       "after": {
         "name": "Firewood unit 96\" × 48\" × 24\"",
-        "cost": 255.52,
+        "cost": 262.01,
         "pieces": 28,
         "hud": [
           96,
           24,
           48
         ],
-        "buy": "5×3/4\" Plywood 4×8=192.15; 1×1/4\" plywood 4x8 (backer)=24.98; 2×#8 x 1-1/4\" wood screws=16.94; 2×3/16\" shelf pins=6.49; 1×Wood glue=4.98; 1×Furniture anti-tip kit=9.98",
+        "buy": "5×3/4\" Plywood 4×8=192.15; 1×1/4\" plywood 4x8 (backer)=24.98; 2×#8 x 1-1/4\" wood screws=16.94; 2×3/16\" shelf pins=12.98; 1×Wood glue=4.98; 1×Furniture anti-tip kit=9.98",
         "titles": [
           "Confirm the footprint before the first cut",
           "Cut the 3/4\" Plywood 4×8 and 1/4\" plywood (backer)",
@@ -11718,14 +11718,14 @@
       },
       "after": {
         "name": "Firewood unit 36\" × 30\" × 12\"",
-        "cost": 182.49,
+        "cost": 169.51,
         "pieces": 14,
         "hud": [
           36,
           12.75,
           30
         ],
-        "buy": "1×23/32\" BC exterior plywood 4×8=51.31; 1×1/4\" BC exterior plywood 4×8=31.82; 1×#8 x 1-1/4\" exterior-coated or stainless wood screws=12.99; 1×Titebond III Ultimate wood glue (waterproof, exterior)=8.97; 2×Soft-close concealed cabinet hinges=17.98; 2×Cabinet bar pulls=25.96; 1×3/16\" shelf pins=6.49; 1×Exterior finish — spar urethane or exterior oil, 1 quart (also seals the end grain)=18.98; 1×Outdoor furniture glides (nylon, nail-in)=7.99",
+        "buy": "1×23/32\" BC exterior plywood 4×8=51.31; 1×1/4\" BC exterior plywood 4×8=31.82; 1×#8 x 1-1/4\" exterior-coated or stainless wood screws=12.99; 1×Titebond III Ultimate wood glue (waterproof, exterior)=8.97; 2×Soft-close concealed cabinet hinges=17.98; 2×Cabinet bar pulls=12.98; 1×3/16\" shelf pins=6.49; 1×Exterior finish — spar urethane or exterior oil, 1 quart (also seals the end grain)=18.98; 1×Outdoor furniture glides (nylon, nail-in)=7.99",
         "titles": [
           "Confirm the footprint before the first cut",
           "Cut the 23/32\" BC exterior plywood 4×8 and 1/4\" plywood (backer)",
@@ -32631,14 +32631,14 @@
       },
       "after": {
         "name": "Linen 31 1/2\" × 78\" × 16\"",
-        "cost": 193.68,
+        "cost": 180.7,
         "pieces": 11,
         "hud": [
           31.5,
           16,
           78
         ],
-        "buy": "2×3/4\" Plywood 4×8=76.86; 1×1/4\" plywood 4x8 (backer)=24.98; 1×#8 x 1-1/4\" wood screws=8.47; 4×Soft-close concealed cabinet hinges=35.96; 2×Cabinet bar pulls=25.96; 1×3/16\" shelf pins=6.49; 1×Wood glue=4.98; 1×Furniture anti-tip kit=9.98",
+        "buy": "2×3/4\" Plywood 4×8=76.86; 1×1/4\" plywood 4x8 (backer)=24.98; 1×#8 x 1-1/4\" wood screws=8.47; 4×Soft-close concealed cabinet hinges=35.96; 2×Cabinet bar pulls=12.98; 1×3/16\" shelf pins=6.49; 1×Wood glue=4.98; 1×Furniture anti-tip kit=9.98",
         "titles": [
           "Confirm the footprint before the first cut",
           "Cut the 3/4\" Plywood 4×8 and 1/4\" plywood (backer)",
@@ -32669,14 +32669,14 @@
       },
       "after": {
         "name": "Bathroom pocket vanity",
-        "cost": 636.23,
+        "cost": 558.35,
         "pieces": 50,
         "hud": [
           38,
           17,
           102
         ],
-        "buy": "3×3/4\" Plywood 4×8=115.29; 1×3/4\" Plywood 4×10=72; 1×1/4\" plywood 4x8 (backer)=24.98; 1×1/4\" plywood 4x10 (backer)=34.98; 2×#8 x 1-1/4\" wood screws=16.94; 6×16\" side-mount drawer slides=77.94; 6×Cup pulls=77.88; 1×1\" finish nails / brads=6; 1×Iron-on edge banding=8.98; 1×Vanity mirror 22\" × 16 1/2\"=39.99; 3×Soft-close concealed cabinet hinges=26.97; 8×Cabinet bar pulls=103.84; 1×3/16\" shelf pins=6.49; 1×Wood glue=4.98; 1×GRK RSS #9 x 3-1/8 structural screws=18.97",
+        "buy": "3×3/4\" Plywood 4×8=115.29; 1×3/4\" Plywood 4×10=72; 1×1/4\" plywood 4x8 (backer)=24.98; 1×1/4\" plywood 4x10 (backer)=34.98; 2×#8 x 1-1/4\" wood screws=16.94; 6×16\" side-mount drawer slides=77.94; 6×Cup pulls=77.88; 1×1\" finish nails / brads=6; 1×Iron-on edge banding=8.98; 1×Vanity mirror 22\" × 16 1/2\"=39.99; 3×Soft-close concealed cabinet hinges=26.97; 8×Cabinet bar pulls=25.96; 1×3/16\" shelf pins=6.49; 1×Wood glue=4.98; 1×GRK RSS #9 x 3-1/8 structural screws=18.97",
         "titles": [
           "Confirm the pocket before the first cut",
           "Cut the 3/4\" plywood (4×10 for full-height faces, 4×8 for the rest) and 1/4\" plywood (backer)",
