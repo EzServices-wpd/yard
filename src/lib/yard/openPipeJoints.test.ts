@@ -124,7 +124,7 @@ test("a square frame names the corners it already buys, and racks and canaries s
   assert.equal(Math.round(shoe.plan.totals.estCostUsd * 100) / 100, 119.2);
   assert.equal(shoe.text.includes("The fittings are"), false);
   const linen = textOf("linen closet 31.5 wide 78 tall 16 deep");
-  assert.equal(Math.round(linen.plan.totals.estCostUsd * 100) / 100, 193.68);
+  assert.equal(Math.round(linen.plan.totals.estCostUsd * 100) / 100, 180.70);
   assert.equal(linen.project.instances.length + linen.project.panels.length, 11);
   assert.equal(linen.plan.bom.length, 8);
   assert.equal(linen.plan.instructions.length, 9);

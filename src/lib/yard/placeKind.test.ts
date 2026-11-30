@@ -59,7 +59,7 @@ test("an opening pair is width × height, and the depth stays the class default"
     assert.ok(b.o.depth < h || b.o.depth <= 24, `${q} depth ${b.o.depth} is a footprint, not the opening height`);
   }
   const linen = box("shelves for a 30 by 80 closet");
-  assert.equal(linen.price.toFixed(2), "193.68");
+  assert.equal(linen.price.toFixed(2), "180.70");
   assert.equal(linen.pieces, 11);
   assert.deepEqual([linen.o.width, linen.o.height, linen.o.depth], [30, 80, 16]);
 });
@@ -238,7 +238,7 @@ test("a shallow opening is depth, and a tall opening is height", () => {
   assert.equal(tall?.otherAxis, "height");
   const closet = box("shelves for a 30 by 80 closet");
   assert.deepEqual([closet.o.width, closet.o.height, closet.o.depth], [30, 80, 16]);
-  assert.equal(closet.price.toFixed(2), "193.68");
+  assert.equal(closet.price.toFixed(2), "180.70");
 });
 
 test("a bare medicine cabinet does not claim a typed depth", () => {

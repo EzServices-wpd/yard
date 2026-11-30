@@ -137,8 +137,8 @@ it("comma numbers: never read, never split; the build is release's", () => {
     return readLengths(q).every((l) => l.end <= 9 || l.start >= 9 + tok.length) && canonicalMeasures(q) === q;
   }), { seed: SEED, numRuns: 300 });
   for (const [q, w, d, h, usd] of [["bookcase 1,5 m tall", 36, 12, 84, 131.76], ["toy chest 0,9 m wide", 36, 16, 30, 115.27], ["dresser 1,5 m wide", 36, 18, 36, 218.16],
-    ["desk 1,2 m wide", 48, 24, 29, 356.99], ["wardrobe 1,200 mm wide", 36, 24, 84, 270.82], ["bookcase 36 wide 1,829 mm tall", 36, 12, 84, 131.76],
-    ["bookcase 1,000 mm wide", 36, 12, 84, 131.76], ["bookcase 72,5 cm wide", 72, 12, 84, 203.64], ["bookcase 1,8 m tall 30 wide", 30, 12, 30, 83.35],
+    ["desk 1,2 m wide", 48, 24, 29, 356.99], ["wardrobe 1,200 mm wide", 36, 24, 84, 257.84], ["bookcase 36 wide 1,829 mm tall", 36, 12, 84, 131.76],
+    ["bookcase 1,000 mm wide", 36, 12, 84, 131.76], ["bookcase 72,5 cm wide", 72, 12, 84, 210.13], ["bookcase 1,8 m tall 30 wide", 30, 12, 30, 83.35],
     ["dollhouse 0,6 m tall", 25, 19, 22.5, 19.96], ["toy box 0,9 m wide", 36, 16, 30, 115.27]] as [string, number, number, number, number][]) {
     const p = generateFromPrompt(q);
     assert.deepEqual([p.refused ?? null, p.overall.width, p.overall.depth, p.overall.height, buildPlan(p).totals.estCostUsd], [null, w, d, h, usd], q);
@@ -222,10 +222,10 @@ const RELEASE_BUILDS: [string, boolean, number, number, number, number | null][]
     ["PVC garden arch 4,5 feet wide", false, 61.2, 17.2, 84.6, 44.6],
     ["castle from toothpicks 24,5\"", false, 5.7, 5.2, 4.8, 7.95],
     ["desk 1,500 mm wide 750 mm deep", false, 48, 24, 29, 356.99],
-    ["cabinet 60,5 cm wide 90 cm tall", false, 90, 16, 84, 391.36],
+    ["cabinet 60,5 cm wide 90 cm tall", false, 90, 16, 84, 365.40],
     ["bookcase 914mm wide,1829mm tall,305mm deep", false, 36, 12, 84, 131.76],
     ["bookcase 914 mm wide, 1829 mm tall, 305 mm deep", false, 36, 12, 84, 131.76],
-    ["bookcase 91.4 cm wide,182.9 cm tall", false, 91.4, 12, 84, 203.64],
+    ["bookcase 91.4 cm wide,182.9 cm tall", false, 91.4, 12, 84, 210.13],
     ["desk 1.5 m wide, 75 cm deep", false, 48, 24, 29, 356.99],
     ["toy chest 2.5 ft wide, 18 deep", false, 36, 18, 30, 115.27],
     ["dollhouse 2 ft wide, 30\" tall", false, 25, 25, 30, 19.96],

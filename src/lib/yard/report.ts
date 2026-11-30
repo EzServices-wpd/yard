@@ -1051,7 +1051,8 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     });
   }
   if (foldDown || ironing) {
-    bom.push(...foldDownBuy(ironing));
+    const board = project.panels.find((p) => /fold-down board|ironing board/i.test(p.name));
+    bom.push(...foldDownBuy(ironing, board?.size.width));
     if (ironing) {
       bom.push({
         name: "Ironing board cover",

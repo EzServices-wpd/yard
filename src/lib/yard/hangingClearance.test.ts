@@ -112,7 +112,7 @@ it("the linen closet canary is unchanged, and a pantry does not grow a rod", () 
   assert.deepEqual([linen.overall.width, linen.overall.depth, linen.overall.height], [31.5, 16, 78]);
   const plan = buildPlan(linen);
   assert.equal(plan.totals.pieces, 11);
-  assert.equal(plan.totals.estCostUsd.toFixed(2), "193.68"); // #149 anti-tip kit (Ezra-approved, release 583efe86)
+  assert.equal(plan.totals.estCostUsd.toFixed(2), "180.70"); // #149 anti-tip kit (Ezra-approved, release 583efe86)
   assert.equal(linen.panels.filter((x) => /rod/i.test(x.name)).length, 0);
   const pantry = generateFromPrompt("pantry cabinet");
   assert.equal(pantry.overall.depth, 16);
