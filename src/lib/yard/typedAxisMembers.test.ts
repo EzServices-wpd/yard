@@ -91,12 +91,12 @@ describe("typed axes size the members", () => {
     assert.equal(counted.steps.length, plain.steps.length);
   });
 
-  it("a typed bed length is the outside, and a mattress pair is not", () => {
-    const typed = drawn("twin platform bed 75 long");
-    near(typed.w, 75, "typed long");
-    assert.doesNotMatch(typed.notes, /Assumed 82" long/);
+  it("a mattress pair is not an outside axis, and a typed height keeps the guards on the posts", () => {
     const pair = drawn("platform bed twin 39 by 75");
     assert.equal(pair.header, 'Platform bed 82" long x 39" wide x 14" tall · 82" W × 39" D × 14" H (H assumed)');
+    const twin = drawn("bunk bed twin over twin 75 long");
+    near(twin.w, 82, "mattress length stays the frame");
+    assert.match(twin.notes, /Fits a 75" twin mattress, 82" outside/);
     const tall = drawn("platform bed 75 tall");
     near(tall.h, 75, "guard height");
     const guards = tall.p.panels.filter((p) => /guard/i.test(p.name));
