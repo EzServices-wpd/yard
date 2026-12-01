@@ -24,6 +24,7 @@ import { stabilizeOpenFrame } from "./openFrame";
 import { withFoldingLegs } from "./foldingLegs";
 import { frontCueNotes } from "./fittedShared";
 import { typedAxisNumber, typedSpan, typedDepth } from "./typedAxis";
+import { acrossLength, isCircularPrompt } from "./classAxisBind";
 import { withFrontCuesBuilt } from "./cueRules";
 import { buildBoxFigure, buildPetBed, classAnatomy } from "./classAnatomy";
 import { withPairedLeafReveals } from "./pairedLeaves";
@@ -1166,6 +1167,11 @@ function fitWeekendSize(
   const base = nat && nat.kind === project.kind && nat.overall.width > 0.2 ? nat.overall : project.overall;
   const typedAxes = AXES.filter((a) => want[a] != null);
   const target = typedTarget(want, base);
+  // A round build's 'across' is both plan axes. Whole sticks keep their module on one axis;
+  // the diameter still sizes the envelope.
+  if (whole && acrossLength(prompt) != null && isCircularPrompt(prompt) && want.width != null && want.depth != null && Math.abs(want.width - want.depth) < 0.25) {
+    return scaleToBox(project, target);
+  }
   const proportionsOff = whole && typedAxes.length < 3 && misses(project.overall, target, 0.25);
   if (!misses(project.overall, want) && !proportionsOff) return project;
   if (!whole) return scaleToBox(project, target);

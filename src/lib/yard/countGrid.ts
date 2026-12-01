@@ -49,6 +49,13 @@ function familyOf(noun: string): GridFamily {
   return "opening";
 }
 
+/** A count noun in the prompt: the grid words, or a wine rack (bottles in columns and rows). */
+function countNoun(src: string): string | null {
+  const m = src.match(new RegExp(String.raw`\b(${NOUN})\b`, "i"));
+  if (m) return m[1].toLowerCase();
+  return /\bwine\s+racks?\b/i.test(src) ? "wine rack" : null;
+}
+
 function defaultCell(family: GridFamily): number {
   if (family === "drawer") return BANK_DRAWER_ROW_IN;
   if (family === "shelf") return SHELF_CELL_IN;
@@ -77,9 +84,13 @@ function cellSize(text: string, family: GridFamily): { inches: number; cube: boo
 
 type Hit = { index: number; pairLength: number; a: number; b: number; noun: string; nounEnd: number };
 
-/** "3 across 2 tall cubbies": the same columns × rows, with the row count written as "N tall". */
+/**
+ * "3 across 2 tall cubbies" and "cubby shelf 3 across 4 high": a unitless number before
+ * 'across' is columns, and the number before tall/high is rows. The count noun may come
+ * before or after. A unit ("24 inches across") is a length, not this.
+ */
 const ACROSS = new RegExp(
-  String.raw`(?<![\d./])(\d+)(?![\d.])\s+across\s+(\d+)(?![\d.])\s+tall(?=\s+(?:${NOUN})\b)`,
+  String.raw`(?<![\d./])(\d+)(?![\d.])\s+across\s+(\d+)(?![\d.])\s+(?:tall|high)\b`,
   "gi",
 );
 
@@ -135,7 +146,8 @@ function gridFrom(src: string, hit: Hit): CountGrid {
 /**
  * The first unitless pair tied directly to a count noun, or null.
  * A unit on either number ("24 by 36 inch shelf") stays a size. A third number stays a triple.
- * "N across M tall cubbies" is the same pair. Compact lumber ("2x4 drawers") stays stock.
+ * "N across M tall" and "N across M high" are the same pair, noun before or after.
+ * Compact lumber ("2x4 drawers") stays stock. A unit before "across" is a length, not a count.
  */
 export function countGrid(text: string): CountGrid | null {
   const src = text.replace(/×/g, "x");
@@ -155,8 +167,17 @@ export function countGrid(text: string): CountGrid | null {
   }
   for (const m of src.matchAll(new RegExp(ACROSS.source, "gi"))) {
     const at = m.index ?? 0;
-    const hit = hitOf(src, at, m[0].length, Number(m[1]), Number(m[2]));
-    if (hit) hits.push(hit);
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const direct = hitOf(src, at, m[0].length, a, b);
+    if (direct) {
+      hits.push(direct);
+      continue;
+    }
+    // The noun may lead the count ("cubby shelf 3 across 4 high", "wine rack 5 across 3 high").
+    const noun = countNoun(src);
+    if (!noun || !(a >= 1 && b >= 1) || a > MAX_GRID_COUNT || b > MAX_GRID_COUNT) continue;
+    hits.push({ index: at, pairLength: m[0].length, a, b, noun, nounEnd: at + m[0].length });
   }
   hits.sort((x, y) => x.index - y.index);
   return hits[0] ? gridFrom(src, hits[0]) : null;

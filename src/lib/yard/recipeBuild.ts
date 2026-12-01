@@ -25,6 +25,8 @@ import { CONTACT } from "./materialForUse";
 import { inchFrac } from "./inchText";
 import { fixedProfile } from "./geometry";
 import { stabilizeOpenFrame } from "./openFrame";
+import { acrossLength, isCircularPrompt } from "./classAxisBind";
+import { spokenDiameterInches } from "./voiceHonesty";
 
 type Size = { width: number; height: number; depth: number };
 const CRAFT = new Set(["craft_wood", "cardboard", "paper_tube", "dowel_rod"]);
@@ -34,6 +36,23 @@ const NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5
 function shopNumber(t: string): number {
   const m = t.match(/^(?:(\d+(?:\.\d+)?)(?:\s+|-))?(\d+)\/(\d+)$/);
   return m ? Number(m[1] ?? 0) + Number(m[2]) / Number(m[3]) : Number(t);
+}
+
+/**
+ * The two axes a ring or disc spans. 'Across' on a round part is that diameter, so each cross side
+ * of the part is the typed length (the thin side stays the recipe's).
+ */
+function diameterAxes(recipe: Recipe): { axis: "width" | "height" | "depth"; share: number }[] | null {
+  const part = recipe.parts.find((p) => p.shape === "ring" || p.shape === "disc");
+  if (!part) return null;
+  const size = recipe.size;
+  const dims = [
+    { axis: "width" as const, share: part.box[3], actual: part.box[3] * size.width },
+    { axis: "height" as const, share: part.box[4], actual: part.box[4] * size.height },
+    { axis: "depth" as const, share: part.box[5], actual: part.box[5] * size.depth },
+  ].sort((a, b) => a.actual - b.actual);
+  const cross = dims.slice(1).filter((d) => d.share > 0.02);
+  return cross.length === 2 ? cross : null;
 }
 
 /** Typed sizes: "48 wide", "6 ft tall", and a bare "10x10" read as a plan in feet when the recipe says so. */
@@ -47,6 +66,22 @@ export function typedSize(prompt: string, recipe: Recipe): Partial<Size> {
     const k = m[3] === "long" && /\d\s*(?:ft|feet|foot|'|in|inch|inches|")?\s*wide\b/.test(lower) ? "depth" : axis[m[3] as keyof typeof axis];
     out[k] = shopNumber(m[1]) * (m[2] && /^(ft|feet|foot|')$/.test(m[2]) ? 12 : 1);
   }
+  // 'N unit across' is a length. On a round, wheel, disc or circular build it is the diameter
+  // of the round part. Otherwise it is the width. A unitless 'N across' is not a length.
+  const across = acrossLength(lower);
+  const dia = spokenDiameterInches(lower);
+  const roundSpan = Number.isFinite(dia) ? dia : across;
+  if (roundSpan != null && isCircularPrompt(lower)) {
+    const axes = diameterAxes(recipe);
+    if (axes) {
+      for (const a of axes) if (out[a.axis] == null) out[a.axis] = roundSpan / a.share;
+    } else {
+      if (out.width == null) out.width = roundSpan;
+      if (out.depth == null) out.depth = roundSpan;
+    }
+  } else if (across != null && out.width == null) {
+    out.width = across;
+  }
   const pair = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\b(?!\s*x)/);
   if (pair && !/^[124]$/.test(pair[1]) && out.width == null && out.depth == null) {
     const k = recipe.feet ? 12 : 1;
@@ -54,7 +89,8 @@ export function typedSize(prompt: string, recipe: Recipe): Partial<Size> {
     out.depth = Number(pair[2]) * k;
   }
   // A bare size with no axis word ("window box 30 inches", "12 inch clock") is the object's longest side.
-  const bare = !Object.keys(out).length && !pair && lower.match(/\b(\d+(?:\.\d+)?)\s*(ft|feet|foot|'|in|inch|inches|")(?![a-z])/);
+  // A length already read as 'across' or a diameter is not bare.
+  const bare = !Object.keys(out).length && !pair && across == null && !Number.isFinite(dia) && lower.match(/\b(\d+(?:\.\d+)?)\s*(ft|feet|foot|'|in|inch|inches|")(?![a-z])/);
   if (bare) {
     const s = recipe.size ?? { width: 1, height: 0, depth: 0 };
     const longest = (["width", "height", "depth"] as const).reduce((a, k) => (s[k] > s[a] ? k : a), "width" as "width" | "height" | "depth");

@@ -64,6 +64,7 @@ import {
   wineRackLayout, inch16, wineCapacityVoice, type WineRackLayout,
 } from "./fittedWine";
 import { detectProgram } from "./fittedDetect";
+import { countGrid } from "./countGrid";
 import { ROD_DIA, rodCenters, rodSeatZ, shelvesThatFit, sideHangFits, singleRodNote } from "./hangingClearance";
 import { buildSinkVanity } from "./sinkVanity";
 import { purposeOf } from "./purpose";
@@ -602,13 +603,16 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const backT = P;
     const spokenBottles = spokenBottleCount(prompt);
     const saidShelves = /\d+\s*shel/i.test(prompt);
+    const counted = countGrid(prompt);
     const layout = wineRackLayout({
       W,
       H,
       t: P,
-      asked: spokenBottles,
+      asked: counted ? counted.cols * counted.rows : spokenBottles,
+      cols: counted?.cols,
+      rows: counted?.rows,
       shelfCount: saidShelves ? u.shelfCount : undefined,
-      heightTyped: typedHeightInches(prompt) != null,
+      heightTyped: counted ? false : typedHeightInches(prompt) != null,
       fill: wantsBottleFill(prompt),
     });
     const { rows, cols, grid, cellW, cellH, openShelves, openClear, plinth } = layout;

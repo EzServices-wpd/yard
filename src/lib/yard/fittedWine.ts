@@ -112,6 +112,9 @@ export function wineRackLayout(o: {
   shelfCount?: number;
   heightTyped?: boolean;
   fill?: boolean;
+  /** "N across M high" on the rack: those counts, not a height in inches. */
+  cols?: number;
+  rows?: number;
 }): WineRackLayout {
   const { W, t, asked } = o;
   const innerW = W - 2 * t;
@@ -119,6 +122,13 @@ export function wineRackLayout(o: {
   const pitch = WINE_ROW_CLEAR + t;
   const gridOf = (rows: number, cell: number) => rows * cell + (rows - 1) * t;
   const base = { openShelves: 0, openClear: 0, plinth: 0, derivedH: false, filled: false, heightTyped: !!o.heightTyped };
+  if (o.cols != null && o.rows != null && o.cols >= 1 && o.rows >= 1) {
+    const cols = Math.round(o.cols);
+    const rows = Math.round(o.rows);
+    const cellW = (innerW - (cols - 1) * t) / cols;
+    const H = 2 * t + gridOf(rows, WINE_ROW_CLEAR);
+    return { ...base, rows, cols, grid: cols >= 2, capacity: rows * cols, heightCapped: false, cellW, cellH: WINE_ROW_CLEAR, H, derivedH: true };
+  }
   // Spare height under the rows: ≤ ¼" a row spreads into the rows; anything more is a plinth.
   const settle = (rows: number, spare: number) =>
     spare <= rows * WINE_ROW_SLACK + 1e-9

@@ -9,6 +9,7 @@ import { createId } from "@/lib/utils";
 import { inchFrac } from "./inchText";
 import { CATALOG_LUMBER_BIND, namedLumberFromPrompt } from "./namedLumberSpecies";
 import { typedExtents } from "./honesty";
+import { acrossLength } from "./classAxisBind";
 import { PET_ANIMAL, SMALL_PET } from "./fallbackPrimitive";
 import type { AssemblyStep, Panel, YardProject } from "./types";
 import { structural } from "./wallAnchorSteps";
@@ -79,7 +80,7 @@ export function buildAccessRamp(prompt: string): YardProject {
   const typedH = typedAlong(lower, "tall|high|rise|to\\s+the\\s+(?:seat|top)");
   const H = r8(Math.max(6, typedH ?? 18));
   const typedL = typedAlong(lower, "long|length|run");
-  const typedW = typedAlong(lower, "wide|across");
+  const typedW = acrossLength(lower) ?? typedAlong(lower, "wide");
   const L = r8(Math.max(H * 1.5, typedL ?? H * 3));
   const W = r8(Math.max(10, typedW ?? 16));
   const slope = Math.atan(H / L);
@@ -140,7 +141,7 @@ export function buildScratchingPost(prompt: string): YardProject {
   const baseMat = species ? CATALOG_LUMBER_BIND : PLY;
   const typedH = typedAlong(lower, "tall|high");
   const H = r8(Math.max(12, typedH ?? 30));
-  const typedW = typedAlong(lower, "wide|across|square");
+  const typedW = acrossLength(lower) ?? typedAlong(lower, "wide|square");
   const B = r8(Math.max(12, typedW ?? Math.max(16, Math.round(H * 0.6))));
   const P = 3.5;
   const panels: Panel[] = [
@@ -185,7 +186,7 @@ export function buildPetEnclosure(prompt: string, size?: { width: number; height
   const outdoor = !tiny;
   const [dw, dh, dd, dleg] = tiny ? [36, 30, 18, 12] : fowl ? [48, 72, 36, 18] : [48, 40, 24, 16];
   const typed = typedExtents(prompt);
-  const tw = size?.width ?? typed?.width ?? typedAlong(lower, "wide|long|across");
+  const tw = size?.width ?? typed?.width ?? acrossLength(lower) ?? typedAlong(lower, "wide|long");
   const th = size?.height ?? typed?.height ?? typedAlong(lower, "tall|high");
   const td = size?.depth ?? typed?.depth ?? typedAlong(lower, "deep");
   const W = r8(Math.max(outdoor ? 24 : 18, tw ?? dw));
