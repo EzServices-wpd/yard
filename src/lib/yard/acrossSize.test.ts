@@ -42,13 +42,32 @@ describe("across is a length only with a unit, and a diameter on a round build",
     assert.equal(a.p.fitted?.unit?.shape, "round");
   });
 
-  it("lazy susan 18\" across and clock 12 in across are diameters", () => {
+  it("on whole sticks across is the width: a face that stands up is never stretched", () => {
     const susan = usd('lazy susan 18" across');
-    near(susan.p.overall.width, 18, "susan width");
-    near(susan.p.overall.depth, 18, "susan depth");
-    const clock = usd("clock 12 in across");
-    near(clock.p.overall.width, 12, "clock width");
-    near(clock.p.overall.depth, 12, "clock depth");
+    assert.ok(susan.p.overall.width >= 17.75 && susan.p.overall.width <= 19.5, `susan width ${susan.p.overall.width}`);
+    const clock = usd("wall clock 14 inches across");
+    assert.ok(clock.p.overall.width >= 13.75 && clock.p.overall.width <= 15.5, `clock width ${clock.p.overall.width}`);
+    assert.ok(clock.p.overall.height < 18, `wall clock height ${clock.p.overall.height}`);
+    assert.ok(clock.p.overall.depth < 14, `wall clock depth ${clock.p.overall.depth}`);
+    const mirror = usd("round mirror 24 inches across");
+    assert.ok(mirror.p.overall.height < 24, `mirror height ${mirror.p.overall.height}`);
+  });
+
+  it("a typed diameter the rotor cannot keep is not named on the header", () => {
+    const { p } = usd("water wheel 24 inches across");
+    const ext = (k: "x" | "y" | "z", s: "width" | "height" | "depth") =>
+      Math.max(...p.panels.map((q) => q.position[k] + q.size[s])) - Math.min(...p.panels.map((q) => q.position[k]));
+    assert.ok(Math.abs(p.overall.height - ext("y", "height")) < 0.75, `height ${p.overall.height} vs drawn ${ext("y", "height")}`);
+    assert.ok(Math.abs(p.overall.depth - ext("z", "depth")) < 0.75, `depth ${p.overall.depth} vs drawn ${ext("z", "depth")}`);
+  });
+
+  it('six spoken wine columns keep every opening wide enough for a bottle', () => {
+    const { p } = usd('wine rack 6 across 6 high');
+    assert.match(p.notes?.[0] ?? "", /Holds 36 bottles/);
+    const m = (p.notes ?? []).join(" ").match(/Each opening is (\d+)(?: (\d+)\/(\d+))?" wide/);
+    assert.ok(m, "opening width named");
+    const w = Number(m![1]) + (m![2] ? Number(m![2]) / Number(m![3]) : 0);
+    assert.ok(w >= 3.5, `opening ${w}`);
   });
 
   it("a 2 ft across planter is 24 inches wide, the same as 24 wide", () => {
@@ -93,6 +112,27 @@ describe("a unitless number before across on a count noun is a count", () => {
     assert.equal(dividers.length, 4);
     assert.equal(rails.length, 3);
     assert.match(p.notes?.[0] ?? "", /15 bottles|5/);
+  });
+});
+
+describe("spoken counts never override a typed size or another count", () => {
+  it('spoken wine columns keep a typed height', () => {
+    const { p } = usd('wine rack 4 across 3 high 36 tall');
+    near(p.overall.height, 36, "typed height");
+    near(Math.max(...p.panels.map((x) => x.position.y + x.size.height)), 36, "drawn height");
+    assert.match(p.notes?.[0] ?? "", /Holds 12 bottles/);
+  });
+
+  it("bookshelf 3 across 4 high with 2 drawers keeps its 2 drawers", () => {
+    const { p } = usd("bookshelf 3 across 4 high with 2 drawers");
+    assert.equal(countGrid("bookshelf 3 across 4 high with 2 drawers"), null);
+    const slides = buildPlan(p).bom.filter((b) => /drawer slides/i.test(b.name)).reduce((n, b) => n + b.quantity, 0);
+    assert.equal(slides, 2);
+  });
+
+  it("a unitless fraction below a build's scale is not a width", () => {
+    const { p } = usd("shelf 1/2 across");
+    assert.ok(p.overall.width >= 6, `width ${p.overall.width}`);
   });
 });
 

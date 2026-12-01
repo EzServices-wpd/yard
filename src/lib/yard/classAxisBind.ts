@@ -50,7 +50,8 @@ export function acrossLength(prompt: string): number | null {
   const frac = t.match(/(?<![\d./])(\d+\s+\d+\/\d+|\d+\/\d+)\s+across\b/i);
   if (!frac) return null;
   const n = readNumber(frac[1]);
-  return n > 0 ? n : null;
+  // With no unit word a fraction is a size only at a build's scale (a "2 1/2 across" shelf is not 2 1/2" wide).
+  return n >= 6 ? n : null;
 }
 const NOMINAL = /\b(?:1\s*x\s*(?:2|3|4|6|8|10|12)|2\s*x\s*(?:2|3|4|6|8|10|12)|4\s*x\s*[46]|6\s*x\s*6)s?\b/i;
 const WORD: Record<Axis, string> = { width: "wide", height: "tall", depth: "deep" };

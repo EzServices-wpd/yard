@@ -149,6 +149,26 @@ function gridFrom(src: string, hit: Hit): CountGrid {
  * "N across M tall" and "N across M high" are the same pair, noun before or after.
  * Compact lumber ("2x4 drawers") stays stock. A unit before "across" is a length, not a count.
  */
+/**
+ * The grid the carcase is built from. The unit carries it when the local parse ran.
+ * A house brief keeps `cubbies` (often columns × rows) and drops `grid`; the prompt still says the grid.
+ * Drawer grids stay on their own builder. A unit that carries its own drawers or doors keeps its builder:
+ * the open grid read back from the prompt never replaces parts the brief already has.
+ */
+export function openingGridOf(
+  unit:
+    | { grid?: CountGrid | { cols: number; rows: number; cell: number; family: GridFamily }; drawersPerBank?: number; doors?: boolean }
+    | undefined,
+  prompt: string,
+): { cols: number; rows: number; cell: number; family: GridFamily } | undefined {
+  const onUnit = unit?.grid;
+  if (onUnit && onUnit.family !== "drawer") return onUnit;
+  if (onUnit || (unit?.drawersPerBank ?? 0) > 0 || unit?.doors === true) return undefined;
+  const spoken = countGrid(prompt);
+  if (!spoken || spoken.family === "drawer") return undefined;
+  return { cols: spoken.cols, rows: spoken.rows, cell: spoken.cell, family: spoken.family };
+}
+
 export function countGrid(text: string): CountGrid | null {
   const src = text.replace(/×/g, "x");
   const hits: Hit[] = [];
@@ -175,7 +195,8 @@ export function countGrid(text: string): CountGrid | null {
       continue;
     }
     // The noun may lead the count (cubby shelf 3 across 4 high, or a wine rack with the count first).
-    const noun = countNoun(src);
+    // Only a noun that leads the pair: "bookshelf 3 across 4 high with 2 drawers" counts its own drawers.
+    const noun = countNoun(src.slice(0, at));
     if (!noun || !(a >= 1 && b >= 1) || a > MAX_GRID_COUNT || b > MAX_GRID_COUNT) continue;
     hits.push({ index: at, pairLength: m[0].length, a, b, noun, nounEnd: at + m[0].length });
   }

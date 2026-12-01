@@ -122,7 +122,9 @@ export function wineRackLayout(o: {
   const pitch = WINE_ROW_CLEAR + t;
   const gridOf = (rows: number, cell: number) => rows * cell + (rows - 1) * t;
   const base = { openShelves: 0, openClear: 0, plinth: 0, derivedH: false, filled: false, heightTyped: !!o.heightTyped };
-  if (o.cols != null && o.rows != null && o.cols >= 1 && o.rows >= 1) {
+  // Spoken columns build as spoken only when every opening still clears a bottle; more columns than
+  // the width holds, or a typed height, fall back to the count (cols × rows bottles) laid out the way a typed count is.
+  if (o.cols != null && o.rows != null && o.cols >= 1 && o.rows >= 1 && Math.round(o.cols) <= maxCols && !o.heightTyped) {
     const cols = Math.round(o.cols);
     const rows = Math.round(o.rows);
     const cellW = (innerW - (cols - 1) * t) / cols;

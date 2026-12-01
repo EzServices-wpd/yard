@@ -43,7 +43,7 @@ function shopNumber(t: string): number {
  * of the part is the typed length (the thin side stays the recipe's).
  */
 function diameterAxes(recipe: Recipe): { axis: "width" | "height" | "depth"; share: number }[] | null {
-  const part = recipe.parts.find((p) => p.shape === "ring" || p.shape === "disc");
+  const part = recipe.parts?.find((p) => p.shape === "ring" || p.shape === "disc");
   if (!part) return null;
   const size = recipe.size;
   const dims = [
@@ -71,13 +71,16 @@ export function typedSize(prompt: string, recipe: Recipe): Partial<Size> {
   const across = acrossLength(lower);
   const dia = spokenDiameterInches(lower);
   const roundSpan = Number.isFinite(dia) ? dia : across;
-  if (roundSpan != null && isCircularPrompt(lower)) {
+  if (!roundBinding) {
+    // The plain reading: a bare size below is the object's longest side.
+  } else if (roundSpan != null && isCircularPrompt(lower)) {
     const axes = diameterAxes(recipe);
     if (axes) {
       for (const a of axes) if (out[a.axis] == null) out[a.axis] = roundSpan / a.share;
-    } else {
-      if (out.width == null) out.width = roundSpan;
-      if (out.depth == null) out.depth = roundSpan;
+    } else if (out.width == null) {
+      // No round part to carry a diameter: the recipe does not say which way its face stands
+      // (a wall clock stands up, a lazy susan lies flat), so the span is the width alone.
+      out.width = roundSpan;
     }
   } else if (across != null && out.width == null) {
     out.width = across;
@@ -90,7 +93,7 @@ export function typedSize(prompt: string, recipe: Recipe): Partial<Size> {
   }
   // A bare size with no axis word ("window box 30 inches", "12 inch clock") is the object's longest side.
   // A length already read as 'across' or a diameter is not bare.
-  const bare = !Object.keys(out).length && !pair && across == null && !Number.isFinite(dia) && lower.match(/\b(\d+(?:\.\d+)?)\s*(ft|feet|foot|'|in|inch|inches|")(?![a-z])/);
+  const bare = !Object.keys(out).length && !pair && (!roundBinding || (across == null && !Number.isFinite(dia))) && lower.match(/\b(\d+(?:\.\d+)?)\s*(ft|feet|foot|'|in|inch|inches|")(?![a-z])/);
   if (bare) {
     const s = recipe.size ?? { width: 1, height: 0, depth: 0 };
     const longest = (["width", "height", "depth"] as const).reduce((a, k) => (s[k] > s[a] ? k : a), "width" as "width" | "height" | "depth");
@@ -1403,7 +1406,41 @@ function noteStock(recipe: Recipe): Recipe {
  * drawer of its own stands on a drawer case that holds every drawer asked for, inside the build's own footprint and
  * stock; a typed height is the whole build's, so the body above takes what the case leaves.
  */
+/** typedSize reads a typed diameter onto the round part's two cross axes only while this is on. */
+let roundBinding = true;
+
+/** The largest face span of the built round part (ring or disc), or null when the build has none. */
+function builtRoundSpan(recipe: Recipe, panels: Panel[]): number | null {
+  const names = new Set((recipe.parts ?? []).filter((q) => q.shape === "ring" || q.shape === "disc").map((q) => q.name));
+  const spans = panels
+    .filter((p) => names.has(p.name) || names.has(p.name.replace(/ \d+$/, "")))
+    .map((p) => [p.size.width, p.size.height, p.size.depth].sort((a, b) => b - a)[0]);
+  return spans.length ? Math.max(...spans) : null;
+}
+
+/**
+ * A typed diameter sizes the round part only when the build keeps it. A part the build later cuts
+ * smaller (a rim cut to clear the parts under its axle) would leave a size header that names a wheel
+ * the plan does not draw, so that build reads the size the plain way instead.
+ */
 export function buildRecipe(recipe0: Recipe, prompt: string, materialOverride?: string, sizeOverride?: Size): RecipeBuild {
+  const lower = prompt.toLowerCase();
+  const across = acrossLength(lower);
+  const dia = spokenDiameterInches(lower);
+  const span = Number.isFinite(dia) ? dia : across;
+  const built = buildRecipeOnce(recipe0, prompt, materialOverride, sizeOverride);
+  if (span == null || !isCircularPrompt(lower) || !diameterAxes(recipe0) || sizeOverride) return built;
+  const got = builtRoundSpan(recipe0, built.project.panels);
+  if (got == null || Math.abs(got - span) <= 0.25) return built;
+  roundBinding = false;
+  try {
+    return buildRecipeOnce(recipe0, prompt, materialOverride, sizeOverride);
+  } finally {
+    roundBinding = true;
+  }
+}
+
+function buildRecipeOnce(recipe0: Recipe, prompt: string, materialOverride?: string, sizeOverride?: Size): RecipeBuild {
   const lower = prompt.toLowerCase();
   const count = recipe0.parts.some((q) => /\bdrawer/i.test(`${q.role} ${q.name}`)) ? 0 : askedDrawerCount(lower);
   if (!count) return finishRecipe(buildRecipeBody(recipe0, prompt, materialOverride, sizeOverride), prompt, sizeOverride, recipe0);
