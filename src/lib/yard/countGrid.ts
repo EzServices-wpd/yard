@@ -174,7 +174,7 @@ export function countGrid(text: string): CountGrid | null {
       hits.push(direct);
       continue;
     }
-    // The noun may lead the count ("cubby shelf 3 across 4 high", "wine rack 5 across 3 high").
+    // The noun may lead the count (cubby shelf 3 across 4 high, or a wine rack with the count first).
     const noun = countNoun(src);
     if (!noun || !(a >= 1 && b >= 1) || a > MAX_GRID_COUNT || b > MAX_GRID_COUNT) continue;
     hits.push({ index: at, pairLength: m[0].length, a, b, noun, nounEnd: at + m[0].length });

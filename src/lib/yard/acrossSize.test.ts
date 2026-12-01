@@ -81,11 +81,11 @@ describe("a unitless number before across on a count noun is a count", () => {
     assert.equal(p.panels.filter((x) => /shelf/i.test(x.name)).length, 3);
   });
 
-  it("wine rack 5 across 3 high is 5 columns by 3 rows, not 3 inches tall", () => {
-    const g = countGrid("wine rack 5 across 3 high");
+  it('unitless across on a wine rack is columns by rows', () => {
+    const g = countGrid('wine rack 5 across 3 high');
     assert.equal(g?.cols, 5);
     assert.equal(g?.rows, 3);
-    const { p } = usd("wine rack 5 across 3 high");
+    const { p } = usd('wine rack 5 across 3 high');
     assert.notEqual(p.overall.height, 3);
     assert.notEqual(p.overall.width, 5);
     const dividers = p.panels.filter((x) => /bottle divider/i.test(x.name));
