@@ -377,3 +377,60 @@ describe("the live house brief uses the same grid", () => {
     }
   });
 });
+
+describe("a count grid's fronts follow the row the prompt names, and a door named as the place is no front", () => {
+  const doorsAt = (p: { panels: Panel[] }) => p.panels.filter((x) => x.type === "door").map((d) => d.position.y);
+  const frontsAt = (p: { panels: Panel[] }) => p.panels.filter((x) => x.drawerPart === "front").map((d) => d.position.y);
+
+  for (const [prompt, n] of [
+    ["3 by 3 cubbies with doors on the bottom row", 3],
+    ["3 by 3 cubby bookcase with doors on the bottom", 3],
+    ["3 by 3 cubbies with bottom doors", 3],
+    ["3 by 3 cubbies with doors on top", 3],
+    ["3 by 3 cubbies with drawers on top and doors on the bottom", 3],
+    ["cabinet 3 by 2 compartments with doors on the bottom", 3],
+  ] as const) {
+    it(`${prompt} hangs ${n} doors on that row only`, () => {
+      const { p, pl } = usd(prompt);
+      const ys = doorsAt(p);
+      assert.equal(ys.length, n, headerTitle(p));
+      assert.equal(new Set(ys).size, 1, `${prompt} doors on rows ${ys}`);
+      const top = /doors on (?:the )?top|top doors/.test(prompt);
+      const shelves = p.panels.filter((x) => x.type === "shelf").map((s) => s.position.y);
+      assert.equal(ys[0] > Math.max(...shelves), top, prompt);
+      assert.match(pl.bom.find((b) => /hinges/i.test(b.name))?.notes ?? "", new RegExp(`for ${n} doors`));
+    });
+  }
+
+  it("doors on the top row and drawers on the bottom put each front on its own row", () => {
+    const { p } = usd("4 by 3 cubbies with doors on the top row and drawers on the bottom");
+    const shelves = p.panels.filter((x) => x.type === "shelf").map((s) => s.position.y);
+    assert.ok(frontsAt(p).length > 0);
+    for (const y of frontsAt(p)) assert.ok(y < Math.min(...shelves), `drawer front at ${y}`);
+    assert.equal(doorsAt(p).length, 4);
+    for (const y of doorsAt(p)) assert.ok(y > Math.max(...shelves), `door at ${y}`);
+  });
+
+  for (const prompt of ["over the door 2 by 4 shelves", "behind the door 2 by 4 shelves", "back of door 2 by 5 shelves"]) {
+    it(`${prompt} buys no cabinet door`, () => {
+      const { p, pl } = usd(prompt);
+      assert.equal(doorsAt(p).length, 0, headerTitle(p));
+      assert.ok(!pl.bom.some((b) => /hinge|pull/i.test(b.name)), prompt);
+    });
+  }
+
+  it("a grid with fronts never says it is an open cubby wall; a plain grid still does", () => {
+    for (const prompt of ["cabinet 3 by 2 compartments with doors", "3 by 3 cubbies with drawers", "2 by 3 cells with doors"]) {
+      const { p } = usd(prompt);
+      assert.ok(!p.notes?.some((n) => /open cubby wall/i.test(n)), `${prompt}: ${p.notes?.[0]}`);
+    }
+    assert.ok(usd("3 by 3 cubbies").p.notes?.some((n) => /Open cubby wall/.test(n)));
+  });
+
+  it("inset grid doors are never said to stand proud; the overlay drawer fronts still are", () => {
+    const { p, pl } = usd("3 by 3 cubbies with drawers and doors");
+    const said = [...(p.notes ?? []), pl.instructions[0]?.description ?? ""].join(" ");
+    assert.ok(!/doors and drawer fronts stand proud/i.test(said), said);
+    assert.match(said, /drawer fronts stand proud/i);
+  });
+});
