@@ -8,11 +8,13 @@
  * glue / hang of that part, otherwise the listed step. Screw totals and the names
  * in "attach X to … with N" lines read fastenedAt. Placement talk (rests on, flush
  * with, through) is left as placement.ts writes it.
- * This pass never inserts, deletes, or retitles a step.
+ * This pass never inserts, deletes, or reorders a step. The partner in an existing
+ * "attach X to Y" is the part those closed joints meet, and a screw tip stays only
+ * when that step drives screws.
  */
 import { placementIndex } from "./placeEveryPart";
 import { partLetters } from "./pdfDraw";
-import { cutListName } from "./shopPlural";
+import { countPlural, cutListName } from "./shopPlural";
 import { getCatalogItem } from "./catalog";
 import { fastenerStickJoints } from "./joints";
 import { BUY_JOINTS, panelsForLetter, stepScrewCount } from "./stepJointScrews";
@@ -482,9 +484,183 @@ function sameOrder(before: AssemblyStep[], after: AssemblyStep[]): boolean {
   return before.length === after.length && before.every((s, i) => s.title === after[i].title && s.step === after[i].step);
 }
 
+/** The part being fastened. A numbered name ("Shelf 2 and Shelf 3") is not every shelf on that letter. */
+function subjectPanels(phrase: string, project: YardProject, cutList: BuildPlan["cutList"]): Panel[] | null {
+  const found = phrasePanels(phrase, project, cutList);
+  if (!found?.length) return null;
+  const nums = [...phrase.matchAll(/\b(\d+)\b/g)].map((m) => m[1]);
+  if (!nums.length) return found;
+  const numbered = found.filter((p) => nums.some((n) => new RegExp(`\\b${n}\\b`).test(p.name)));
+  return numbered.length ? numbered : found;
+}
+
+/** Panels a partner phrase names, narrowed to the words it actually says ("Back left leg", not every leg). */
+function namedPartnerPanels(phrase: string, project: YardProject, cutList: BuildPlan["cutList"]): Panel[] | null {
+  const items = listItems(phrase.replace(/\.$/, ""));
+  const out: Panel[] = [];
+  let hit = false;
+  for (const item of items) {
+    const found = phrasePanels(item, project, cutList);
+    if (!found?.length) continue;
+    hit = true;
+    const words = singular(item).split(" ").filter((w) => w.length > 2);
+    const narrow = found.filter((p) => {
+      const name = singular(p.name);
+      const fam = singular(cutListName(p.name, p.type));
+      return words.every((w) => name.includes(w) || fam.includes(w));
+    });
+    for (const p of (narrow.length ? narrow : found)) if (!out.some((q) => q.id === p.id)) out.push(p);
+  }
+  return hit ? out : null;
+}
+
+/** The cut-list way a joint list already names its parts ("A Back", "both B Uprights"). */
+function partnerPhrase(panels: Panel[], project: YardProject, cutList: BuildPlan["cutList"]): string {
+  const byKey = new Map<string, number>();
+  for (const p of panels) {
+    const line = cutList.find((c) => c.label && panelsForLetter(project, cutList, c.label).some((q) => q.id === p.id));
+    const key = line ? `${line.label} ${line.name.replace(/\s*\d+$/, "")}` : p.name.replace(/\s*\d+$/, "");
+    byKey.set(key, (byKey.get(key) ?? 0) + 1);
+  }
+  const many = (k: string) => (/shelf$/i.test(k) ? `${k.slice(0, -1)}ves` : countPlural(k));
+  const talk = [...byKey.entries()].map(([k, n]) => (n === 2 ? `both ${many(k)}` : n > 2 ? `all ${n} ${many(k)}` : k));
+  if (talk.length <= 1) return talk[0] ?? "";
+  if (talk.length === 2) return `${talk[0]} and ${talk[1]}`;
+  return `${talk.slice(0, -1).join(", ")} and ${talk[talk.length - 1]}`;
+}
+
+const ATTACH_TO = /^(.*\b(?:attach|fasten)\s+(?:the\s+)?)(.+?)\s+to\s+(\S[\s\S]*)$/i;
+
 /**
- * Rewrite screw totals and part names from parts attached at or before each step.
- * Titles and step sequence stay exactly as they were.
+ * "to both uprights" is the join template. When the joints this step closes for that part
+ * meet some other part, the existing "to …" names those parts instead.
+ */
+function rewritePartnerClause(text: string, i: number, project: YardProject, cutList: BuildPlan["cutList"], at: Map<string, number>, joints: Joint[]): string {
+  if (/back edges of/i.test(text)) return text;
+  const m = text.match(ATTACH_TO);
+  if (!m) return text;
+  let partner = m[3];
+  let tail = "";
+  const withM = partner.match(/^(.*?)(\s+with\s+(?:\d+\s*[×x]\s+)?#8\b[\s\S]*)$/i);
+  if (withM) {
+    partner = withM[1];
+    tail = withM[2];
+  }
+  const period = /\.\s*$/.test(partner) && !tail;
+  partner = partner.replace(/[.\s]+$/, "");
+  // A method clause after the screw count ("up through the aprons") names its own parts. Leave it.
+  if (tail) {
+    const rest = tail.replace(/^\s+with\s+(?:\d+\s*[×x]\s+)?#8\s*[×x]?\s*[\d/.\s-]*"?\s*(?:exterior\s+)?screws(?:\s*\(\d+\s+per\s+\w+\))?(?:\s+per\s+\w+)?/i, "");
+    if (rest.trim() && !/^\.?\s*$/.test(rest)) return text;
+  }
+  const subject = subjectPanels(m[2], project, cutList);
+  if (!subject?.length) return text;
+  const sub = new Set(subject.map((p) => p.id));
+  const actualIds = new Set<string>();
+  for (const j of joints) {
+    if (!(j.screws > 0)) continue;
+    const a = at.get(j.a);
+    const b = at.get(j.b);
+    if (a == null || b == null || Math.max(a, b) !== i) continue;
+    if (sub.has(j.a)) actualIds.add(j.b);
+    else if (sub.has(j.b)) actualIds.add(j.a);
+  }
+  if (!actualIds.size) return text;
+  const byId = new Map(project.panels.map((p) => [p.id, p]));
+  const actual = [...actualIds].map((id) => byId.get(id)).filter((p): p is Panel => !!p);
+  if (actual.length !== actualIds.size) return text;
+  const named = namedPartnerPanels(partner, project, cutList);
+  // No resolved part ("the back of the box", "the parts it meets") keeps its words.
+  // A named part that is one of the partners stays too, even when this step also
+  // closes another joint ("both uprights" plus the bottom). Only a partner that is
+  // none of the joints this step closes is replaced.
+  if (!named?.length) return text;
+  const namedIds = new Set(named.map((p) => p.id));
+  if (actual.some((p) => namedIds.has(p.id))) return text;
+  const phrase = partnerPhrase(actual, project, cutList);
+  if (!phrase || phrase.toLowerCase() === partner.toLowerCase()) return text;
+  let nextTail = tail;
+  const uprights = actual.every((p) => p.type === "upright" || /\buprights?\b/i.test(p.name));
+  if (nextTail && !uprights) nextTail = nextTail.replace(/\s*\(\d+\s+per\s+uprights?\)/gi, "");
+  return `${m[1]}${m[2]} to ${phrase}${nextTail}${period ? "." : ""}`;
+}
+
+function screwsOnStep(joints: Joint[], at: Map<string, number>, i: number): number {
+  let n = 0;
+  for (const j of joints) {
+    if (!(j.screws > 0)) continue;
+    const a = at.get(j.a);
+    const b = at.get(j.b);
+    if (a == null || b == null || Math.max(a, b) !== i) continue;
+    n += j.screws;
+  }
+  return n;
+}
+
+/** A screw tip copied onto the step from the family, not from the screws this step drives. */
+function isScrewTip(sentence: string): boolean {
+  const t = sentence.trim();
+  if (/^Predrill near the ends so the (?:ply|wood) does not split\.?$/i.test(t)) return true;
+  if (/^Predrill\.?$/i.test(t)) return true;
+  if (/^#8 screws, plus a drop of glue in the joint if a person will sit or stand on it\.?$/i.test(t)) return true;
+  if (/^One join at a time — dry-fit, then glue and drive the screws for this join only\.?$/i.test(t)) return true;
+  return false;
+}
+
+const OTHER_FASTENER = /\b(?:nails?|brads?|bolts?|hinges?|lags?|studs?|anchors?)\b/i;
+
+function dropScrewTips(text: string): string {
+  const kept = sentencesOf(text).filter((s) => !isScrewTip(s));
+  return joinSentences(kept);
+}
+
+/** "with #8 x 2 1/2\" screws, the same screws on the Buy list" on a step that drives none. */
+function dropIdleScrewClaims(text: string): string {
+  return text
+    .replace(/,?\s+with #8\s*[x×]\s*[\d/.\s-]+"\s*(?:exterior\s+)?screws(?:,\s*the same screws on the Buy list)?(?=\s*[.)]|$)/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;])/g, "$1")
+    .trim();
+}
+
+/** A tip that states a #8 count states this step's count. */
+function matchScrewTipCount(tip: string, n: number): string {
+  if (!(n > 0) || !/#8|screws/i.test(tip)) return tip;
+  return tip.replace(/\b(\d+)(\s+×\s+#8\b)/g, (_all, num: string, rest: string) => (Number(num) === n ? `${num}${rest}` : `${n}${rest}`));
+}
+
+/**
+ * Partner words follow the joints that close on this step. A step that drives no screws
+ * loses the family's Predrill / "drive the screws" tip. Cut, level, and nail steps stay.
+ */
+function alignClosedPartners(project: YardProject, plan: BuildPlan, steps: AssemblyStep[], at: Map<string, number>, joints: Joint[]): AssemblyStep[] {
+  const placed = joints.every((j) => !(j.screws > 0) || (at.has(j.a) && at.has(j.b)));
+  if (!placed) return steps;
+  return steps.map((step, i) => {
+    if (FROZEN.test(step.title)) return step;
+    const title = rewritePartnerClause(step.title, i, project, plan.cutList, at, joints);
+    const description = joinSentences(sentencesOf(step.description ?? "").map((s) => rewritePartnerClause(s, i, project, plan.cutList, at, joints)));
+    const screws = screwsOnStep(joints, at, i);
+    const used = (step.fastenersUsed ?? []).reduce((n, f) => n + (f.qty > 0 ? f.qty : 0), 0);
+    let next = description;
+    let tips = step.tips;
+    if (screws === 0 && used === 0 && !OTHER_FASTENER.test(`${title} ${description}`)) {
+      next = dropIdleScrewClaims(dropScrewTips(next));
+      const kept = sentencesOf(next).filter((s) => !(/^One join: attach\b/i.test(s) && /#8\b/.test(s) && /up through|through the aprons/i.test(s)));
+      if (kept.length) next = joinSentences(kept);
+      if (tips) {
+        const kept = dropScrewTips(tips);
+        tips = kept || undefined;
+      }
+    } else if (tips && screws > 0) tips = matchScrewTipCount(tips, screws);
+    if (title === step.title && next === (step.description ?? "") && tips === step.tips) return step;
+    return { ...step, title, description: next, tips };
+  });
+}
+
+/**
+ * Rewrite screw totals from parts attached at or before each step.
+ * The step sequence stays as it was. Partner names are aligned after that.
  */
 function understated(steps: AssemblyStep[]): boolean {
   return steps.some((s) => {
@@ -552,7 +728,8 @@ export function applyFastenedPlacement(project: YardProject, plan: BuildPlan): B
   if (!sameOrder(before, instructions)) {
     throw new Error("fastened placement changed step order");
   }
-  if (instructions.every((s, i) => s.description === before[i].description)) return plan;
+  instructions = alignClosedPartners(project, plan, instructions, at, joints);
+  if (instructions.every((s, i) => s.title === before[i].title && s.description === before[i].description && s.tips === before[i].tips)) return plan;
   return { ...plan, instructions };
 }
 
