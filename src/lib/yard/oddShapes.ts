@@ -21,6 +21,7 @@
 import { withArticle } from "./article";
 import { inchFrac } from "./inchText";
 import { canonicalMeasures } from "./measureText";
+import { acrossLength } from "./classAxisBind";
 import { createId } from "@/lib/utils";
 import { panelWorldCorners } from "./geometry";
 import { shelfInstallHeightsClause } from "./voiceHonesty";
@@ -820,7 +821,7 @@ function ngon(nSides: number, acrossFlats: number, cx: number, cz: number, rot =
 function buildPolyPlanter(lower: string): Build {
   const n = polySides(lower);
   const shapeWord = POLY_NAME[n] ?? `${n}-sided`;
-  const W0 = typedAxis(lower, "wide|width|across|diameter");
+  const W0 = acrossLength(lower) ?? typedAxis(lower, "wide|width|diameter");
   const H0 = typedAxis(lower, "tall|high|height");
   // Triangles are spoken by side length; other polygons across the flats.
   const W = n === 3 ? (W0 ?? 24) / Math.sqrt(3) : W0 ?? 24;
@@ -874,7 +875,7 @@ function buildPolyPlanter(lower: string): Build {
 function buildPolyStand(lower: string): Build {
   const n = polySides(lower);
   const shapeWord = POLY_NAME[n] ?? `${n}-sided`;
-  const W0 = typedAxis(lower, "wide|width|across|diameter");
+  const W0 = acrossLength(lower) ?? typedAxis(lower, "wide|width|diameter");
   const H0 = typedAxis(lower, "tall|high|height");
   // Triangles are spoken by side length; other polygons across the flats.
   const S = n === 3 ? W0 ?? 16 : null;

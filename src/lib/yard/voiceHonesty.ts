@@ -7,6 +7,7 @@ import { placePair } from "./sizePhrases";
 import { canonicalMeasures } from "./measureText";
 import { namedLumberFromPrompt } from "./namedLumberSpecies";
 import { withoutCountGrid } from "./countGrid";
+import { acrossLength, isCircularPrompt } from "./classAxisBind";
 import type { AssemblyStep, CatalogItem, CutLine } from "./types";
 
 /**
@@ -906,6 +907,11 @@ export function spokenAxisInches(prompt: string, axis: "w" | "h" | "d"): number 
     const long = take(new RegExp(String.raw`${num}\s*${unit}\s*(?:long|length)(?![a-z])|\b(?:long|length)\s*(?:of|is|:|=)?\s*${num}\s*${unit}`, "i"));
     if (Number.isFinite(long)) return long;
   }
+  // 'N unit across' is a width on a build that is not round. A round build's across is its diameter.
+  if (axis === "w" && !isCircularPrompt(t)) {
+    const across = acrossLength(t);
+    if (across != null) return across;
+  }
   return NaN;
 }
 
@@ -916,6 +922,9 @@ export function spokenAxisInches(prompt: string, axis: "w" | "h" | "d"): number 
  * Hardware diameters (rod, dowel, pipe, hole…) are not the object's size. NaN when unspoken.
  */
 export function spokenDiameterInches(prompt: string): number {
+  // 'N unit across' on a round, wheel, disc, circular or tabletop-round build is the diameter.
+  const across = acrossLength(prompt);
+  if (across != null && isCircularPrompt(prompt) && across >= 4 && across < 400) return across;
   const t = prompt.replace(/×/g, "x").replace(/[″""]/g, '"');
   const hardware = String.raw`(?!\s*(?:in|inch|inches|")?\s*(?:rod|dowel|pipe|pole|hole|knob|cut-?out|port|tube)s?\b)`;
   const tail = t.match(new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(?:in|inch|inches|")?\s*(?:diameter|dia\b)\.?` + hardware, "i"));

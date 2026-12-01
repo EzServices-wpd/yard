@@ -1256,11 +1256,13 @@ export function parseBrief(prompt: string): FittedSpec | null {
   }
   // A unitless "N by N" on a count noun is a grid. The pair is not inches (triple already skipped it).
   // Overall = cells × cell size + the stock the carcase already uses.
+  // A wine rack's "N across M high" is bottle columns and rows; the wine layout sizes that grid.
   const grid = countGrid(lower);
-  if (grid) {
-    width = grid.width;
-    height = grid.height;
-    if (grid.depth != null) depth = grid.depth;
+  const sizedGrid = grid && !isWineRack(lower) ? grid : null;
+  if (sizedGrid) {
+    width = sizedGrid.width;
+    height = sizedGrid.height;
+    if (sizedGrid.depth != null) depth = sizedGrid.depth;
   }
   const unit: FittedUnit = {
 
@@ -1270,14 +1272,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
     counterH,
     kneeW,
     upperStart,
-    shelfCount: grid && grid.family !== "drawer" ? (grid.rows > 1 ? grid.rows - 1 : undefined) : shelfCount || undefined,
-    cubbies: grid && grid.family === "opening" && grid.cols >= 2 ? grid.cols : Number.isFinite(cubbies) && cubbies >= 2 ? cubbies : undefined,
-    drawersPerBank: grid && grid.family === "drawer"
-      ? grid.cols * grid.rows
+    shelfCount: sizedGrid && sizedGrid.family !== "drawer" ? (sizedGrid.rows > 1 ? sizedGrid.rows - 1 : undefined) : shelfCount || undefined,
+    cubbies: sizedGrid && sizedGrid.family === "opening" && sizedGrid.cols >= 2 ? sizedGrid.cols : Number.isFinite(cubbies) && cubbies >= 2 ? cubbies : undefined,
+    drawersPerBank: sizedGrid && sizedGrid.family === "drawer"
+      ? sizedGrid.cols * sizedGrid.rows
       : drawers
         ? spokenDrawerCount(lower) ?? (isBedsideShelf(lower) ? undefined : /nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower)) ? 1 : 3)
         : undefined,
-    grid: grid ? { cols: grid.cols, rows: grid.rows, cell: grid.cell, family: grid.family } : undefined,
+    grid: sizedGrid ? { cols: sizedGrid.cols, rows: sizedGrid.rows, cell: sizedGrid.cell, family: sizedGrid.family } : undefined,
     doors: doorsFinal,
     mirror,
     rod,
