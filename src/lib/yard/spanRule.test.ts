@@ -110,3 +110,17 @@ describe("span canaries stay the release build", () => {
     assert.equal(hash(eiffel), "313e45c392b40b22");
   });
 });
+
+describe("a divider that passes through a shelf bears it", () => {
+  it("3 by 3 cubbies is not a 38 inch span", () => {
+    const project = generateFromPrompt("3 by 3 cubbies 12 inch cubes");
+    assert.equal(project.panels.filter((p) => p.type === "divider").length, 2);
+    assert.deepEqual(spanFindings(project), []);
+  });
+
+  it("a shelf with nothing under it still warns", () => {
+    const project = generateFromPrompt("wall shelf 48 wide 8 deep");
+    const findings = spanFindings(project);
+    assert.ok(findings.some((f) => f.span > f.allow), findings.map((f) => f.message).join("; "));
+  });
+});
