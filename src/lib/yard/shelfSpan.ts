@@ -17,7 +17,7 @@ import type { Panel, YardProject } from "./types";
 import { inchFrac } from "./inchText";
 import { wantsFixedGlueShelves } from "./honesty";
 import { solidsOverlap } from "./solids";
-import { allowSpanIn, wantsOpenSpan } from "./spanCheck";
+import { allowSpanIn, bearsPlate, wantsOpenSpan } from "./spanCheck";
 import { closetShelfClearIn } from "./shelfClear";
 
 export { closetShelfMinHeight, rodShelfMinHeight, typedRodDemand, typedShelfDemand } from "./shelfClear";
@@ -133,12 +133,6 @@ function housed(plate: Panel, panels: Panel[]): boolean {
       return isFixedSpanShelf(plate) && Math.abs(q.position.y - (y + h)) <= 0.35 && q.size.height >= h - 0.02;
     });
   return meet(x, 0) && meet(x + w, 1);
-}
-
-function bearsPlate(plate: Panel, q: Panel): boolean {
-  const top = q.position.y + q.size.height;
-  if (Math.abs(top - plate.position.y) <= 0.35) return true;
-  return q.position.y < plate.position.y - 0.1 && top > plate.position.y + plate.size.height + 0.1;
 }
 
 /** Vertical faces that already carry this plate. Pieces at one station add their depth together. */
