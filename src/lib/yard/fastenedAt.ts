@@ -488,9 +488,10 @@ function sameOrder(before: AssemblyStep[], after: AssemblyStep[]): boolean {
 function subjectPanels(phrase: string, project: YardProject, cutList: BuildPlan["cutList"]): Panel[] | null {
   const found = phrasePanels(phrase, project, cutList);
   if (!found?.length) return null;
-  const nums = [...phrase.matchAll(/\b(\d+)\b/g)].map((m) => m[1]);
+  // "Hex side 2-5" is one number, not every part with a 2 or a 5 in it.
+  const nums = [...phrase.matchAll(/\b(\d+(?:-\d+)*)\b/g)].map((m) => m[1]);
   if (!nums.length) return found;
-  const numbered = found.filter((p) => nums.some((n) => new RegExp(`\\b${n}\\b`).test(p.name)));
+  const numbered = found.filter((p) => nums.some((n) => new RegExp(`(?<![\\d-])${n}(?![\\d-])`).test(p.name)));
   return numbered.length ? numbered : found;
 }
 
@@ -519,11 +520,13 @@ function partnerPhrase(panels: Panel[], project: YardProject, cutList: BuildPlan
   const byKey = new Map<string, number>();
   for (const p of panels) {
     const line = cutList.find((c) => c.label && panelsForLetter(project, cutList, c.label).some((q) => q.id === p.id));
-    const key = line ? `${line.label} ${line.name.replace(/\s*\d+$/, "")}` : p.name.replace(/\s*\d+$/, "");
+    const key = line ? `${line.label} ${line.name.replace(/\s*\d+(?:-\d+)*$/, "")}` : p.name.replace(/\s*\d+(?:-\d+)*$/, "");
     byKey.set(key, (byKey.get(key) ?? 0) + 1);
   }
   const many = (k: string) => (/shelf$/i.test(k) ? `${k.slice(0, -1)}ves` : countPlural(k));
-  const talk = [...byKey.entries()].map(([k, n]) => (n === 2 ? `both ${many(k)}` : n > 2 ? `all ${n} ${many(k)}` : k));
+  // "both" and a single name are the join template's words; a bigger group keeps the step's own words.
+  if ([...byKey.values()].some((n) => n > 2)) return "";
+  const talk = [...byKey.entries()].map(([k, n]) => (n === 2 ? `both ${many(k)}` : k));
   if (talk.length <= 1) return talk[0] ?? "";
   if (talk.length === 2) return `${talk[0]} and ${talk[1]}`;
   return `${talk.slice(0, -1).join(", ")} and ${talk[talk.length - 1]}`;
@@ -562,6 +565,8 @@ function rewritePartnerClause(text: string, i: number, project: YardProject, cut
     const a = at.get(j.a);
     const b = at.get(j.b);
     if (a == null || b == null || Math.max(a, b) !== i) continue;
+    // A joint inside the subject's own parts names no partner ("the B and D Aprons to both D Aprons").
+    if (sub.has(j.a) && sub.has(j.b)) continue;
     if (sub.has(j.a)) actualIds.add(j.b);
     else if (sub.has(j.b)) actualIds.add(j.a);
   }
@@ -607,6 +612,8 @@ function isScrewTip(sentence: string): boolean {
   return false;
 }
 
+const SCREW_WORD = /\bscrew(?:s|ed|ing)?\b/i;
+const NO_SCREW = /\b(?:no|not|never|too thin)\b[^.]*\bscrew|counted in another step/i;
 const OTHER_FASTENER = /\b(?:nails?|brads?|bolts?|hinges?|lags?|studs?|anchors?)\b/i;
 
 function dropScrewTips(text: string): string {
@@ -644,11 +651,14 @@ function alignClosedPartners(project: YardProject, plan: BuildPlan, steps: Assem
     const used = (step.fastenersUsed ?? []).reduce((n, f) => n + (f.qty > 0 ? f.qty : 0), 0);
     let next = description;
     let tips = step.tips;
+    const UP_THROUGH = (s: string) => /^One join: attach\b/i.test(s) && /#8\b/.test(s) && /up through|through the aprons/i.test(s);
+    // A step whose own words still drive screws keeps its Predrill / "drive the screws" tip.
+    const stillScrews = [title, ...sentencesOf(dropIdleScrewClaims(dropScrewTips(description))).filter((s) => !UP_THROUGH(s))].some((s) => SCREW_WORD.test(s) && !NO_SCREW.test(s));
     if (screws === 0 && used === 0 && !OTHER_FASTENER.test(`${title} ${description}`)) {
-      next = dropIdleScrewClaims(dropScrewTips(next));
-      const kept = sentencesOf(next).filter((s) => !(/^One join: attach\b/i.test(s) && /#8\b/.test(s) && /up through|through the aprons/i.test(s)));
+      next = dropIdleScrewClaims(stillScrews ? next : dropScrewTips(next));
+      const kept = sentencesOf(next).filter((s) => !UP_THROUGH(s));
       if (kept.length) next = joinSentences(kept);
-      if (tips) {
+      if (tips && !stillScrews) {
         const kept = dropScrewTips(tips);
         tips = kept || undefined;
       }
