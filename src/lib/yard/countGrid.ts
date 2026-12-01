@@ -137,6 +137,22 @@ function gridFrom(src: string, hit: Hit): CountGrid {
  * A unit on either number ("24 by 36 inch shelf") stays a size. A third number stays a triple.
  * "N across M tall cubbies" is the same pair. Compact lumber ("2x4 drawers") stays stock.
  */
+/**
+ * The grid the carcase is built from. The unit carries it when the local parse ran.
+ * A house brief keeps `cubbies` (often columns × rows) and drops `grid`; the prompt still says the grid.
+ * Drawer grids stay on their own builder.
+ */
+export function openingGridOf(
+  unit: { grid?: CountGrid | { cols: number; rows: number; cell: number; family: GridFamily } } | undefined,
+  prompt: string,
+): { cols: number; rows: number; cell: number; family: GridFamily } | undefined {
+  const onUnit = unit?.grid;
+  if (onUnit && onUnit.family !== "drawer") return onUnit;
+  const spoken = countGrid(prompt);
+  if (!spoken || spoken.family === "drawer") return undefined;
+  return { cols: spoken.cols, rows: spoken.rows, cell: spoken.cell, family: spoken.family };
+}
+
 export function countGrid(text: string): CountGrid | null {
   const src = text.replace(/×/g, "x");
   const hits: Hit[] = [];

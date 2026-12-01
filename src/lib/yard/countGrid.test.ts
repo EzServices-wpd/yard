@@ -8,6 +8,7 @@ import { generateFromPrompt } from "./promptMain.ts";
 import { buildPlan } from "./report.ts";
 import { headerTitle } from "./pdf.ts";
 import { countGrid } from "./countGrid.ts";
+import { parseBrief } from "./fitted.ts";
 import type { Panel } from "./types.ts";
 
 const usd = (q: string) => {
@@ -141,5 +142,79 @@ describe("a unitless N by N on a count noun is a grid, not inches", () => {
     assert.equal(p.overall.depth, 16);
     assert.equal(price, 180.7);
     assert.equal(pl.totals.pieces, 11);
+  });
+});
+
+/**
+ * The live page's house brief keeps `cubbies` (columns × rows) and drops `grid`.
+ * The carcase still builds the prompt's columns and rows.
+ */
+function houseBrief(prompt: string) {
+  const parsed = parseBrief(prompt);
+  assert.ok(parsed?.unit.grid, prompt);
+  const g = parsed!.unit.grid!;
+  const spec = {
+    ...parsed!,
+    unit: { ...parsed!.unit, grid: undefined, cubbies: g.cols * g.rows },
+  };
+  const p = generateFromPrompt(prompt, undefined, undefined, { fittedOverride: spec });
+  const pl = buildPlan(p);
+  return { p, pl, g, price: Math.round(pl.totals.estCostUsd * 100) / 100 };
+}
+
+function notchCount(note: string | undefined): number {
+  const m = note?.match(/cut (?:a notch|(\d+) notches)/);
+  if (!m) return 0;
+  return m[1] ? Number(m[1]) : 1;
+}
+
+function inchToken(raw: string): number {
+  const s = raw.replace(/"/g, "").trim();
+  const mixed = s.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  const frac = s.match(/^(\d+)\/(\d+)$/);
+  if (frac) return Number(frac[1]) / Number(frac[2]);
+  return Number(s);
+}
+
+function leftStations(note: string | undefined): number[] {
+  const at = note?.match(/at (\d[^]*?) from the left end/)?.[1] ?? "";
+  return at.replace(/ and /g, ", ").split(",").map((s) => inchToken(s)).filter((n) => Number.isFinite(n));
+}
+
+describe("a house brief that drops the grid still builds the grid's dividers", () => {
+  for (const prompt of [
+    "3 by 3 cubbies 12 inch cubes",
+    "4 by 2 compartments",
+    "2 by 3 cells 11 inch",
+    "3 by 3 cubes",
+  ]) {
+    it(prompt, () => {
+      const { p, pl, g, price } = houseBrief(prompt);
+      const direct = usd(prompt);
+      const dividers = p.panels.filter((x) => x.type === "divider");
+      const shelves = p.panels.filter((x) => x.type === "shelf");
+      assert.equal(dividers.length, g.cols - 1, prompt);
+      assert.equal(shelves.length, Math.max(0, g.rows - 1), prompt);
+      assert.equal(pl.totals.pieces, direct.pl.totals.pieces, prompt);
+      assert.equal(price, direct.price, prompt);
+      for (const shelf of shelves) {
+        assert.equal(notchCount(shelf.cutNote), g.cols - 1, shelf.cutNote);
+        const at = dividers.map((d) => Math.round((d.position.x - shelf.position.x) * 16) / 16);
+        const said = leftStations(shelf.cutNote).map((n) => Math.round(n * 16) / 16);
+        assert.deepEqual(said, at, shelf.cutNote);
+      }
+      for (const d of dividers) assert.equal(notchCount(d.cutNote), Math.max(0, g.rows - 1), d.cutNote);
+    });
+  }
+
+  it("2 by 4 bench stays a size, and six spoken cubbies stay six bays", () => {
+    const bench = usd("2 by 4 bench");
+    assert.equal(countGrid("2 by 4 bench"), null);
+    assert.deepEqual([bench.p.overall.width, bench.p.overall.height, bench.p.overall.depth], [2, 4, 4]);
+    assert.equal(bench.price, 67.38);
+    const wall = usd("toy cubby wall with 6 cubbies 48 wide 72 high 16 deep");
+    assert.equal(countGrid("toy cubby wall with 6 cubbies 48 wide 72 high 16 deep"), null);
+    assert.equal(wall.p.panels.filter((x) => x.type === "divider").length, 5);
   });
 });
