@@ -42,6 +42,7 @@ import { binderBom, binderKind, buyCatalogWays, countSlipFittings, effectiveJoin
 import { isSeatedPipeFrame } from "./pipeRackFrame";
 import { detectMaterial, hasExplicitSize, isWireStock, parseSize, stripLumberStock, stripJoinWords, weekendSizedStockPhrases } from "./promptHelpers";
 import { stripHeldPurpose } from "./heldObjects";
+import { withoutCountGrid } from "./countGrid";
 import {
   CATALOG_LUMBER_BIND,
   densifyLabelForPrompt,
@@ -360,7 +361,8 @@ function keptStockNote(panels: Panel[], item: CatalogItem): string {
  * build or gets one plain note saying which parts use what instead, and why.
  */
 export function typedStockKeptNote(project: YardProject, prompt: string): YardProject {
-  let hay = stripJoinWords(stripHeldPurpose(prompt)).toLowerCase();
+  // A count grid ("2 x 4 drawers") is not stock, the same skip detectMaterial makes.
+  let hay = stripJoinWords(stripHeldPurpose(withoutCountGrid(prompt))).toLowerCase();
   const typed: { id: string; said: string }[] = [];
   for (const [re, id] of weekendSizedStockPhrases()) {
     if (!/^(?:lumber-|dowel-|closet-rod|plywood-1-|plywood-3-4-4x10)/.test(id)) continue;
