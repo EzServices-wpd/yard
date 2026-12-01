@@ -3,7 +3,7 @@
  */
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { countGrid, openingGridOf } from "./countGrid";
+import { countGrid, openingGridOf, withoutCountGrid } from "./countGrid";
 import { inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -65,7 +65,6 @@ import {
   wineRackLayout, inch16, wineCapacityVoice, type WineRackLayout,
 } from "./fittedWine";
 import { detectProgram } from "./fittedDetect";
-import { countGrid, withoutCountGrid } from "./countGrid";
 import { ROD_DIA, rodCenters, rodSeatZ, shelvesThatFit, sideHangFits, singleRodNote } from "./hangingClearance";
 import { buildSinkVanity } from "./sinkVanity";
 import { purposeOf } from "./purpose";
