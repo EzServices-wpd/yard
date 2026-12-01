@@ -9,6 +9,7 @@ import { typedHeadNoun } from "./headNoun";
 import { ROLLING, isCasterPart } from "./casterParts";
 import { isClothesRodPrompt, rodsAsked } from "./hangingClearance";
 import { NUM, readCount } from "./countWords";
+import { withGridAsCount } from "./countGrid";
 import { headerShelfCount, shelfLineCount } from "./shelfSpan";
 
 export type TypedFeature = "doors" | "drawers" | "lid" | "casters" | "shelves" | "rods" | "double hang" | "pull-outs";
@@ -78,7 +79,8 @@ export function typedCounts(prompt: string): Partial<Record<TypedFeature, number
 function readCounts(prompt: string): Partial<Record<TypedFeature, [number, string]>> {
   const head = typedHeadNoun(prompt);
   if (!head || FEATURE_NOUN.test(head)) return {};
-  const lower = prompt.toLowerCase();
+  // A count grid ("3 by 2 drawers") is its cell count, not the last number.
+  const lower = withGridAsCount(prompt.toLowerCase());
   const out: Partial<Record<TypedFeature, [number, string]>> = {};
   for (const f of COUNTED) {
     const w = f === "rods" && isClothesRodPrompt(lower) ? `(?:${WORDS.rods.source}|(?<!drawer\\s)rails?\\b)` : WORDS[f].source;
