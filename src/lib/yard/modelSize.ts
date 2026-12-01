@@ -21,8 +21,11 @@ export function modelFinishedDepth(panels: Panel[] | undefined, boxDepth: number
 /** Note only. Never a second inch figure. */
 export function modelProudNote(panels: Panel[] | undefined, boxDepth: number): string {
   const list = panels ?? [];
-  const hasDoor = list.some((p) => p.type === "door");
-  const hasFront = list.some((p) => /drawer\s*front/i.test(p.name));
+  const box3 = aabbOfPanels(list);
+  // Only a leaf whose face passes the box stands proud: an inset door (flush in its cell) is not named.
+  const proud = (p: Panel) => !box3 || p.position.z + p.size.depth > box3.minZ + boxDepth + 1 / 16;
+  const hasDoor = list.some((p) => p.type === "door" && proud(p));
+  const hasFront = list.some((p) => /drawer\s*front/i.test(p.name) && proud(p));
   if (!(hasDoor || hasFront)) return "";
   if (!(modelFinishedDepth(list, boxDepth) > boxDepth + 1 / 16)) return "";
   if (hasDoor && hasFront) return "doors and drawer fronts stand proud";

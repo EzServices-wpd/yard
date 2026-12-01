@@ -3,7 +3,7 @@
  */
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { openingGridOf } from "./countGrid";
+import { countGrid, openingGridOf } from "./countGrid";
 import { inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -129,6 +129,137 @@ function interiorShelfStockBlocked(prompt: string, materialId?: string): boolean
   if (item.formFactor === "pipe" || item.formFactor === "dowel" || item.formFactor === "tube" || item.formFactor === "stick") return true;
   const thick = item.dims.thickness ?? item.dims.diameter ?? Math.min(item.dims.width ?? 0, item.dims.height ?? 0);
   return thick > 1.5 || thick < 0.5;
+}
+
+const GRID_ROW_WORD = "bottom|lower|top|upper|middle|center|centre";
+/**
+ * The grid row the prompt names for one front ("drawers on the bottom", "top doors", "doors in the top row"), or
+ * undefined. The front's own phrase wins ("doors on the top row and drawers on the bottom": the drawers are on the
+ * bottom). A row word before the noun binds only across words that are not a conjunction or another front.
+ */
+function namedGridRow(lower: string, rows: number, noun: "drawers?" | "doors?"): number | undefined {
+  const after = lower.match(new RegExp(String.raw`\b${noun}\b(?:\s+[a-z]+){0,3}?\s+(?:on|in|at|along|across)\s+(?:the\s+)?(${GRID_ROW_WORD})\b`));
+  const before = lower.match(
+    new RegExp(String.raw`\b(${GRID_ROW_WORD})\b(?:\s+(?!(?:and|or|with|plus|drawers?|doors?)\b)[a-z0-9]+){0,3}\s+${noun}\b`),
+  );
+  const word = after?.[1] ?? before?.[1];
+  if (!word) return undefined;
+  if (/^(?:top|upper)$/.test(word)) return Math.max(0, rows - 1);
+  if (/^(?:middle|center|centre)$/.test(word)) return Math.floor((rows - 1) / 2);
+  return 0;
+}
+
+/** A door the prompt names as the place the build goes ("over the door", "behind the door", "back of the door"), not a front. */
+const DOOR_AS_PLACE = new RegExp(
+  String.raw`\b(?:over|behind|on|onto|above|inside|back\s+of)\s+(?:the\s+|a\s+|my\s+|your\s+)?(?:(?!(?:${GRID_ROW_WORD})\b)[a-z]+\s+)?doors?\b`,
+);
+
+/**
+ * Drawer and door cells inside a count grid. Drawers fill one row (bottom, unless the prompt names
+ * the row), using the spoken count or the brief's count, stacked in a cell when there are more
+ * drawers than columns. Doors hang on the cells that are not already drawer cells. The grid's own
+ * dividers stay the only dividers, so the shelf notches are those crossings.
+ */
+function fillCountGridFront(
+  panels: Panel[],
+  o: {
+    prompt: string;
+    x0: number;
+    W: number;
+    H: number;
+    D: number;
+    cols: number;
+    rows: number;
+    cellW: number;
+    cellH: number;
+    unitDrawers?: number;
+    unitDoors?: boolean;
+    openWall: boolean;
+  },
+): { drawers: number; doors: boolean } {
+  const lower = o.prompt.toLowerCase();
+  const spoken = isNoDrawersPrompt(lower) ? 0 : spokenDrawerCount(lower);
+  const asked = !isNoDrawersPrompt(lower) && (asksDrawers(lower) || (o.unitDrawers ?? 0) > 0);
+  const drawerN = spoken ?? (asked ? (o.unitDrawers && o.unitDrawers > 0 ? o.unitDrawers : o.cols) : 0);
+  const row = namedGridRow(lower, o.rows, "drawers?") ?? 0;
+  const doorRow = namedGridRow(lower, o.rows, "doors?");
+  const perCol = Array.from({ length: o.cols }, (_, c) => Math.floor(drawerN / o.cols) + (c < drawerN % o.cols ? 1 : 0));
+  const divX = (i: number) => o.x0 + Math.round((P + i * o.cellW + (i - 1) * P) * 8) / 8;
+  const shelfY = (s: number) => Math.round((P + s * o.cellH + (s - 1) * P) * 8) / 8;
+  const colBox = (c: number) => {
+    const left = c === 0 ? o.x0 + P : divX(c) + P;
+    const right = c === o.cols - 1 ? o.x0 + o.W - P : divX(c + 1);
+    return { left, w: right - left };
+  };
+  const rowBox = (r: number) => {
+    const bottom = r === 0 ? P : shelfY(r) + P;
+    const top = r === o.rows - 1 ? o.H - P : shelfY(r + 1);
+    return { bottom, top };
+  };
+  const drawerRow = rowBox(row);
+  let built = 0;
+  const taken = new Set<number>();
+  if (drawerN > 0) {
+    const made: Panel[] = [];
+    for (let c = 0; c < o.cols; c++) {
+      if (!perCol[c]) continue;
+      taken.add(c);
+      const box = colBox(c);
+      const sec = drawerSection({
+        x0: box.left,
+        innerW: box.w,
+        yBottom: drawerRow.bottom,
+        yTop: drawerRow.top,
+        depth: o.D,
+        count: perCol[c],
+        width: box.w,
+        shares: false,
+        columns: 1,
+      });
+      made.push(...sec.panels);
+    }
+    for (const q of made) {
+      if (q.type === "drawer") {
+        built++;
+        q.name = drawerN === 1 ? "Drawer" : `Drawer ${built}`;
+      } else if (/drawer front/i.test(q.name)) q.name = drawerN === 1 ? "Drawer front" : `Drawer front ${built}`;
+    }
+    panels.push(...made);
+  }
+  const wantDoors =
+    !isNoDoorsPrompt(lower) &&
+    !isDoorPortal(lower) &&
+    !DOOR_AS_PLACE.test(lower) &&
+    !(asksDrawers(lower) && !asksDoors(lower)) &&
+    (asksDoors(lower) || (!o.openWall && !!o.unitDoors));
+  if (!wantDoors) return { drawers: built, doors: false };
+  const open: { c: number; r: number }[] = [];
+  for (let r = o.rows - 1; r >= 0; r--) {
+    // Doors named on one row hang only there; the other cells stay open.
+    if (doorRow !== undefined && r !== doorRow) continue;
+    for (let c = 0; c < o.cols; c++) {
+      if (r === row && taken.has(c)) continue;
+      open.push({ c, r });
+    }
+  }
+  const doorN = Math.min(open.length, typedDoorCount(lower) ?? open.length);
+  for (let i = 0; i < doorN; i++) {
+    const cell = open[i];
+    const box = colBox(cell.c);
+    const span = rowBox(cell.r);
+    const leaf = doorLeaves({ x: box.left, w: box.w, count: 1 })[0];
+    const rise = doorRise(span.bottom, span.top - span.bottom);
+    panels.push(panel("door", doorN === 1 ? "Door" : `Door ${i + 1}`, leaf.x, rise.y, o.D - P, leaf.w, rise.h, P));
+  }
+  // Meeting leaves cover the divider's front edge. The divider stops where the door starts, so the two do not share wood.
+  if (doorN > 0) {
+    for (const d of panels) {
+      if (d.type === "divider" && /^Cubby divider/.test(d.name) && d.size.depth > P) {
+        d.size = { ...d.size, depth: d.size.depth - P };
+      }
+    }
+  }
+  return { drawers: built, doors: doorN > 0 };
 }
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
@@ -1089,12 +1220,21 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const openingGrid = openingGridOf(u, prompt);
   if (isOpenCubbyWall(prompt.toLowerCase()) || isMudroomCubbyWall(prompt.toLowerCase()) || openingGrid) {
     const lower = prompt.toLowerCase();
-    const stem =
-      isOpenCubbyWall(lower) || isMudroomCubbyWall(lower)
-        ? openCubbyWallTitle(lower)
+    const openWall = isOpenCubbyWall(lower) || isMudroomCubbyWall(lower);
+    const kept = stripSizeStamp(spec.name).replace(/\s+/g, " ").trim();
+    const generic = !kept || /^(?:storage(?: unit)?|unit)$/i.test(kept);
+    const noun = openingGrid ? countGrid(lower)?.noun : undefined;
+    // The grid keeps the name the build already earned. A bare Storage unit takes the count noun
+    // ("3 by 3 cubbies" → Cubbies). A shelf grid with no name of its own stays a Shelf unit.
+    const stem = openWall
+      ? openCubbyWallTitle(lower)
+      : !generic
+        ? kept
         : openingGrid?.family === "shelf"
           ? "Shelf unit"
-          : "Storage unit";
+          : noun
+            ? noun.charAt(0).toUpperCase() + noun.slice(1)
+            : "Storage unit";
     const cubbyN = openingGrid
       ? openingGrid.cols
       : u.cubbies && u.cubbies >= 2
@@ -1128,6 +1268,22 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         );
       }
     }
+    const front = openingGrid
+      ? fillCountGridFront(panels, {
+          prompt: lower,
+          x0,
+          W,
+          H,
+          D,
+          cols: openingGrid.cols,
+          rows: openingGrid.rows,
+          cellW,
+          cellH,
+          unitDrawers: u.drawersPerBank,
+          unitDoors: !!u.doors,
+          openWall,
+        })
+      : { drawers: 0, doors: false };
     const bayCount = openingGrid ? openingGrid.cols * openingGrid.rows : cubbyN;
     const bayW = openingGrid ? Math.round(cellW * 10) / 10 : Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
     const name = `${stem} ${W}" × ${H}" × ${D}"`;
@@ -1141,7 +1297,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       panels,
       primaryMaterialId: PLY,
       notes: [
-        `${name}. Open cubby wall with ${bayCount} bays (~${bayW}" wide) and dividers — not a hollow Storage box and not a sit bench. ¾" plywood.`,
+        `${name}. ${front.drawers > 0 || front.doors ? "Cubby wall" : "Open cubby wall"} with ${bayCount} bays (~${bayW}" wide) and dividers — not a hollow Storage box and not a sit bench. ¾" plywood.`,
         `Glue and screw each cubby divider into the shelves and back. Hit studs if wall-lagged. Guidance only — confirm the ${W}" × ${H}" × ${D}" opening.`,
       ],
       historic: false,
@@ -1157,11 +1313,11 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           width: W,
           height: H,
           depth: D,
-          doors: false,
+          doors: front.doors,
           cubbies: openingGrid ? bayCount : cubbyN,
           grid: u.grid ?? (openingGrid ? { cols: openingGrid.cols, rows: openingGrid.rows, cell: openingGrid.cell, family: openingGrid.family } : undefined),
           shelfCount: shelfN,
-          drawersPerBank: undefined,
+          drawersPerBank: front.drawers || undefined,
           rod: false,
         },
       },

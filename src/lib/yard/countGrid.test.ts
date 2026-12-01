@@ -222,9 +222,215 @@ describe("a house brief that drops the grid still builds the grid's dividers", (
 describe("a house brief that carries drawers keeps them when the prompt also says a grid", () => {
   for (const prompt of ["3 by 3 cubbies with drawers", "2 by 3 cubbies with 2 drawers", "3 by 2 cubes with bottom drawers"]) {
     it(prompt, () => {
-      const { p, pl } = houseBrief(prompt);
-      assert.ok(p.panels.some((x) => x.type === "drawer"), `${prompt} lost its drawers`);
+      const { p, pl, g } = houseBrief(prompt);
+      const direct = usd(prompt);
+      assert.equal(p.panels.filter((x) => x.type === "divider").length, g.cols - 1, prompt);
+      assert.equal(p.panels.filter((x) => x.drawerPart === "front").length, direct.p.panels.filter((x) => x.drawerPart === "front").length);
+      assert.equal(pl.totals.pieces, direct.pl.totals.pieces, prompt);
       assert.ok(pl.bom.some((b) => /drawer slides/i.test(b.name)), `${prompt} lost its drawer slides on Buy`);
+      for (const shelf of p.panels.filter((x) => x.type === "shelf")) {
+        assert.equal(notchCount(shelf.cutNote), g.cols - 1, shelf.cutNote);
+        const at = p.panels.filter((x) => x.type === "divider").map((d) => Math.round((d.position.x - shelf.position.x) * 16) / 16);
+        const said = leftStations(shelf.cutNote).map((n) => Math.round(n * 16) / 16);
+        assert.deepEqual(said, at, shelf.cutNote);
+      }
     });
   }
+});
+
+describe("count grids keep drawers and doors in the grid's own cells", () => {
+  const fronts = (p: { panels: Panel[] }) => p.panels.filter((x) => x.drawerPart === "front").length;
+
+  it("plain 3 by 3 cubbies keeps the noun Cubbies, and the same Buy", () => {
+    const { p, price, pl } = usd("3 by 3 cubbies 12 inch cubes");
+    assert.match(headerTitle(p), /^Cubbies · /);
+    assert.equal(price, 142.73);
+    assert.equal(pl.totals.pieces, 9);
+    assert.equal(pl.bom.length, 5);
+    assert.equal(pl.instructions.length, 8);
+  });
+
+  for (const prompt of [
+    "3 by 3 cubbies with drawers",
+    "2 by 3 cubbies 2 drawers",
+    "4 by 2 cubby with drawers",
+    "3 by 2 cubes with bottom drawers",
+    "4 by 3 cubes with top drawers",
+    "3 across 2 tall compartments with 2 drawers",
+    "hall 3 by 2 cubbies with bottom drawers",
+    "2 by 4 cubes with three drawers",
+  ]) {
+    it(`${prompt} puts drawers in the named row on the real dividers`, () => {
+      const g = countGrid(prompt)!;
+      const { p, pl } = usd(prompt);
+      const { p: brief } = houseBrief(prompt);
+      const dividers = p.panels.filter((x) => x.type === "divider");
+      const shelves = p.panels.filter((x) => x.type === "shelf");
+      assert.equal(dividers.length, g.cols - 1, prompt);
+      assert.ok(fronts(p) > 0, prompt);
+      assert.equal(fronts(p), fronts(brief), prompt);
+      assert.equal(p.panels.filter((x) => x.type === "door").length, 0, prompt);
+      assert.ok(pl.bom.some((b) => /drawer slides/i.test(b.name)), prompt);
+      const top = /top|upper/.test(prompt);
+      const shelfY = Math.min(...shelves.map((s) => s.position.y));
+      for (const f of p.panels.filter((x) => x.drawerPart === "front")) {
+        assert.equal(f.position.y > shelfY, top, `${prompt} ${f.name} y ${f.position.y}`);
+      }
+      for (const shelf of shelves) {
+        assert.equal(notchCount(shelf.cutNote), g.cols - 1, shelf.cutNote);
+        const at = dividers.map((d) => Math.round((d.position.x - shelf.position.x) * 16) / 16);
+        assert.deepEqual(leftStations(shelf.cutNote).map((n) => Math.round(n * 16) / 16), at, shelf.cutNote);
+      }
+    });
+  }
+
+  for (const prompt of [
+    "cabinet 3 by 2 compartments with doors",
+    "2 by 3 cells with doors",
+    "wardrobe with 3 by 2 cubbies",
+    "wardrobe 2 by 2 compartments",
+  ]) {
+    it(`${prompt} hangs a door on each cell`, () => {
+      const g = countGrid(prompt)!;
+      const { p } = usd(prompt);
+      assert.equal(p.kind, "closet", headerTitle(p));
+      assert.equal(p.panels.filter((x) => x.type === "divider").length, g.cols - 1);
+      assert.equal(p.panels.filter((x) => x.type === "door").length, g.cols * g.rows);
+      assert.equal(fronts(p), 0);
+      for (const shelf of p.panels.filter((x) => x.type === "shelf")) {
+        assert.equal(notchCount(shelf.cutNote), g.cols - 1, shelf.cutNote);
+      }
+    });
+  }
+
+  it("a dresser with no grid, a cube size with no grid, and a drawer grid stay put", () => {
+    const dresser = usd("dresser with 3 drawers");
+    assert.equal(dresser.price, 218.16);
+    assert.equal(dresser.pl.totals.pieces, 20);
+    assert.equal(dresser.pl.bom.length, 9);
+    assert.equal(dresser.pl.instructions.length, 10);
+    assert.equal(fronts(dresser.p), 3);
+    assert.match(headerTitle(dresser.p), /^Dresser · /);
+    const cubes = usd("12 inch cubes with drawers");
+    assert.equal(countGrid("12 inch cubes with drawers"), null);
+    assert.equal(cubes.price, 179.73);
+    assert.equal(cubes.pl.totals.pieces, 20);
+    assert.equal(fronts(cubes.p), 3);
+    const bank = usd("2 x 4 drawers");
+    assert.equal(bank.price, 348.01);
+    assert.equal(bank.pl.totals.pieces, 46);
+    assert.equal(fronts(bank.p), 8);
+    const bench = usd("2 by 4 bench");
+    assert.equal(bench.price, 67.38);
+    assert.equal(bench.pl.totals.pieces, 11);
+  });
+});
+
+describe("the live house brief uses the same grid", () => {
+  it("briefs that carry drawers or doors and cubbies N keep the grid's dividers", async () => {
+    (globalThis as { window?: unknown }).window = { setTimeout, clearTimeout, atob, btoa, location: { search: "" } };
+    const { runYardPrompt } = await import("../../components/workspace/run-prompt.ts");
+    const { useYard } = await import("./store.ts");
+    const cases = [
+      { prompt: "3 by 3 cubbies with drawers", drawers: 3, doors: 0, dividers: 2 },
+      { prompt: "cabinet 3 by 2 compartments with doors", drawers: 0, doors: 6, dividers: 2 },
+      { prompt: "2 by 3 cells with doors", drawers: 0, doors: 6, dividers: 1 },
+    ];
+    for (const c of cases) {
+      const parsed = parseBrief(c.prompt);
+      assert.ok(parsed?.unit.grid, c.prompt);
+      const g = parsed!.unit.grid!;
+      const brief = {
+        program: parsed!.program,
+        name: parsed!.name,
+        opening: parsed!.opening,
+        unit: {
+          width: parsed!.unit.width,
+          height: parsed!.unit.height,
+          depth: parsed!.unit.depth,
+          cubbies: g.cols * g.rows,
+          drawersPerBank: c.drawers || undefined,
+          doors: c.doors > 0,
+          centered: true as const,
+        },
+      };
+      await runYardPrompt(c.prompt, {
+        fresh: true,
+        ai: {
+          lookupRecipe: (async () => ({ ok: false })) as never,
+          hintSubject: (async () => ({ summary: "", subject: "" })) as never,
+          interpretPrompt: (async () => ({ ok: false })) as never,
+          briefHousePrompt: (async () => ({ ok: true, brief })) as never,
+          proposeRecipeFn: (async () => ({ status: "quiet" })) as never,
+        },
+      });
+      const p = useYard.getState().project;
+      const direct = usd(c.prompt);
+      assert.equal(p.panels.filter((x) => x.type === "divider").length, c.dividers, c.prompt);
+      assert.equal(p.panels.filter((x) => x.drawerPart === "front").length, c.drawers, c.prompt);
+      assert.equal(p.panels.filter((x) => x.type === "door").length, c.doors, c.prompt);
+      assert.equal(p.panels.length, direct.p.panels.length, c.prompt);
+      for (const shelf of p.panels.filter((x) => x.type === "shelf")) {
+        const at = p.panels.filter((x) => x.type === "divider").map((d) => Math.round((d.position.x - shelf.position.x) * 16) / 16);
+        assert.deepEqual(leftStations(shelf.cutNote).map((n) => Math.round(n * 16) / 16), at, shelf.cutNote);
+      }
+    }
+  });
+});
+
+describe("a count grid's fronts follow the row the prompt names, and a door named as the place is no front", () => {
+  const doorsAt = (p: { panels: Panel[] }) => p.panels.filter((x) => x.type === "door").map((d) => d.position.y);
+  const frontsAt = (p: { panels: Panel[] }) => p.panels.filter((x) => x.drawerPart === "front").map((d) => d.position.y);
+
+  for (const [prompt, n] of [
+    ["3 by 3 cubbies with doors on the bottom row", 3],
+    ["3 by 3 cubby bookcase with doors on the bottom", 3],
+    ["3 by 3 cubbies with bottom doors", 3],
+    ["3 by 3 cubbies with doors on top", 3],
+    ["3 by 3 cubbies with drawers on top and doors on the bottom", 3],
+    ["cabinet 3 by 2 compartments with doors on the bottom", 3],
+  ] as const) {
+    it(`${prompt} hangs ${n} doors on that row only`, () => {
+      const { p, pl } = usd(prompt);
+      const ys = doorsAt(p);
+      assert.equal(ys.length, n, headerTitle(p));
+      assert.equal(new Set(ys).size, 1, `${prompt} doors on rows ${ys}`);
+      const top = /doors on (?:the )?top|top doors/.test(prompt);
+      const shelves = p.panels.filter((x) => x.type === "shelf").map((s) => s.position.y);
+      assert.equal(ys[0] > Math.max(...shelves), top, prompt);
+      assert.match(pl.bom.find((b) => /hinges/i.test(b.name))?.notes ?? "", new RegExp(`for ${n} doors`));
+    });
+  }
+
+  it("doors on the top row and drawers on the bottom put each front on its own row", () => {
+    const { p } = usd("4 by 3 cubbies with doors on the top row and drawers on the bottom");
+    const shelves = p.panels.filter((x) => x.type === "shelf").map((s) => s.position.y);
+    assert.ok(frontsAt(p).length > 0);
+    for (const y of frontsAt(p)) assert.ok(y < Math.min(...shelves), `drawer front at ${y}`);
+    assert.equal(doorsAt(p).length, 4);
+    for (const y of doorsAt(p)) assert.ok(y > Math.max(...shelves), `door at ${y}`);
+  });
+
+  for (const prompt of ["over the door 2 by 4 shelves", "behind the door 2 by 4 shelves", "back of door 2 by 5 shelves"]) {
+    it(`${prompt} buys no cabinet door`, () => {
+      const { p, pl } = usd(prompt);
+      assert.equal(doorsAt(p).length, 0, headerTitle(p));
+      assert.ok(!pl.bom.some((b) => /hinge|pull/i.test(b.name)), prompt);
+    });
+  }
+
+  it("a grid with fronts never says it is an open cubby wall; a plain grid still does", () => {
+    for (const prompt of ["cabinet 3 by 2 compartments with doors", "3 by 3 cubbies with drawers", "2 by 3 cells with doors"]) {
+      const { p } = usd(prompt);
+      assert.ok(!p.notes?.some((n) => /open cubby wall/i.test(n)), `${prompt}: ${p.notes?.[0]}`);
+    }
+    assert.ok(usd("3 by 3 cubbies").p.notes?.some((n) => /Open cubby wall/.test(n)));
+  });
+
+  it("inset grid doors are never said to stand proud; the overlay drawer fronts still are", () => {
+    const { p, pl } = usd("3 by 3 cubbies with drawers and doors");
+    const said = [...(p.notes ?? []), pl.instructions[0]?.description ?? ""].join(" ");
+    assert.ok(!/doors and drawer fronts stand proud/i.test(said), said);
+    assert.match(said, /drawer fronts stand proud/i);
+  });
 });
