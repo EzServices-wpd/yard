@@ -109,6 +109,16 @@ function overlap(a0: number, a1: number, b0: number, b1: number) {
   return Math.min(a1, b1) - Math.max(a0, b0);
 }
 
+/**
+ * A board bears a plate when its top lands under the plate, or when it passes through
+ * the plate (a cubby divider). shelfSpan uses this same test.
+ */
+export function bearsPlate(plate: Panel, q: Panel): boolean {
+  const top = q.position.y + q.size.height;
+  if (Math.abs(top - plate.position.y) <= 0.35) return true;
+  return q.position.y < plate.position.y - 0.1 && top > plate.position.y + plate.size.height + 0.1;
+}
+
 /** The volume a person actually uses. Support is not allowed in it. */
 function usableBoxes(panels: Panel[], project: YardProject): Box[] {
   const boxes: Box[] = [];
@@ -168,8 +178,7 @@ export function bearingCenters(panel: Panel, panels: Panel[]): { at: number; pan
   for (const q of panels) {
     if (q === panel || q.type === "back" || isFlatPlate(q)) continue;
     const thin = longX ? q.size.width : q.size.depth;
-    const top = q.position.y + q.size.height;
-    if (Math.abs(top - panel.position.y) > 0.35) continue;
+    if (!bearsPlate(panel, q)) continue;
     const at = longX ? q.position.x + q.size.width / 2 : q.position.z + q.size.depth / 2;
     if (at <= a0 + 0.5 || at >= a1 - 0.5) continue;
     const ox = longX
