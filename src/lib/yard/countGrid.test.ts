@@ -218,3 +218,13 @@ describe("a house brief that drops the grid still builds the grid's dividers", (
     assert.equal(wall.p.panels.filter((x) => x.type === "divider").length, 5);
   });
 });
+
+describe("a house brief that carries drawers keeps them when the prompt also says a grid", () => {
+  for (const prompt of ["3 by 3 cubbies with drawers", "2 by 3 cubbies with 2 drawers", "3 by 2 cubes with bottom drawers"]) {
+    it(prompt, () => {
+      const { p, pl } = houseBrief(prompt);
+      assert.ok(p.panels.some((x) => x.type === "drawer"), `${prompt} lost its drawers`);
+      assert.ok(pl.bom.some((b) => /drawer slides/i.test(b.name)), `${prompt} lost its drawer slides on Buy`);
+    });
+  }
+});

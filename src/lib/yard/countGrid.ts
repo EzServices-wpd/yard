@@ -140,14 +140,18 @@ function gridFrom(src: string, hit: Hit): CountGrid {
 /**
  * The grid the carcase is built from. The unit carries it when the local parse ran.
  * A house brief keeps `cubbies` (often columns × rows) and drops `grid`; the prompt still says the grid.
- * Drawer grids stay on their own builder.
+ * Drawer grids stay on their own builder. A unit that carries its own drawers or doors keeps its builder:
+ * the open grid read back from the prompt never replaces parts the brief already has.
  */
 export function openingGridOf(
-  unit: { grid?: CountGrid | { cols: number; rows: number; cell: number; family: GridFamily } } | undefined,
+  unit:
+    | { grid?: CountGrid | { cols: number; rows: number; cell: number; family: GridFamily }; drawersPerBank?: number; doors?: boolean }
+    | undefined,
   prompt: string,
 ): { cols: number; rows: number; cell: number; family: GridFamily } | undefined {
   const onUnit = unit?.grid;
   if (onUnit && onUnit.family !== "drawer") return onUnit;
+  if (onUnit || (unit?.drawersPerBank ?? 0) > 0 || unit?.doors === true) return undefined;
   const spoken = countGrid(prompt);
   if (!spoken || spoken.family === "drawer") return undefined;
   return { cols: spoken.cols, rows: spoken.rows, cell: spoken.cell, family: spoken.family };
