@@ -4,6 +4,7 @@
  */
 
 import { inchFrac } from "./inchText";
+import { countGrid } from "./countGrid";
 import { headPhrase, typedHeadNoun } from "./headNoun";
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
@@ -772,6 +773,8 @@ const FURNITURE_LEAF_NOUN =
  */
 const DOOR_OPENING_PART = /^(?:opening|frame|framing|header|jamb|rough|wall|partition)$/;
 export function doorIsTheBuild(lower: string): boolean {
+  // A count grid's doors are leaves on its cells ("2 by 3 cells with doors"), not a prehung unit.
+  if (countGrid(lower)) return false;
   const head = typedHeadNoun(lower);
   return !head || /\bdoors?\b/.test(headPhrase(lower)) || DOOR_OPENING_PART.test(head);
 }
