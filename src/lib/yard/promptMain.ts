@@ -24,6 +24,7 @@ import { stabilizeOpenFrame } from "./openFrame";
 import { withFoldingLegs } from "./foldingLegs";
 import { frontCueNotes } from "./fittedShared";
 import { typedAxisNumber, typedSpan, typedDepth } from "./typedAxis";
+import { acrossLength, isCircularPrompt } from "./classAxisBind";
 import { withFrontCuesBuilt } from "./cueRules";
 import { buildBoxFigure, buildPetBed, classAnatomy } from "./classAnatomy";
 import { withPairedLeafReveals } from "./pairedLeaves";
@@ -1159,8 +1160,14 @@ function fitWeekendSize(
   // Partly typed sizes are the builder's own business, except whole craft sticks (their module ignores
   // them) and unmatched nouns (no builder read them).
   if (!whole && !project.unmatched) return project;
-  const want = typedEnvelope(prompt, project.overall);
-  if (!want) return project;
+  const want0 = typedEnvelope(prompt, project.overall);
+  if (!want0) return project;
+  // Whole sticks: a round build's 'across' is its width. The stick module sets the other axes, and a
+  // diameter pinned on a second axis would stretch a face that stands up (a wall clock, a mirror).
+  const acrossIn = whole && isCircularPrompt(prompt) ? acrossLength(prompt) : null;
+  const want = acrossIn != null && want0.width != null && want0.depth != null && Math.abs(want0.width - want0.depth) < 0.25 && Math.abs(want0.width - acrossIn) < 0.25
+    ? { ...want0, depth: undefined }
+    : want0;
   // Untyped axes keep the build's own proportions (from the same prompt with no size), scaled with the typed ones.
   const nat = whole ? natural?.() : null;
   const base = nat && nat.kind === project.kind && nat.overall.width > 0.2 ? nat.overall : project.overall;

@@ -12,7 +12,7 @@
  * "legs 30 inches"), a bare lone number
  * (a count), an indoor bare small pair (a grid), and a size the build already carries on some axis.
  */
-import { readLengths, readTuple, type Length } from "./lengthReader";
+import { readLengths, readNumber, readTuple, type Length } from "./lengthReader";
 import { outdoorBuild } from "./outdoor";
 import type { YardProject } from "./types";
 
@@ -21,6 +21,38 @@ type Axis = "width" | "height" | "depth";
 export type ClassAxisBind = { bind: Partial<Record<Axis, number>>; prompts: string[]; plan?: [number, number] };
 
 const AXIS_WORD = /\b(?:wide|width|deep|depth|tall|high|height|long|length|dia|diameter|round|radius|[whdl])\b/i;
+/**
+ * A round build: 'across' is its diameter. A clock tower is a tower. A lazy susan is a round tabletop.
+ * Wheel, disc, circular and round are the same class.
+ */
+const CIRCULAR = /\b(?:round|circular|wheels?|discs?|disks?|lazy\s*susans?|clocks?)\b/i;
+const CLOCK_TOWER = /\bclock\s*towers?\b|\bbig\s*ben\b|\belizabeth\s+tower\b/i;
+const ACROSS_NUM = String.raw`(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)`;
+const ACROSS_UNIT = String.raw`(feet|foot|ft|inches|inch|in|"|')`;
+
+/** Round, wheel, disc, circular, or a round tabletop (lazy susan, clock face). A clock tower is not one. */
+export function isCircularPrompt(prompt: string): boolean {
+  return CIRCULAR.test(prompt) && !CLOCK_TOWER.test(prompt);
+}
+
+/**
+ * 'N <unit> across' is a length. A fraction before 'across' is a size even with no unit word.
+ * A bare integer is not a length: on a count noun it is a count. 'across the 30 inch wall' is not this.
+ */
+export function acrossLength(prompt: string): number | null {
+  const t = prompt.replace(/[″”]/g, '"');
+  const m = t.match(new RegExp(String.raw`(?<![\d./])${ACROSS_NUM}\s*${ACROSS_UNIT}\s+across\b`, "i"));
+  if (m) {
+    const n = readNumber(m[1]);
+    if (!(n > 0)) return null;
+    return /^(?:feet|foot|ft|')/i.test(m[2]) ? n * 12 : n;
+  }
+  const frac = t.match(/(?<![\d./])(\d+\s+\d+\/\d+|\d+\/\d+)\s+across\b/i);
+  if (!frac) return null;
+  const n = readNumber(frac[1]);
+  // With no unit word a fraction is a size only at a build's scale (a "2 1/2 across" shelf is not 2 1/2" wide).
+  return n >= 6 ? n : null;
+}
 const NOMINAL = /\b(?:1\s*x\s*(?:2|3|4|6|8|10|12)|2\s*x\s*(?:2|3|4|6|8|10|12)|4\s*x\s*[46]|6\s*x\s*6)s?\b/i;
 const WORD: Record<Axis, string> = { width: "wide", height: "tall", depth: "deep" };
 const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
@@ -98,6 +130,20 @@ export function classAxisBind(prompt: string, built: YardProject): ClassAxisBind
   }
   if (tuple || lens.length !== 1) return null;
   const [l] = lens;
+  // 'N unit across' is a width, or a diameter on a round build. A wheel's own reader already
+  // placed that diameter on the round part, so it is not bound again onto a box axis.
+  const acrossIn = acrossLength(prompt);
+  if (acrossIn != null && Math.abs(l.inches - acrossIn) < 0.05) {
+    if (/\bwheels?\b/i.test(prompt)) return null;
+    const tail = prompt.slice(l.end).match(/^\s+across\b/i);
+    const end = l.end + (tail?.[0].length ?? 0);
+    if (isCircularPrompt(prompt)) {
+      if (carried(o.width, acrossIn) && carried(o.depth, acrossIn)) return null;
+      return edit(l.start, end, { width: acrossIn, depth: acrossIn });
+    }
+    if (carried(o.width, acrossIn)) return null;
+    return edit(l.start, end, { width: acrossIn });
+  }
   if (inIsPreposition(prompt, l)) return null;
   if (HELD_BEFORE.test(prompt.slice(0, l.start)) || HELD_AFTER.test(prompt.slice(l.end))) return null;
   if (PART_BEFORE.test(prompt.slice(0, l.start)) || PART_AFTER.test(prompt.slice(l.end))) return null;

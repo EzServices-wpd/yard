@@ -3,7 +3,7 @@
  */
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { countGrid, openingGridOf } from "./countGrid";
+import { countGrid, openingGridOf, withoutCountGrid } from "./countGrid";
 import { inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -734,13 +734,18 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const backT = P;
     const spokenBottles = spokenBottleCount(prompt);
     const saidShelves = /\d+\s*shel/i.test(prompt);
+    const counted = countGrid(prompt);
+    // "N across M high" is columns and rows, never a height; a height typed beside it still is one.
+    const typedH = typedHeightInches(counted ? withoutCountGrid(prompt) : prompt);
     const layout = wineRackLayout({
       W,
-      H,
+      H: counted && typedH != null ? typedH : H,
       t: P,
-      asked: spokenBottles,
+      asked: counted ? counted.cols * counted.rows : spokenBottles,
+      cols: counted?.cols,
+      rows: counted?.rows,
       shelfCount: saidShelves ? u.shelfCount : undefined,
-      heightTyped: typedHeightInches(prompt) != null,
+      heightTyped: typedH != null,
       fill: wantsBottleFill(prompt),
     });
     const { rows, cols, grid, cellW, cellH, openShelves, openClear, plinth } = layout;
