@@ -430,15 +430,27 @@ export function buildOpenBench(spec: FittedSpec, prompt: string, affordances: Ho
   };
 }
 
+/** A typed depth, including a plan pair the spec already placed ("60x24" → the unit's 24). */
+function typedStandDepth(prompt: string, uDepth: number): number | null {
+  const word = typedDepth(prompt);
+  if (word != null) return word;
+  const m = prompt.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const b = Number(m[2]);
+  if (Math.abs(uDepth - b) < 0.51 || Math.abs(uDepth - b * 12) < 0.51) return uDepth;
+  return null;
+}
+
 /** Porch swing you can name from the shape: stand, beam, hanging seat, back. */
 export function buildPorchSwing(spec: FittedSpec, prompt: string): YardProject {
   const u = spec.unit;
   const W = typedAxisNumber(prompt, "width") ?? typedAxisNumber(prompt, "length") ?? (u.width >= 36 ? u.width : 48);
   const standH = typedAxisOrUsual(prompt, "height", u.height >= 48 ? u.height : 78);
-  const seatD = 18;
-  // A typed depth is the stand. The 36" swing clearance is the untyped default, not a floor under a typed depth.
-  const typedD = typedDepth(prompt);
-  const standD = typedD != null ? Math.max(typedD, seatD + 4) : Math.max(36, u.depth || 0, seatD + 16);
+  // A typed depth is the stand, seat and back included. The 36" swing clearance is only the untyped default.
+  const typedD = typedStandDepth(prompt, u.depth);
+  const standD = typedD != null ? typedD : Math.max(36, u.depth || 0, 18 + 16);
+  const backHang = 1.5;
+  const seatD = typedD != null && 18 / 2 + backHang > standD / 2 ? Math.max(8, standD - 2 * backHang) : 18;
   const x0 = -W / 2;
   const z0 = -standD / 2;
   const seatY = 18;
@@ -1634,8 +1646,9 @@ export function buildDaybed(spec: FittedSpec, prompt: string, affordances: House
   // Sleep deck sits low enough that the backrest is a real back, still inside the typed height.
   const deckY = Math.min(Math.max(12, Math.round(H * 0.5)), Math.max(12, H - 9));
   const backH = Math.max(8, H - deckY - P);
-  const innerW = Math.max(12, W - post * 2);
-  const innerD = Math.max(20, D - post * 2);
+  const typedPlan = typedAxisNumber(prompt, "width") != null || typedAxisNumber(prompt, "length") != null || typedDepth(prompt) != null;
+  const innerW = typedPlan ? Math.max(1, W - post * 2) : Math.max(12, W - post * 2);
+  const innerD = typedPlan ? Math.max(1, D - post * 2) : Math.max(20, D - post * 2);
   const panels: Panel[] = [];
   panels.push(sleepFrameLeg("Leg front left", x0, 0, D - post, post, deckY + P));
   panels.push(sleepFrameLeg("Leg front right", x0 + W - post, 0, D - post, post, deckY + P));

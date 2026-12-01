@@ -284,6 +284,38 @@ function aFramePanels({ beamL, Hb, spread, beamId, bd, legId, legW, inset }: AFr
   return panels;
 }
 
+type ABoard = { id: string; face: number; label: string; sold: number };
+const A_BOARDS: ABoard[] = [
+  { id: "lumber-2x10-10", face: 9.25, label: "2×10", sold: 120 },
+  { id: "lumber-2x8-8", face: 7.25, label: "2×8", sold: 96 },
+  { id: L.two6, face: 5.5, label: "2×6", sold: 96 },
+  { id: L.two4, face: 3.5, label: "2×4", sold: 96 },
+  { id: "lumber-2x2-8", face: 1.5, label: "2×2", sold: 96 },
+];
+
+/** A real A inside the typed box: the leg board's outer edge stays on the spread, and the brace fits under the beam. */
+function aFrameFits(beamFace: number, legFace: number, Hb: number, spread: number): boolean {
+  const beamY = Hb - beamFace;
+  if (!(beamY > 1) || !(spread > 1)) return false;
+  const across = legFace * (Math.hypot(spread / 2, beamY) / beamY);
+  return across <= spread / 2 + 0.01 && legFace <= beamY * 0.6 + 0.01;
+}
+
+/** The usual 2×10 / 2×6 when it fits. A typed box too small for that section steps down until the A fits.
+ * A stepped-down beam still comes in one board as long as the beam: a swing beam is never spliced. */
+function pickAFrame(Hb: number, spread: number, beamL: number, usualBeam: ABoard, usualLeg: ABoard): { beam: ABoard; leg: ABoard } {
+  if (aFrameFits(usualBeam.face, usualLeg.face, Hb, spread)) return { beam: usualBeam, leg: usualLeg };
+  let best: { beam: ABoard; leg: ABoard } | null = null;
+  for (const beam of A_BOARDS) for (const leg of A_BOARDS) {
+    if (beam.face > usualBeam.face + 0.01 || leg.face > usualLeg.face + 0.01) continue;
+    if (beam !== usualBeam && beam.sold < beamL - 0.01) continue;
+    if (!aFrameFits(beam.face, leg.face, Hb, spread)) continue;
+    // The biggest leg that fits, then the biggest beam: a typed box steps the section down, it does not leave a stub.
+    if (!best || leg.face > best.leg.face + 0.01 || (Math.abs(leg.face - best.leg.face) < 0.01 && beam.face > best.beam.face + 0.01)) best = { beam, leg };
+  }
+  return best ?? { beam: usualBeam, leg: usualLeg };
+}
+
 /**
  * A-frame swing set: a doubled 2×10 top beam on edge, an A of two 2×6 legs at each end splayed to a base
  * about 0.75 of the beam height, a 2×6 cross brace across each A, ground anchors at each foot. Swings hang
@@ -300,12 +332,16 @@ export function buildSwingSet(prompt: string, size?: { width: number; height: nu
   const Hb = Math.min(94, size?.height ?? axis(lower, /tall|high|height/) ?? 92);
   const spread = deep != null || long != null ? (wide ?? Math.round(Hb * 0.75)) : Math.round(Hb * 0.75);
   const swings = Math.max(1, Math.min(4, num(lower, /(\d)\s*swings?/) ?? (beamL >= 96 ? 2 : 1)));
-  const panels = aFramePanels({ beamL, Hb, spread, beamId: "lumber-2x10-10", bd: 9.25, legId: L.two6, legW: 5.5, inset: 0.5 });
+  const stock = pickAFrame(Hb, spread, beamL, A_BOARDS[0], A_BOARDS[2]);
+  const panels = aFramePanels({ beamL, Hb, spread, beamId: stock.beam.id, bd: stock.beam.face, legId: stock.leg.id, legW: stock.leg.face, inset: 0.5 });
   // The steel A-frame bracket at each end wraps the beam and the leg tops.
-  for (const [i, z] of [[1, 0], [2, beamL - 2]] as const) panels.push(panel("rail", `A-frame bracket ${i}`, -2, Hb - 9.25 - 4, z, 5, 4, 2, "swing-a-frame-bracket"));
+  for (const [i, z] of [[1, 0], [2, beamL - 2]] as const) {
+    const bh = Math.min(4, stock.beam.face);
+    panels.push(panel("rail", `A-frame bracket ${i}`, -2, Math.max(0, Hb - stock.beam.face - bh), z, 5, bh, 2, "swing-a-frame-bracket"));
+  }
   const name = `Swing set ${ft(beamL)} beam × ${ft(Hb)} tall`;
   const notes = [
-    `${name}: a doubled 2×10 top beam on edge rides on an A-frame at each end — two 2×6 legs splayed ${ft(spread)} apart at the ground, joined by a 2×6 cross brace at 40% of the height.`,
+    `${name}: a doubled ${stock.beam.label} top beam on edge rides on an A-frame at each end — two ${stock.leg.label} legs splayed ${ft(spread)} apart at the ground, joined by a ${stock.leg.label} cross brace at 40% of the height.`,
     `Hang ${swings} swing${swings > 1 ? "s" : ""} from heavy-duty swing hangers bolted through the beam, at least 8" from the A-frames and 16"–24" apart. Leave 6' of clear space front and back of the swings.`,
     "Bolt the legs to the beam with a steel A-frame bracket at each end and anchor each foot with a ground anchor; pressure-treated lumber and galvanized through-bolts. Guidance only — check the swing hardware rating.",
   ];

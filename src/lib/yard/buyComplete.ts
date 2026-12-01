@@ -125,7 +125,7 @@ const STEP_HARDWARE: { said: RegExp; buy: RegExp; label: string }[] = [
   { said: /\bcasters?\b/i, buy: /\bcasters?\b/i, label: "casters" },
   { said: /\bscrew eyes?\b/i, buy: /\bscrew eyes?\b/i, label: "screw eyes" },
   { said: /\bon a short chain\b|\bchain hooks\b|\bhook the chain\b/i, buy: /\bchain\b/i, label: "chain" },
-  { said: /\bpiano hinge\b/i, buy: /\bpiano hinge\b|continuous hinge/i, label: "piano hinge" },
+  { said: /\bpiano hinge\b/i, buy: /\bpiano hinges?\b|continuous hinge/i, label: "piano hinge" },
   { said: /\blid stay\b/i, buy: /\blid stay\b|lid support/i, label: "lid stay" },
   { said: /\bcarriage bolts?\b/i, buy: /\bcarriage bolts?\b/i, label: "carriage bolts" },
   { said: /\blag screws?\b/i, buy: /\blag screws?\b/i, label: "lag screws" },

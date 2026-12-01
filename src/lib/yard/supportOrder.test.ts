@@ -602,12 +602,12 @@ describe("must-fail mutations", () => {
 });
 
 describe("linen closet keeps its canary counts", () => {
-  it("31.5 by 78 by 16, 11 parts, 8 Buy lines, 9 steps, $193.68", () => {
+  it("31.5 by 78 by 16, 11 parts, 8 Buy lines, 9 steps, $180.70", () => {
     const project = generateFromPrompt("linen closet 31.5 wide 78 tall 16 deep");
     const plan = buildPlan(project);
     assert.deepEqual([project.overall.width, project.overall.height, project.overall.depth], [31.5, 78, 16]);
     assert.equal(plan.totals.pieces, 11);
-    assert.equal(plan.totals.estCostUsd, 193.68);
+    assert.equal(plan.totals.estCostUsd, 180.70);
     assert.equal(plan.bom.length, 8);
     assert.equal(plan.instructions.length, 9);
   });

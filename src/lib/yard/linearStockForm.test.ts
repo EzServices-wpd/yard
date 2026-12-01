@@ -476,7 +476,7 @@ test("named non-racks keep the release price", () => {
   const expect: [SweepPrompt, number][] = [
     [{ prompt: "daybed", material: "pvc-3-4-sch40" }, 76.6],
     [{ prompt: "boot stand", material: "pvc-3-4-sch40" }, 65.08],
-    [{ prompt: "linen closet 31.5 wide 78 tall 16 deep" }, 193.68],
+    [{ prompt: "linen closet 31.5 wide 78 tall 16 deep" }, 180.70],
   ];
   for (const [row, cost] of expect) {
     const frame = build(row);

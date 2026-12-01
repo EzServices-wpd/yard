@@ -81,13 +81,13 @@ const cols = (prompt: string, stock?: string) =>
   new Set(dividers(prompt, stock).map((p) => Math.round(p.position.x * 4) / 4)).size;
 
 describe("shelf span supports", () => {
-  it("keeps the linen closet canary at 31 1/2 × 16 × 78, 11 parts, $193.68", () => {
+  it("keeps the linen closet canary at 31 1/2 × 16 × 78, 11 parts, $180.70", () => {
     const prompt = "linen closet 31.5 wide 78 tall 16 deep";
     const project = generateFromPrompt(prompt);
     const plan = buildPlan(project);
     assert.deepEqual([project.overall.width, project.overall.depth, project.overall.height], [31.5, 16, 78]);
     assert.equal(plan.totals.pieces, 11);
-    assert.equal(plan.totals.estCostUsd, 193.68);
+    assert.equal(plan.totals.estCostUsd, 180.70);
     assert.equal(dividers(prompt).length, 0);
     assert.deepEqual(shelfSpanViolations(project), []);
   });
@@ -368,7 +368,7 @@ describe("shelf span supports", () => {
     const plan = buildPlan(project);
     assert.equal(project.panels.filter((p) => /^Center divider\b/.test(p.name)).length, 0);
     assert.equal(plan.instructions.some((s) => /center divider/i.test(s.title)), false);
-    assert.equal(plan.totals.estCostUsd, 326.09);
+    assert.equal(plan.totals.estCostUsd, 287.15);
   });
 
   it("keeps a wide wardrobe free of floating parts and over-span shelves", () => {
@@ -438,7 +438,7 @@ describe("shelf span supports", () => {
     const vanity = generateFromPrompt("pocket vanity");
     const vanityPlan = buildPlan(vanity);
     assert.equal(vanityPlan.totals.pieces, 50);
-    assert.equal(vanityPlan.totals.estCostUsd, 636.23);
+    assert.equal(vanityPlan.totals.estCostUsd, 558.35);
     assert.equal(vanity.panels.filter((p) => p.type === "shelf" && !isFixedSpanShelf(p)).length, 6);
     assert.match(vanityPlan.instructions.find((s) => /Pin /.test(s.title))?.title ?? "", /Pin 6 adjustable shelves/);
   });

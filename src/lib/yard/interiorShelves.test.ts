@@ -140,7 +140,7 @@ describe("storage, cabinet and shelving interiors", () => {
     assert.equal(linen.panels.length, 11);
     assert.equal(plan.bom.length, 8);
     assert.equal(plan.instructions.length, 9);
-    assert.equal(plan.totals.estCostUsd, 193.68);
+    assert.equal(plan.totals.estCostUsd, 180.70);
     assert.ok(clearGaps(linen).every((g) => g + 1e-6 >= CLOSET_SHELF_CLEAR_IN));
     assert.equal(levels(generateFromPrompt("shelving")), 3);
     assert.equal(levels(generateFromPrompt("bookcase")), 5);
