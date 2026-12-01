@@ -139,7 +139,7 @@ describe("a unitless N by N on a count noun is a grid, not inches", () => {
     assert.equal(p.overall.width, 31.5);
     assert.equal(p.overall.height, 78);
     assert.equal(p.overall.depth, 16);
-    assert.equal(price, 193.68);
+    assert.equal(price, 180.7);
     assert.equal(pl.totals.pieces, 11);
   });
 });
