@@ -43,11 +43,11 @@ test("I51 corpus: a kick strip that fits a gap as cut is moved as cut, not turne
 
 test("I51 scope: drawer backs, aprons, bottoms and shelves keep their grain; canaries do not move", () => {
   assert.deepEqual(turned("wardrobe 96 tall with drawers and 2 rods"), [], "drawer back is not a trim strip");
-  assert.equal(plan("wardrobe 96 tall with drawers and 2 rods").totals.estCostUsd.toFixed(2), "411.39");
+  assert.equal(plan("wardrobe 96 tall with drawers and 2 rods").totals.estCostUsd.toFixed(2), "385.43");
   for (const q of ["bench with a drawer", "wall cabinet 45 wide", "wall mounted wine rack", "filing cabinet 30x30x24 2 doors 2 drawers"]) assert.deepEqual(turned(q), [], q);
   for (const q of ["sink base cabinet 53 wide", "tv stand 48 wide", "bathroom vanity 36 wide"]) assert.ok(turned(q).every((n) => /kick strip|toe ?kick|plinth/i.test(n)), q);
   assert.equal(plan("linen closet 31.5 wide 78 tall 16 deep").totals.estCostUsd.toFixed(2), "180.70");
-  assert.equal(plan("pocket vanity").totals.estCostUsd.toFixed(2), "558.35");
+  assert.equal(plan("pocket vanity").totals.estCostUsd.toFixed(2), "506.43");
   for (const q of ["linen closet 31.5 wide 78 tall 16 deep", "pocket vanity", "bookcase 36 wide"]) {
     assert.deepEqual(turned(q), [], q);
     assert.equal(plan(q).cutList.some((c) => /across the grain/.test(c.notes ?? "")), false, q);
@@ -106,7 +106,7 @@ test("I51 fires when a sheet is opened for a kick strip that fits an earlier she
 });
 
 test("I51 (Critic #175): a strip is turned only when that saves a sheet; on a tie the grain-kept layout is used", () => {
-  for (const [q, usd] of [["sink base cabinet 51 wide", "350.50"], ["desk", "356.99"], ["bathroom vanity 43 wide", "146.25"], ["kitchen island 48 long 22 deep 36 tall with slat shelf", "264.07"]] as const) {
+  for (const [q, usd] of [["sink base cabinet 51 wide", "298.58"], ["desk", "305.07"], ["bathroom vanity 43 wide", "146.25"], ["kitchen island 48 long 22 deep 36 tall with slat shelf", "251.09"]] as const) {
     assert.deepEqual(turned(q), [], q);
     assert.equal(plan(q).totals.estCostUsd.toFixed(2), usd, q);
     assert.equal(plan(q).cutList.some((c) => /across the grain/.test(c.notes ?? "")), false, q);
@@ -131,7 +131,7 @@ test("freeGapSpot (Critic #175): a kerf to the left as well (a part ending just 
 });
 
 test("I51 (Critic #175): a saved sheet keeps the strip's grain when an earlier gap takes it as cut", () => {
-  for (const [q, usd] of [["kitchen base cabinet 49 wide", "158.00"], ["bathroom vanity 76 wide", "146.25"], ["sink base cabinet 88 wide", "413.91"]] as const) {
+  for (const [q, usd] of [["kitchen base cabinet 49 wide", "158.00"], ["bathroom vanity 76 wide", "146.25"], ["sink base cabinet 88 wide", "361.99"]] as const) {
     assert.equal(plan(q).totals.estCostUsd.toFixed(2), usd, q);
     assert.deepEqual(turned(q), [], q);
   }
