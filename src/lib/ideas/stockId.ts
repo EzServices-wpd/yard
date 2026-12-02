@@ -1,0 +1,56 @@
+/**
+ * Stock identity for Ideas cards: a card is (build type, stock). Only a stock somebody named counts: a lumber species or a
+ * material below. A bare board size (2x4, 1x6) never makes a variant. Server and scripts only (it reads the species pack);
+ * the browser gets the result as `IdeaCard.stockId` and the "from ..." note.
+ */
+import { NAMED_LUMBER_SPECIES, namedLumberFromPrompt, speciesBesideSheet, spokenLegSpecies } from "../yard/namedLumberSpecies";
+
+/** Named materials. `note` is the card's "from ..." text (the stock chips match it as written); `word` leads a variant title. */
+const MATERIALS = [
+  { id: "plywood", word: "Plywood", note: "from ¾″ plywood", re: /\bplywood\b(?!\s+(?:tops?|backs?|sides?|shel(?:f|ves)|bottoms?|doors?|drawers?|panels?|lids?|fronts?|seats?|floors?|legs?)\b)/i },
+  { id: "pvc", word: "PVC", note: "from ¾″ PVC", re: /\bpvc\b/i },
+  { id: "jumbo", word: "Jumbo-stick", note: "from jumbo craft sticks", re: /\bjumbo (?:craft )?sticks?\b/i },
+  { id: "popsicle", word: "Popsicle", note: "from popsicle sticks", re: /\b(?:popsicle|craft) sticks?\b/i },
+  { id: "straws", word: "Straw", note: "from drinking straws", re: /\b(?:drinking |plastic )?straws\b/i },
+  { id: "skewers", word: "Bamboo", note: "from bamboo skewers", re: /\bbamboo skewers?\b|\bskewers\b/i },
+  // Dowels only as the stock ("from 3/8 inch dowels"), never "dowel pins" or a dowel part.
+  { id: "dowel", word: "Dowel", note: "from dowels", re: /\b(?:from|out of|made (?:of|from))\s+(?:[\d/.\s"-]*(?:inch(?:es)?|in)?\s*)?dowels?\b/i },
+  { id: "cardboard", word: "Cardboard", note: "from cardboard", re: /\bcardboard\b/i },
+];
+const species = (id: string) => NAMED_LUMBER_SPECIES.find((s) => s.id === id);
+
+/** A named lumber species leading a result key is the stock, not the object: "pine-toolbo" is a toolbox in pine. */
+export const SPECIES_LEAD = new RegExp(`^(?:${NAMED_LUMBER_SPECIES.map((s) => s.id).join("|")})-(?=[a-z])`);
+
+/** The stock a sentence names, or null. An oak plywood is plywood; a plywood part ("plywood top") is not the stock. */
+export function stockOfText(text: string): string | null {
+  if (speciesBesideSheet(text)) return "plywood";
+  // A species typed only for the legs ("table with walnut legs") is not the build's stock.
+  const leg = spokenLegSpecies(text)?.phrase;
+  return MATERIALS.find((m) => m.re.test(text))?.id ?? namedLumberFromPrompt(leg ? text.toLowerCase().replace(leg, " ") : text)?.id ?? null;
+}
+
+/** A log row's stock: what the write stored, else the species its result key leads with, else what its own prompt names (server only). */
+export function stockOfRow(r: { stockId?: string; resultKey: string; prompt?: string }): string | null {
+  return r.stockId ?? SPECIES_LEAD.exec(r.resultKey.replace(/^[a-z]+:/, ""))?.[0].slice(0, -1) ?? stockOfText(r.prompt ?? "");
+}
+
+/** "from pine 1× boards", "from ¾″ PVC". */
+export const stockNote = (id: string): string => MATERIALS.find((m) => m.id === id)?.note ?? `from ${(species(id)?.display ?? id).toLowerCase()} 1× boards`;
+/** The stock a card's own "from ..." note names (a bare size or a window note names none). */
+export const idOfNote = (note?: string): string | null => MATERIALS.find((m) => m.note === note)?.id ?? null;
+
+/** Yard's own prompt with the stock named: any stock clause it already had is replaced, never stacked. */
+export const variantPrompt = (prompt: string, id: string): string => `${prompt.replace(/\s+(?:from|out of|made of)\s+.*$/i, "")} ${stockNote(id)}`;
+
+/** "Pine bookcase", "PVC fort": the stock word, then the type's title in lower case (an acronym keeps its capitals). */
+export function variantTitle(title: string, id: string): string {
+  const word = MATERIALS.find((m) => m.id === id)?.word ?? species(id)?.display ?? id;
+  return title.toLowerCase().startsWith(word.toLowerCase()) ? title : `${word} ${/^[A-Z][a-z]/.test(title) ? title[0].toLowerCase() + title.slice(1) : title}`;
+}
+
+/** A recipe's catalog stock as the card's note: "lumber-1x6-8" → "from 1×6"; null for a stock Ideas names no chip for. */
+export function recipeStockNote(catalogId?: string): string | null {
+  const lumber = /^lumber-(\d)x(\d+)-/.exec(catalogId ?? "");
+  return lumber ? `from ${lumber[1]}×${lumber[2]}` : catalogId === "pvc-3-4-sch40" ? stockNote("pvc") : catalogId === "plywood-3-4-4x8" ? stockNote("plywood") : null;
+}

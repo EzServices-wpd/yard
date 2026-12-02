@@ -41,9 +41,15 @@ export type IdeaCard = {
   blurb?: string;
   /** Feature note printed after the size in the text face ("from 2×4", "for a 36 × 48 double-hung"). */
   stock?: string;
+  /** The named stock (species or material, stockId.ts) behind the note. A card is one (buildType, stockId). */
+  stockId?: string;
+  /** Another stock of a type that has a card already: a row in All ideas, search and See all, never a picture. */
+  variant?: true;
   section: string;
   drawing: DrawingRef | null;
 };
+/** The card's identity: its build type, and its named stock when it has one. */
+export const cardKey = (c: Pick<IdeaCard, "buildType" | "stockId">) => (c.stockId ? `${c.buildType}+${c.stockId}` : c.buildType);
 export type IdeaSection = { id: string; title: string; order: number; total: number; cards: IdeaCard[] };
 export type IdeaHero = { slug: string; examplePrompt: string; title: string; count: number };
 /** `all`: the live feed's whole catalog, one card per build type, drawn or not (liveFeed); absent on the fallback feed. */
@@ -289,7 +295,7 @@ export function buildTypeOf(prompt: string): string {
   return ideaStem(prompt) || prompt.trim().toLowerCase();
 }
 
-export type RecipeLike = { id: string; label: string; prompt: string; size: string; blurb: string; box?: { width: number; height: number; depth: number } };
+export type RecipeLike = { id: string; label: string; prompt: string; size: string; blurb: string; /** "from ¾″ PVC", baked from the recipe's stock. */ stock?: string; box?: { width: number; height: number; depth: number } };
 
 /** Card titles in Yard's voice where the curated label is a brand (the prompt keeps the unit it names). */
 export const TITLE_FIX: Record<string, string> = { window: "Frame a window opening" };
@@ -323,7 +329,7 @@ function fromRecipe(r: RecipeLike, status: IdeaCard["status"], section: string, 
   const aliases = r.id !== slug ? [r.id] : undefined;
   return {
     slug, buildType: type, ...titled(r.label, type, r.prompt), ...(aliases ? { aliases } : {}), count, lastSeen: null, examplePrompt: r.prompt,
-    recipeKey: r.id.replace(/^recipe-/, ""), dims: r.box ?? null, ...sizeOf(drawing?.dims), typedSize: r.size, status, blurb: r.blurb, section, drawing,
+    recipeKey: r.id.replace(/^recipe-/, ""), dims: r.box ?? null, ...sizeOf(drawing?.dims), typedSize: r.size, status, blurb: r.blurb, ...(r.stock ? { stock: r.stock } : {}), section, drawing,
   };
 }
 
@@ -379,8 +385,8 @@ export function curatedFeed(recipes: { popular: RecipeLike[]; fresh: RecipeLike[
  */
 export function searchPool(feed: IdeasFeed): IdeaCard[] {
   const onPage = feed.sections.flatMap((s) => s.cards);
-  const types = new Set(onPage.map((c) => c.buildType));
-  const cards = [...onPage, ...(feed.all ?? []).filter((c) => !types.has(c.buildType))];
+  const keys = new Set(onPage.map(cardKey));
+  const cards = [...onPage, ...(feed.all ?? []).filter((c) => !keys.has(cardKey(c)))];
   const have = new Set(cards.flatMap((c) => [c.slug, c.buildType]));
   return [...cards, ...IDEAS.map(fromIdea).filter((c) => !have.has(c.slug) && !have.has(c.buildType) && !!have.add(c.buildType))];
 }

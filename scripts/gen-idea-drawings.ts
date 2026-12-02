@@ -18,6 +18,8 @@ import type { YardProject } from "../src/lib/yard/types";
 import { drawnDims } from "../src/lib/ideas/size";
 import { curatedFeed, drawingForType } from "../src/lib/ideas/feed";
 import RECIPE_CARDS from "../src/lib/ideas/recipes.json";
+import YARD_RECIPES from "../src/lib/yard/recipes.json";
+import { recipeStockNote } from "../src/lib/ideas/stockId";
 import { cardLabels } from "../src/lib/ideas/drawingLabels";
 import { isJunkTitle, listRule, logCardPrompt, typeKey } from "../src/lib/ideas/liveFeed";
 import { endsOnJoiner, ideasTitle, titleHasMeasure } from "../src/lib/ideas/feed";
@@ -296,7 +298,8 @@ for (const c of cards) {
   }
 }
 // Recipe cards baked too, so /ideas never builds a recipe in the browser (a full bake only).
-const card = (r: ReturnType<typeof popularIdeas>[number]) => ({ id: r.id, label: r.label, prompt: r.prompt, size: r.size, blurb: r.blurb, box: r.box });
+const stockNote = (r: ReturnType<typeof popularIdeas>[number]) => recipeStockNote(YARD_RECIPES.recipes.find((x) => `recipe-${x.key}` === r.id)?.stock);
+const card = (r: ReturnType<typeof popularIdeas>[number]) => ({ id: r.id, label: r.label, prompt: r.prompt, size: r.size, blurb: r.blurb, ...(stockNote(r) ? { stock: stockNote(r) } : {}), box: r.box });
 if (!only) fs.writeFileSync(path.join("src", "lib", "ideas", "recipes.json"), JSON.stringify({ popular: popularIdeas().map(card), fresh: newIdeas().map(card) }, null, 1) + "\n");
 
 /**

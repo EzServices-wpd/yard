@@ -42,6 +42,7 @@
    "prompt": "under stairs shelf",
    "size": "48″ W × 12″ D × 72″ H",
    "blurb": "Uprights step down with the stair slope; scribe each top to the stringer.",
+   "stock": "from ¾″ plywood",
    "box": {
     "width": 48,
     "height": 72,
@@ -56,6 +57,7 @@
    "prompt": "goal",
    "size": "48″ W × 18″ D × 36″ H",
    "blurb": "Frame built from 3/4 inch Schedule 40 PVC pipe and fittings",
+   "stock": "from ¾″ PVC",
    "box": {
     "width": 48,
     "height": 36,
@@ -80,6 +82,7 @@
    "prompt": "utility cart",
    "size": "30″ W × 18″ D × 34″ H",
    "blurb": "Three plywood shelves on four 2×2 corner posts, rolling on four 2\" locking swivel casters (3\" of the height).",
+   "stock": "from 2×2",
    "box": {
     "width": 30,
     "height": 34,
@@ -92,6 +95,7 @@
    "prompt": "jewelry box",
    "size": "10″ W × 5 1/2″ D × 3 7/16″ H",
    "blurb": "A small hinged box: a ring row along the front and two compartments behind it; line the floor with felt.",
+   "stock": "from 1×2",
    "box": {
     "width": 10,
     "height": 3.41,
@@ -104,6 +108,7 @@
    "prompt": "bird feeder",
    "size": "10″ W × 7 11/16″ D × 10 5/8″ H",
    "blurb": "A hopper feeder: seed sits in the hopper between two clear panes and spills out of a 1/2\" gap at the bottom onto the tray.",
+   "stock": "from 1×2",
    "box": {
     "width": 10,
     "height": 10.6,
@@ -116,6 +121,7 @@
    "prompt": "raised garden bed",
    "size": "48″ W × 96″ D × 16 1/2″ H",
    "blurb": "No bottom: the bed sits right on the ground so roots go down and water drains.",
+   "stock": "from 2×6",
    "box": {
     "width": 48,
     "height": 16.5,
@@ -128,6 +134,7 @@
    "prompt": "outdoor storage bench",
    "size": "48″ W × 20″ D × 19 3/16″ H",
    "blurb": "A seat you can sit on outside with a dry box under it: the lid lifts on two hinges and a lid stay holds it open.",
+   "stock": "from 1×6",
    "box": {
     "width": 48,
     "height": 19.2,
@@ -140,6 +147,7 @@
    "prompt": "guitar hanger",
    "size": "5 1/2″ W × 4 7/8″ D × 10″ H",
    "blurb": "The guitar hangs by its headstock: the neck drops between the two yoke prongs and the headstock rests on them.",
+   "stock": "from 1×6",
    "box": {
     "width": 5.5,
     "height": 10,

@@ -1,7 +1,7 @@
 import { type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { IdeaCard, IdeaRow } from "./IdeaCard";
-import { ALL_SHOW, buildHref, curatedFeed, searchCards, searchPlans, searchPool, type IdeaCard as Card, type IdeasFeed } from "@/lib/ideas/feed";
+import { ALL_SHOW, buildHref, cardKey, curatedFeed, searchCards, searchPlans, searchPool, type IdeaCard as Card, type IdeasFeed } from "@/lib/ideas/feed";
 import { FEATURED, groupCards, groupView, stockOf, withStock, type Group as G } from "@/lib/ideas/groups";
 import type { TestFlags } from "@/lib/ideas/testFlags";
 import RECIPE_CARDS from "@/lib/ideas/recipes.json";
@@ -45,8 +45,8 @@ export function IdeasPageView({ incoming, learned, onBuild, onIntent, feed = ide
   const shownFeed = useMemo(() => {
     if (!catalog.length) return feed;
     const base = feed.all ?? feed.sections.flatMap((s) => s.cards);
-    const have = new Set(base.map((c) => c.buildType));
-    const add = catalog.filter((c) => c.buildType && !have.has(c.buildType));
+    const have = new Set(base.map(cardKey));
+    const add = catalog.filter((c) => c.buildType && !have.has(cardKey(c)));
     return add.length ? { ...feed, all: [...base, ...add] } : feed;
   }, [feed, catalog]);
   const q = query.trim();

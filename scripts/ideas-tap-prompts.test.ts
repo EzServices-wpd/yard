@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { curatedFeed } from "../src/lib/ideas/feed";
-import { LOG_PROMPT, liveFeed, type PublicSnapshot } from "../src/lib/ideas/liveFeed";
+import { LOG_PROMPT, liveFeed, typeKey, type PublicSnapshot } from "../src/lib/ideas/liveFeed";
 import RECIPES from "../src/lib/ideas/recipes.json";
 import LIVE from "./fixtures/ideas-snapshot-2026-10-25.json";
 import type { IdeasSnapshot, SnapshotRow } from "../src/lib/yard/ideaLog";
@@ -101,4 +101,19 @@ test("the guard catches the 10-26 class: generic, runaway and stand-in taps", ()
   assert.match(wrongBuild(card("firewood-unit", "Firewood unit", "firewood unit"))!, /unmatched body/);
   assert.equal(wrongBuild(card("toolbox", "Toolbox", "toolbox 18 wide 18 tall 16 deep")), null);
   assert.match(wrongBuild(card("bookcase", "Dresser", "bookcase 36 wide 72 tall 12 deep"))!, /is not a Dresser/);
+});
+
+// Stock variants: the tap names the stock, and the engine builds that stock (a stock it ignores must not become a card).
+test("every stock variant's tap builds the stock the card names", () => {
+  const row = (prompt: string, resultKey: string, i: number): SnapshotRow => ({ key: `v${i}`, prompt, resultKey, size: "36×12×72", status: "Trusted", count: 1, lastSeen: snap.at });
+  const extra = [["castle", "builtin:castle"], ["fort", "builtin:fort"], ["bridge", "builtin:bridge"], ["bookcase", "builtin:bookcase"], ["toolbox", "builtin:toolbo"], ["pine bookcase", "builtin:pine-bookcase"], ["pvc bookcase", "builtin:bookcase"], ["walnut toolbox", "builtin:walnut-toolbo"], ["popsicle stick bookcase", "builtin:bookcase"]].map(([p, k], i) => row(p, k, i));
+  const f = liveFeed({ ...snap, rows: [...snap.rows.filter((r) => !extra.some((e) => typeKey(r.resultKey) === typeKey(e.resultKey))), ...extra] }, curatedFeed(RECIPES), new Date(snap.at));
+  const MAT: Record<string, RegExp> = { pine: /^lumber-/, walnut: /^lumber-/, pvc: /^pvc-/, dowel: /^dowel-/, cardboard: /^cardboard-/, popsicle: /^popsicle-/ };
+  const variants = (f.all ?? []).filter((c) => c.variant);
+  assert.deepEqual(variants.map((c) => c.slug).sort(), ["bookcase-popsicle", "bookcase-pvc", "bookcase-pine", "bridge-dowel", "castle-cardboard", "fort-pvc", "toolbox-walnut"].sort());
+  for (const c of variants) {
+    const mat = offline(() => generateFromPrompt(c.examplePrompt).primaryMaterialId);
+    assert.match(mat, MAT[c.stockId!], `${c.slug}: "${c.examplePrompt}" builds ${mat}`);
+    assert.equal(wrongBuild(c), null, c.slug);
+  }
 });
