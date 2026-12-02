@@ -278,7 +278,7 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
     });
   }
   for (const id of ["frame-glass", "acrylic-sheet"] as const) {
-    const panes = project.panels.filter((p) => p.type === "glass_panel" && p.materialId === id);
+    const panes = project.panels.filter((p) => p.name === "Door glass" && p.materialId === id);
     const item = getCatalogItem(id);
     if (!panes.length || !item || new RegExp(item.name, "i").test(have())) continue;
     extra.push({

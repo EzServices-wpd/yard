@@ -42,4 +42,7 @@ test("a sliding drawer and a glass top are not door faces", () => {
   assert.equal(table.panels.some((p) => p.name === "Sliding track" || p.type === "glass_panel"), false);
   assert.equal(buildPlan(drawer).totals.estCostUsd, 192.2);
   assert.equal(buildPlan(table).totals.estCostUsd, 68.88);
+  const frame = buildPlan(generateFromPrompt("picture frame from 1x2 for an 8x10 photo with glass"));
+  const glaze = frame.bom.find((b) => /glass|acrylic/i.test(b.name));
+  assert.match(glaze?.notes ?? "", /8"? × 10"/);
 });
