@@ -10,8 +10,9 @@ export const STATUS_RANK: Record<LogStatus, number> = { Failed: 0, Unverified: 1
  * any browser detail. Rows written before stamps: "unknown".
  */
 export type LogSource = "live" | "test" | "possible-test";
-export type LogRecord = { key: string; prompt: string; size: string; resultKey: string; status: LogStatus; source?: LogSource };
-export type SnapshotRow = { key: string; prompt: string; size: string; resultKey: string; status: Exclude<LogStatus, "Failed">; count: number; /** Last time it was built (ISO UTC), when it is in the recent log. */ lastSeen?: string | null; /** Request time of the latest write (ISO UTC); null before stamps. */ at?: string | null; source?: LogSource | "unknown" };
+/** `stockId`: the named stock (species or material, src/lib/ideas/stockId.ts) the prompt asked for; absent when it named none. */
+export type LogRecord = { key: string; prompt: string; size: string; resultKey: string; status: LogStatus; source?: LogSource; stockId?: string };
+export type SnapshotRow = { key: string; prompt: string; size: string; resultKey: string; status: Exclude<LogStatus, "Failed">; count: number; /** Last time it was built (ISO UTC), when it is in the recent log. */ lastSeen?: string | null; /** Request time of the latest write (ISO UTC); null before stamps. */ at?: string | null; source?: LogSource | "unknown"; /** The named stock the write stored; old rows have none (the feed infers it on read). */ stockId?: string };
 export type IdeasSnapshot = { at: string; live: boolean; rows: SnapshotRow[]; popular: SnapshotRow[]; recent: SnapshotRow[] };
 export const EMPTY_SNAPSHOT: IdeasSnapshot = { at: "", live: false, rows: [], popular: [], recent: [] };
 export const PROMPT_CAP = 140;
@@ -71,8 +72,9 @@ export function hash(s: string): string {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
 }
-export function logKey(prompt: string, resultKey: string, size: string): string {
-  return hash(`${prompt.toLowerCase()}|${resultKey}|${size}`);
+export function logKey(prompt: string, resultKey: string, size: string, stockId?: string): string {
+  // No stock: the same hash as before, so every existing row keeps its count.
+  return hash(`${prompt.toLowerCase()}|${resultKey}|${size}${stockId ? `|${stockId}` : ""}`);
 }
 
 // ---- R8: global search over the snapshot -----------------------------------------------------------

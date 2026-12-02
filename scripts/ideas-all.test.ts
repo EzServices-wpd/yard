@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IdeasPageView } from "../src/components/ideas/IdeasPageView";
 import { IdeaRow } from "../src/components/ideas/IdeaCard";
 import { groupCards, groupView } from "../src/lib/ideas/groups";
-import { ALL_SHOW, curatedFeed, searchCards, searchPool, type IdeasFeed } from "../src/lib/ideas/feed";
+import { ALL_SHOW, cardKey, curatedFeed, searchCards, searchPool, type IdeasFeed } from "../src/lib/ideas/feed";
 import { GENERIC_TYPES, feedViolations, gradedTypes, heldOffIdeas, liveFeed, type PublicSnapshot } from "../src/lib/ideas/liveFeed";
 import RECIPES from "../src/lib/ideas/recipes.json";
 import LIVE from "./fixtures/ideas-snapshot-2026-10-25.json";
@@ -31,16 +31,17 @@ const unverifiedOnly = [...new Set(PUB.rows.map((r) => r.buildType))].filter((t)
 
 test("All ideas lists every Trusted, unheld, non-generic build type exactly once, plus each curated idea nobody built", () => {
   const want = [...trusted].filter((t) => !heldOffIdeas(t, null) && !GENERIC_TYPES.has(t));
-  const types = all.map((c) => c.buildType);
-  assert.deepEqual(types.filter((t, i) => types.indexOf(t) !== i), [], "one row per build type");
+  const types = all.map((c) => c.buildType), keys = all.map(cardKey);
+  assert.deepEqual(keys.filter((t, i) => keys.indexOf(t) !== i), [], "one row per build type and stock");
   for (const t of want) assert.ok(types.includes(t), `${t} is missing`);
-  const curatedOnly = all.filter((c) => !trusted.has(c.buildType) && !c.unverified);
+  const curatedOnly = all.filter((c) => !trusted.has(c.buildType) && !c.unverified && !c.variant);
+  const variants = all.filter((c) => c.variant);
   const unvRows = all.filter((c) => c.unverified);
   for (const c of curatedOnly) assert.equal(c.count, 0, `${c.slug} has builds but no Trusted row`);
-  assert.equal(all.length, want.length + curatedOnly.length + unvRows.length);
+  assert.equal(all.length, want.length + curatedOnly.length + unvRows.length + variants.length);
   // 10-25 Trusted types, plus the built-in planter-box (the synonym stays in the held set; routing it builds a real built-in), curated ideas
-  // nobody has built, the gate catalog, and 5 Unverified-only rows.
-  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [86, 43, 52, 5]);
+  // nobody has built, the gate catalog (its dowel bridge is the one stock variant, a row with no drawing), and 5 Unverified-only rows.
+  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [86, 44, 52, 5]);
   assert.deepEqual(feedViolations(feed, snap, gradedTypes(base)), []);
 });
 
@@ -101,7 +102,7 @@ test("the page: no flat list; every listed type is one link in its group (card o
   // The labels add up to the catalog: 105 on 10-25 (100 Trusted/curated, plus 5 Unverified-only rows).
   const labels = [...html.matchAll(/data-ideas-show-all="See all (\d+)"/g)].reduce((n, m) => n + Number(m[1]), 0);
   assert.equal(labels, all.length);
-  assert.equal(all.length, 143);
+  assert.equal(all.length, 144);
   for (const [, href] of html.matchAll(/<a href="([^"]+)"[^>]*data-idea="/g)) assert.match(href, /^\/workspace\?q=/);
   assert.doesNotMatch(html, /data-idea-no-drawing/, "a card always has its drawing");
   // An undrawn type is a row once See all opens, title, New mark and size kept (the flat list's row).
@@ -120,8 +121,8 @@ test("search reaches every listed type with the page's aliases; an undrawn hit i
   assert.ok(searchCards(pool, "picnic table").some((c) => c.buildType === "picnic-table" && c.unverified && !c.drawing));
   // One card per build type in search too: the corner shelf's near-variant "Too small for books" never rides along.
   for (const f of [feed, base]) {
-    const types = searchPool(f).map((c) => c.buildType);
-    assert.deepEqual(types.filter((t, i) => types.indexOf(t) !== i), [], "one search card per build type");
+    const types = searchPool(f).map(cardKey);
+    assert.deepEqual(types.filter((t, i) => types.indexOf(t) !== i), [], "one search card per build type and stock");
     assert.ok(!searchCards(searchPool(f), "bookshelf").some((c) => c.title === "Too small for books"));
   }
   const html = page(feed, "soccer goal");
