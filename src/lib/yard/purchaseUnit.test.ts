@@ -24,15 +24,26 @@ it("a named pack is the purchase unit, including knobs and handles", () => {
   assert.equal(purchasePackQty({ packQty: 8, title: "PVC cross, 8 pack" }), 8);
 });
 
-it("a single loose pull is one purchase, not a fraction of a pack", () => {
+it("a title with no pack word is one purchase, and a pack item's offers share that pack", () => {
   assert.equal(purchasePackQty({ packQty: 1, title: "Cabinet pull" }), 1);
   assert.equal(packsForPieces(1, 1), 1);
   assert.equal(packsForPieces(3, 1), 3);
-  const loose = offersFor("cabinet-bar-pulls", 3).find((o) => o.title === "Cabinet bar pulls");
-  assert.ok(loose);
-  assert.equal(loose!.packQty, 1);
-  assert.equal(loose!.packsNeeded, 3);
-  assert.equal(r2(loose!.lineTotal), r2(3 * loose!.packPrice));
+  // A lid stay is sold each. Three stays are three purchases.
+  const stay = offersFor("lid-stay", 3);
+  assert.ok(stay.length);
+  for (const o of stay) {
+    assert.equal(o.packQty, 1);
+    assert.equal(o.packsNeeded, 3);
+    assert.equal(r2(o.lineTotal), r2(3 * o.packPrice));
+  }
+  // Both bar-pull offers are the 5-pack. The store that omits the word pack is not priced per piece.
+  const pulls = offersFor("cabinet-bar-pulls", 3);
+  assert.ok(pulls.length >= 2);
+  for (const o of pulls) {
+    assert.equal(o.packQty, 5);
+    assert.equal(o.packsNeeded, 1);
+    assert.equal(r2(o.lineTotal), r2(o.packPrice));
+  }
 });
 
 it("the 5-pack pull buys ceil(pulls / 5) packs", () => {

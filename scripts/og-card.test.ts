@@ -22,7 +22,7 @@ const token = (prompt: string) => encodeShare({ prompt, measure: {} });
 describe("og card price and parts are the Buy list's", () => {
   const canaries = [
     { id: "linen", prompt: "linen closet 31.5 wide 78 tall 16 deep", parts: 11, price: "~$180.70 estimated", size: '31 1/2" W × 16" D × 78" H' },
-    { id: "pocket vanity", prompt: POCKET_DREAM, parts: 50, price: "~$558.35 estimated" },
+    { id: "pocket vanity", prompt: POCKET_DREAM, parts: 50, price: "~$506.43 estimated" },
     { id: "eiffel (sticks)", prompt: "3 foot Eiffel Tower from popsicle sticks", parts: 784, price: "~$19.96 estimated" },
     { id: "cat tree", prompt: "cat tree", parts: 20, price: "~$128.08 estimated" },
   ];

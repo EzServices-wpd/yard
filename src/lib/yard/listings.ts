@@ -6,7 +6,7 @@
  */
 
 import type { BomLine, BuildPlan, ShopOffer } from "./types";
-import { FORGE_CATALOG, getCatalogItem } from "./catalog";
+import { FORGE_CATALOG, getCatalogItem, hardwareSale } from "./catalog";
 import { toPrimitive } from "./geometry";
 import {
   affiliateUrl,
@@ -1294,6 +1294,47 @@ export function purchasePackQty(offer: { packQty: number; title?: string }): num
   return Math.max(1, offer.packQty || 1);
 }
 
+function packCountIn(text: string): number | null {
+  let t = text;
+  try {
+    t = decodeURIComponent(text);
+  } catch {
+    /* keep the raw text */
+  }
+  const named = t.match(/(\d+)\s*[-+]?\s*packs?\b/i) ?? t.match(/\bpacks?\s+of\s+(\d+)\b/i);
+  const n = named ? Number(named[1]) : 0;
+  return n > 1 ? n : null;
+}
+
+/**
+ * The one pack count for a hardware id whose listings all stored packQty 1.
+ * The count is a number glued to the word pack (title or link), or, when the title
+ * only says "pack", the pack that same product already names. Null when an offer
+ * already records its own pack, or when no single count is named. A leading size
+ * ("3\" cup pulls, pack") is not a count: the digit has to sit against the word pack.
+ */
+export function listedHardwarePack(catalogId: string): number | null {
+  const rows = LISTINGS.filter((o) => o.catalogId === catalogId);
+  if (!rows.length || rows.some((r) => r.packQty > 1)) return null;
+  const own = [...new Set(rows.flatMap((r) => [packCountIn(r.title), packCountIn(r.href)].filter((n): n is number => n != null)))];
+  if (own.length === 1) return own[0];
+  if (own.length > 1) return null;
+  const saysPack = rows.some((r) => /\bpacks?\b/i.test(r.title) || /\bpacks?\b/i.test(safeDecode(r.href)));
+  if (!saysPack) return null;
+  const asins = new Set(rows.map((r) => r.asin).filter((a): a is string => Boolean(a)));
+  const sib = LISTINGS.filter((o) => o.asin && asins.has(o.asin) && o.catalogId !== catalogId);
+  const counts = [...new Set(sib.flatMap((r) => [packCountIn(r.title), packCountIn(r.href), r.packQty > 1 ? r.packQty : null].filter((n): n is number => n != null)))];
+  return counts.length === 1 ? counts[0] : null;
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /** Packs to buy so `piecesNeeded` pieces are covered. At least one pack. */
 export function packsForPieces(piecesNeeded: number, packQty: number): number {
   return Math.max(1, Math.ceil(Math.max(0, piecesNeeded) / Math.max(1, packQty)));
@@ -1344,8 +1385,10 @@ export function offersFor(
       checkedAt: CHECK,
     }));
   }
+  const sale = hardwareSale(catalogId);
   const priced = rows.map((o) => {
-    const pack = purchasePackQty(o);
+    // One basis for the id: a pack item's every offer sells that many pieces at its pack price.
+    const pack = sale.basis === "pack" ? Math.max(1, sale.piecesPerPack) : purchasePackQty(o);
     const packsNeeded = packsForPieces(piecesNeeded, pack);
     const href = outboundHref(
       o.retailer === "amazon"

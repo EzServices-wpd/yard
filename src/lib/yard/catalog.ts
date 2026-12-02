@@ -861,3 +861,26 @@ export function searchCatalog(query: string, limit = 40): CatalogItem[] {
 export function getCatalogItem(id: string): CatalogItem | undefined {
   return CATALOG_BY_ID[id] ?? foundCatalogItem(id);
 }
+
+/**
+ * How one hardware id is sold. Every id has a pack count and one price basis.
+ * `pack`: each offer's price is the price of one pack, and Buy quantity is
+ * ceil(pieces needed / piecesPerPack). `each`: one purchase per piece.
+ * A size in the name ("3\" cup pulls") is not a pack count. The count is the one
+ * the product already names (a "5 pack" title, a "6 pack" link, or that same
+ * product's pack on another row). Ids with no named pack stay one each.
+ */
+export type HardwareSale = { piecesPerPack: number; basis: "pack" | "each" };
+
+export const HARDWARE_SALE: Record<string, HardwareSale> = {
+  // Amazon "Cabinet bar pulls, 5 pack" is $12.98. The other offer stored packQty 1 at $14.98.
+  "cabinet-bar-pulls": { piecesPerPack: 5, basis: "pack" },
+  // "3\" cup pulls, pack" is that same 5-pack product (same ASIN, same $12.98) with the count left off the title.
+  "cup-pulls": { piecesPerPack: 5, basis: "pack" },
+  // "Coat hooks, pack" names the count only on the link (6 pack).
+  "coat-hooks": { piecesPerPack: 6, basis: "pack" },
+};
+
+export function hardwareSale(catalogId: string): HardwareSale {
+  return HARDWARE_SALE[catalogId] ?? { piecesPerPack: 1, basis: "each" };
+}

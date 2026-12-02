@@ -131,7 +131,7 @@ describe("a unitless N by N on a count noun is a grid, not inches", () => {
       assert.equal(got.pl.instructions.length, steps, q);
     };
     lumber("2x4 bench", [48, 18, 16], 47.62, 12, 3, 7);
-    lumber("2x4 drawers", [36, 30, 16], 229.2, 20, 9, 10);
+    lumber("2x4 drawers", [36, 30, 16], 203.24, 20, 9, 10);
     lumber("2 x 4 shelf", [36, 18, 12], 93.32, 9, 5, 7);
   });
 
@@ -305,7 +305,7 @@ describe("count grids keep drawers and doors in the grid's own cells", () => {
 
   it("a dresser with no grid, a cube size with no grid, and a drawer grid stay put", () => {
     const dresser = usd("dresser with 3 drawers");
-    assert.equal(dresser.price, 218.16);
+    assert.equal(dresser.price, 192.2);
     assert.equal(dresser.pl.totals.pieces, 20);
     assert.equal(dresser.pl.bom.length, 9);
     assert.equal(dresser.pl.instructions.length, 10);
@@ -313,11 +313,11 @@ describe("count grids keep drawers and doors in the grid's own cells", () => {
     assert.match(headerTitle(dresser.p), /^Dresser · /);
     const cubes = usd("12 inch cubes with drawers");
     assert.equal(countGrid("12 inch cubes with drawers"), null);
-    assert.equal(cubes.price, 179.73);
+    assert.equal(cubes.price, 153.77);
     assert.equal(cubes.pl.totals.pieces, 20);
     assert.equal(fronts(cubes.p), 3);
     const bank = usd("2 x 4 drawers");
-    assert.equal(bank.price, 348.01);
+    assert.equal(bank.price, 270.13);
     assert.equal(bank.pl.totals.pieces, 46);
     assert.equal(fronts(bank.p), 8);
     const bench = usd("2 by 4 bench");
