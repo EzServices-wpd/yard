@@ -39,6 +39,7 @@ import { drawerSlideInches, SLIDE_LENGTHS_IN } from "./stockLook";
 import { cutListName, sheetCutDims, isBoundingDrawerPanel, explodeDrawerBoxCuts, drawerPartStock, isBuyMirrorPanel, isSquareLumberStick, isFrameGlazing, isStickAccessorySheet, isBoughtHardwareName } from "./shopPlural";
 import { oddCutName } from "./oddShapes";
 import { realObjectKind } from "./realObjects";
+import { isRoundFrame } from "./roundFrame";
 import { isSheetStockCut, spliceCutListToSheet, fitsOnSheet, SHEET_4X8, plySheetCatalogId, planSheetNest, nestSheetCounts, nestSheetsByStock, isLumberLegCut, flagCrossGrain, type PlanSheetNest } from "./nesting";
 import { honestPlan, wantsFixedGlueShelves, wantsRackAffordance } from "./honesty";
 import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldingTable, isIroningWallMount, isKeyMailShelf, isLaundrySorter, isLeashRail, isPegRail, isLumberRack, isOutdoorSideTable, isServingCart, isButcherCart, isDiningTable, isSlotRack, isPlateRack, isPegboard, isPlanterBox, isPlatformBed, isPorchSwingFrame, isPottingBench, isToolRail, isToyChest, isHingedLidChest, isLiftOffLidPrompt, isUtilityShelf, isWorkbench, sitBenchTitleStem, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, identityTitleStem } from "./family";
@@ -2394,11 +2395,14 @@ function templateAccessories(project: YardProject) {
     const packs = Math.max(1, Math.ceil(ft / 100));
     out.push({ name: "3/8\" sisal rope, 100 ft", quantity: packs, unit: packs === 1 ? "roll" : "rolls", catalogId: "sisal-rope", searchQuery: "3/8 inch sisal rope 100 ft", estimatedCost: 19.99 * packs, notes: `About ${ft} ft wraps ${Math.round(P.sisalLen ?? 0)}" of the scratching post, tight turns, stapled at both ends.` });
   }
-  if (project.shape?.classId !== "flat-frame") return out;
+  if (project.shape?.classId !== "flat-frame" && !isRoundFrame(project.prompt ?? "")) return out;
   // Glazing asked for: glass or acrylic cut to the photo size, in front of the photo.
+  // A round frame's disc lies in the plan, so its face is width × depth and the thin axis is height.
   const g = project.panels.find((p) => isFrameGlazing(p.name, p.type));
   if (g) {
-    const gw = Math.round(g.size.width * 16) / 16, gh = Math.round(g.size.height * 16) / 16;
+    const flat = g.size.height + 1e-6 < Math.min(g.size.width, g.size.depth);
+    const face = flat ? [g.size.width, g.size.depth] : [g.size.width, g.size.height];
+    const gw = Math.round(face[0] * 16) / 16, gh = Math.round(face[1] * 16) / 16;
     const acrylic = g.materialId === "acrylic-sheet";
     out.push(
       acrylic

@@ -84,6 +84,7 @@ import { buildHeldStand, buildTieredPlantStand, plantStandTiers } from "./heldSt
 import { buildClimb, climbKind } from "./climb";
 import { fitSheetPartsOntoBoughtBoards } from "./boughtStockFit";
 import { buildRealObject, isCarryTote, realObjectKind } from "./realObjects";
+import { buildRoundFrame, isRoundFrame } from "./roundFrame";
 import { dollhouseTyped, isDollhouse, PLY_THICKNESS } from "./dollhouse";
 import { buildOutdoorFrame, outdoorFrameKind } from "./outdoorFrames";
 import { positiveSentence } from "./positiveWording";
@@ -1585,6 +1586,9 @@ function generateRaw(
   }
   // A deck, garden gate or swing set builds at real scale in lumber; craft stock or a model word keeps the stick model.
   if (!formOverride && !opts.fittedOverride) {
+    // Round / circular frames are one family: a ring of the stated diameter, before a rectangular
+    // mirror, a flat picture frame, or an unmatched body can take the same words.
+    if (isRoundFrame(prompt, materialOverride)) return withSwitchedSkin(buildRoundFrame(prompt, opts.sizeOverride), materialOverride);
     // The head noun wins: a tote, caddy or trug is the carry box before a frame word in front of it (a sawbuck) can.
     const tote = realObjectKind(prompt, materialOverride);
     if (tote === "tote") return buildRealObject(prompt, tote, opts.sizeOverride, materialOverride);
