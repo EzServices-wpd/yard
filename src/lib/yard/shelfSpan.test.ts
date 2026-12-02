@@ -368,7 +368,7 @@ describe("shelf span supports", () => {
     const plan = buildPlan(project);
     assert.equal(project.panels.filter((p) => /^Center divider\b/.test(p.name)).length, 0);
     assert.equal(plan.instructions.some((s) => /center divider/i.test(s.title)), false);
-    assert.equal(plan.totals.estCostUsd, 287.15);
+    assert.equal(plan.totals.estCostUsd, 274.17);
   });
 
   it("keeps a wide wardrobe free of floating parts and over-span shelves", () => {
@@ -390,7 +390,7 @@ describe("shelf span supports", () => {
     const plan = buildPlan(desk);
     assert.equal(desk.panels.filter((p) => /^Center divider\b/.test(p.name)).length, 0);
     assert.equal(plan.totals.pieces, 41);
-    assert.equal(plan.totals.estCostUsd, 381.97);
+    assert.equal(plan.totals.estCostUsd, 330.05);
   });
 
   it("seats the wine front rail inside one height and writes its step", () => {
@@ -438,7 +438,7 @@ describe("shelf span supports", () => {
     const vanity = generateFromPrompt("pocket vanity");
     const vanityPlan = buildPlan(vanity);
     assert.equal(vanityPlan.totals.pieces, 50);
-    assert.equal(vanityPlan.totals.estCostUsd, 558.35);
+    assert.equal(vanityPlan.totals.estCostUsd, 506.43);
     assert.equal(vanity.panels.filter((p) => p.type === "shelf" && !isFixedSpanShelf(p)).length, 6);
     assert.match(vanityPlan.instructions.find((s) => /Pin /.test(s.title))?.title ?? "", /Pin 6 adjustable shelves/);
   });

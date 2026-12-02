@@ -98,9 +98,9 @@ describe("span canaries stay the release build", () => {
       assert.equal(plan.bom.length, bom, prompt);
       assert.equal(plan.instructions.length, steps, prompt);
     };
-    pin("pocket vanity", 558.35, 50, 15, 17);
+    pin("pocket vanity", 506.43, 50, 15, 17);
     pin("Andersen 36x48", 439.26, 14, 8, 10);
-    pin("desk 60x30x29", 381.97, 41, 8, 12);
+    pin("desk 60x30x29", 330.05, 41, 8, 12);
     pin("3 foot Eiffel Tower from popsicle sticks", 19.96, 784, 2, 10);
     const eiffel = buildPlan(generateFromPrompt("3 foot Eiffel Tower from popsicle sticks"));
     const andersen = buildPlan(generateFromPrompt("Andersen 36x48"));

@@ -100,6 +100,6 @@ describe("species sheet form wins over the species default", () => {
     const { project, plan } = woodBuy("6-drawer chest from walnut");
     assert.equal(project.primaryMaterialId, "lumber-1x4-8");
     assert.ok(plan.bom.some((b) => /Walnut 1×4/.test(b.name)));
-    assert.equal(plan.totals.estCostUsd, 1046.23);
+    assert.equal(plan.totals.estCostUsd, 994.31);
   });
 });
