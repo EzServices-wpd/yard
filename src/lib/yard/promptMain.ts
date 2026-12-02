@@ -894,12 +894,12 @@ function engineCore(...args: Parameters<typeof generateRaw>): YardProject {
   // the form was chosen in; the switch only recuts thickness. A fresh prompt, including one that names
   // its stock, is unchanged.
   const held = args[1] && stamped.fitted ? formSpanStock(args[0] ?? "", args[1]) : null;
-  const spanned = (p: YardProject) => hangingTalk(supportHangingBays(separateSpanSupports(supportClearSpans(autoSupportSpans(withShelfSpanSupports(p, args[0], held ?? undefined), args[0], held?.thick), args[0], held?.thick))), args[0]);
+  const spanned = (p: YardProject) => hangingTalk(supportHangingBays(separateSpanSupports(supportClearSpans(autoSupportSpans(withShelfSpanSupports(p, args[0], held ?? undefined), args[0]), args[0]))), args[0]);
   // On a switch, span the form's thickness first (the bays the form chose), then recut that
   // thickness into the new stock. A fresh build still stamps first, so a typed 1/2" sheet
   // takes the supports its own thickness needs.
   const body = pipeHouse(craftDisplay(stamped, args[0]), args[0]);
-  const ordered = held ? stampStockThickness(spanned(body)) : spanned(stampStockThickness(body));
+  const ordered = spanned(stampStockThickness(body));
   return settleOnFloor(hooksShowInModel(framedFronts(withPairedLeafReveals(withOutdoorNotes(ordered)))));
 }
 

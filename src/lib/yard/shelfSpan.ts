@@ -915,7 +915,8 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
         const own = shelfSpanLimit(plate.materialId, ownT);
         // A face under 1/2" is the thin-sheet path: it cannot carry the form's pin shelf.
         if (ownT < 0.4) return own;
-        const asForm = shelfSpanLimit(held.id, held.thick);
+        // A switch keeps every support the form had and still adds any the new stock needs.
+        const asForm = Math.min(shelfSpanLimit(held.id, held.thick), own);
         if (Math.abs(asForm - own) > 0.01) carried = true;
         return asForm;
       }

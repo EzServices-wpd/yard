@@ -30,12 +30,14 @@ describe("a stock switch keeps the form's parts", () => {
     assert.equal(ply.panels.length, oak.panels.length);
   });
 
-  it("kitchen base switched from 3/4 to 1/2 plywood keeps its part count", () => {
+  it("kitchen base switched from 3/4 to 1/2 plywood keeps its parts and adds the supports 1/2 needs", () => {
     const full = generateFromPrompt("kitchen base cabinet");
     const half = generateFromPrompt("kitchen base cabinet", "plywood-1-2-4x8");
     assert.equal(full.panels.length, 10);
-    assert.deepEqual(half.panels.map((p) => p.name), full.panels.map((p) => p.name));
-    assert.equal(half.panels.some((p) => p.name.startsWith("Center support")), false);
+    const names = half.panels.map((p) => p.name);
+    for (const n of full.panels.map((p) => p.name)) assert.ok(names.includes(n), n);
+    assert.equal(half.panels.filter((p) => p.name.startsWith("Center support")).length, 3);
+    assert.match(half.notes.join("\n"), /long reach for ½" stock/);
     const wall = half.panels.find((p) => p.name === "Left upright")!;
     assert.ok(Math.abs(Math.min(wall.size.width, wall.size.height, wall.size.depth) - 0.5) < 0.02);
   });

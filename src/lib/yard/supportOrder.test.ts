@@ -453,12 +453,11 @@ describe("the shipped order keeps the supports the boxes require", () => {
     assert.equal(forwardWords(steps, names).some((f) => /floor rim/i.test(f) && /floor/i.test(f)), false);
   });
 
-  it("a half-inch wall cabinet keeps the form: shelves, then the doors, no added divider step", () => {
+  it("a half-inch wall cabinet sets the dividers before it hangs the doors", () => {
     const { steps } = planOf("wall cabinet 30x30x12", "plywood-1-2-4x8");
-    const shelves = steps.findIndex((s) => /fixed shelves/.test(s.title));
+    const dividers = steps.findIndex((s) => /remaining dividers/.test(s.title));
     const doors = steps.findIndex((s) => /Hang 2 doors/.test(s.title));
-    assert.equal(steps.some((s) => /remaining dividers/.test(s.title)), false);
-    assert.ok(shelves >= 0 && shelves < doors);
+    assert.ok(dividers >= 0 && dividers < doors);
   });
 
   it("a 2-wide wall shelf screws the cleat before the shelf sits on it", () => {

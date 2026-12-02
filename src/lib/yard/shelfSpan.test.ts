@@ -137,21 +137,21 @@ describe("shelf span supports", () => {
     }
   });
 
-  it("a 1/2 inch switch at 30 inches keeps the 3/4 bay", () => {
+  it("adds a divider for 1/2 inch at 30 inches and leaves 3/4 inch open", () => {
     const prompt = "bookcase 30 wide 12 deep 72 tall";
     const thick = generateFromPrompt(prompt, "plywood-3-4-4x8");
     const half = generateFromPrompt(prompt, "plywood-1-2-4x8");
     assert.equal(thick.panels.filter((p) => /^Center divider\b/.test(p.name)).length, 0);
-    assert.equal(half.panels.filter((p) => /^Center divider\b/.test(p.name)).length, 0);
+    assert.ok(half.panels.some((p) => /^Center divider\b/.test(p.name)));
     assert.equal(half.panels.filter((p) => p.name.startsWith("Center support")).length, 0);
     assert.deepEqual([half.overall.width, half.overall.height, half.overall.depth], [thick.overall.width, thick.overall.height, thick.overall.depth]);
     for (const type of ["door", "upright"] as const) {
       assert.equal(half.panels.filter((p) => p.type === type).length, thick.panels.filter((p) => p.type === type).length);
     }
     assert.equal(shelfLineCount(half.panels.filter((p) => p.type === "shelf")), shelfLineCount(thick.panels.filter((p) => p.type === "shelf")));
-    assert.equal(half.panels.filter((p) => p.type === "shelf").length, thick.panels.filter((p) => p.type === "shelf").length);
-    assert.equal(half.panels.length, thick.panels.length);
+    assert.ok(half.panels.filter((p) => p.type === "shelf").length > thick.panels.filter((p) => p.type === "shelf").length);
     assert.equal(half.panels.some((p) => p.type === "shelf" && p.polygon), false);
+    assert.equal(shelfSpanViolations(half).length, 0);
     assert.equal(checkBuild(half, prompt, buildPlan(half)).some((v) => v.id === "I14"), false);
   });
 
