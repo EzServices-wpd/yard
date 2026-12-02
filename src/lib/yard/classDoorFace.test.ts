@@ -8,15 +8,12 @@ import { doorFaceAsk } from "./hingedLeaf.ts";
 const solidSlab = (q: string) =>
   generateFromPrompt(q).panels.filter((p) => p.type === "door" && !p.leaf && /plywood|lumber/.test(p.materialId ?? ""));
 
-test("sliding and glass doors are a track or a catalog lite, never a solid wood slab", () => {
-  const sliding = generateFromPrompt("cabinet with sliding doors");
-  assert.ok(sliding.panels.some((p) => p.name === "Sliding track"));
-  assert.equal(solidSlab("cabinet with sliding doors").length, 0);
-  assert.equal(buildPlan(sliding).bom.some((b) => /concealed cabinet hinges/i.test(b.name)), false);
-
-  const bypass = generateFromPrompt("cabinet with bypass doors");
-  assert.ok(bypass.panels.some((p) => p.name === "Sliding track"));
-  assert.equal(solidSlab("cabinet with bypass doors").length, 0);
+test("glass doors are a catalog lite; sliding doors stay hinged slabs until two leaves can pass", () => {
+  for (const q of ["cabinet with sliding doors", "cabinet with bypass doors"]) {
+    const p = generateFromPrompt(q);
+    assert.equal(p.panels.some((x) => x.name === "Sliding track" || x.name === "Sliding door"), false, q);
+    assert.equal(buildPlan(p).bom.some((b) => /concealed cabinet hinges/i.test(b.name)), true, q);
+  }
 
   for (const q of ["glass-front cabinet", "bookcase with glass doors", "display cabinet glass doors"]) {
     const p = generateFromPrompt(q);
@@ -26,7 +23,7 @@ test("sliding and glass doors are a track or a catalog lite, never a solid wood 
   }
 
   const both = generateFromPrompt("media console with sliding glass doors");
-  assert.ok(both.panels.some((p) => p.name === "Sliding track"));
+  assert.equal(both.panels.some((p) => p.name === "Sliding track"), false);
   assert.ok(both.panels.some((p) => p.type === "glass_panel"));
   assert.equal(solidSlab("media console with sliding glass doors").length, 0);
 });
@@ -65,7 +62,7 @@ test("a sliding drawer and a glass top are not door faces", () => {
   for (const [q, usd] of misses) {
     assert.deepEqual(doorFaceAsk(q), { sliding: false, glass: false }, q);
     const p = generateFromPrompt(q);
-    assert.equal(p.panels.some((x) => x.name === "Sliding track" || x.name === "Door glass"), false, q);
+    assert.equal(p.panels.some((x) => x.name === "Sliding track" || x.name === "Glass pane"), false, q);
     assert.equal(buildPlan(p).totals.estCostUsd, usd, q);
   }
 });

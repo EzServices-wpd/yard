@@ -278,7 +278,7 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
     });
   }
   for (const id of ["frame-glass", "acrylic-sheet"] as const) {
-    const panes = project.panels.filter((p) => p.name === "Door glass" && p.materialId === id);
+    const panes = project.panels.filter((p) => p.name === "Glass pane" && p.materialId === id);
     const item = getCatalogItem(id);
     if (!panes.length || !item || new RegExp(item.name, "i").test(have())) continue;
     extra.push({
@@ -290,7 +290,7 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
       estimatedCost: Math.round((item.unitCostUsd ?? 0) * panes.length * 100) / 100,
       notes: id === "acrylic-sheet"
         ? "Clear glazing: acrylic or twin-wall polycarbonate, cut to the lid size."
-        : "Buy glass this size — do not cut it from the plywood.",
+        : `One ${item.dims.width} × ${item.dims.length}" sheet per door, as sold; it sets in the door frame uncut.`,
     });
   }
   // A chest's Lid (no `hinged` declared): piano hinge along the back plus a stay.
@@ -562,7 +562,7 @@ export function withLeafGlueUp(project: YardProject, steps: AssemblyStep[]): Ass
     step: 0,
     title: `Glue up the ${leaves} frame-and-panel door${leaves === 1 ? "" : "s"}`,
     description: members.some((p) => p.type === "glass_panel")
-      ? `Each door is two stiles, two rails and a panel (${kinds.join(", ")}). Buy glass this size — do not cut it from the plywood. Dry-fit, then glue only the stile-to-rail joints. Clamp each door flat and check it is square by measuring both diagonals. Let the glue cure before hanging.`
+      ? `Each door is two stiles, two rails and a panel (${kinds.join(", ")}). Cut a 1/8" groove 3/8" deep along the inside edge of every stile and rail, centred on the thickness. Dry-fit, then glue only the stile-to-rail joints with the glass floating in the groove. Clamp each door flat and check it is square by measuring both diagonals. Let the glue cure before hanging.`
       : `Each door is two stiles, two rails and a panel (${kinds.join(", ")}). Cut a 1/4" groove 3/8" deep along the inside edge of every stile and rail, centred on the thickness. Dry-fit, then glue only the stile-to-rail joints with the 1/4" plywood panel floating in the groove, never glued or screwed. Clamp each door flat and check it is square by measuring both diagonals. Let the glue cure before hanging.`,
     partsUsed: kinds,
   };
@@ -605,6 +605,7 @@ export function doorFaceAsk(prompt: string): { sliding: boolean; glass: boolean 
 
 const WOOD_DOOR = /plywood|lumber/;
 const TRACK_T = 0.75;
+const GROOVE = 0.375;
 
 /** A catalog sheet that can be the lite: picture-frame glass at its own size, or acrylic cut down to the opening. */
 function liteFor(openingW: number, openingH: number): { id: string; name: string; w: number; h: number; t: number } | null {
@@ -620,12 +621,12 @@ function liteFor(openingW: number, openingH: number): { id: string; name: string
     const w = tall ? Math.min(a, b) : Math.max(a, b);
     const h = tall ? Math.max(a, b) : Math.min(a, b);
     if (!canCut) {
-      if (w <= openingW + 0.01 && h <= openingH + 0.01) return { id, name: "Door glass", w, h, t: item.dims.thickness ?? 0.08 };
+      if (w <= openingW + 0.01 && h <= openingH + 0.01) return { id, name: "Glass pane", w, h, t: item.dims.thickness ?? 0.08 };
       return null;
     }
     if (openingW <= Math.max(a, b) + 0.01 && openingH <= Math.max(a, b) + 0.01 && openingW <= a + b && openingH <= a + b) {
       const fits = (openingW <= a + 0.01 && openingH <= b + 0.01) || (openingW <= b + 0.01 && openingH <= a + 0.01);
-      if (fits) return { id, name: "Door glass", w: r8(openingW), h: r8(openingH), t: item.dims.thickness ?? 0.08 };
+      if (fits) return { id, name: "Glass pane", w: r8(openingW), h: r8(openingH), t: item.dims.thickness ?? 0.08 };
     }
     return null;
   };
@@ -650,28 +651,36 @@ function glassLeaf(door: Panel, sliding: boolean, mates: Panel[]): Panel[] | nul
   const t = door.size.depth;
   const mat = door.materialId;
   // Round the first stile and rail down so the second piece takes the remainder and nothing overlaps.
-  const stileW = Math.floor(((w - lite.w) / 2) * 8) / 8;
-  const railH = Math.floor(((h - lite.h) / 2) * 8) / 8;
+  // The stiles and rails run 3/8" past the glass edge, into the groove that holds it.
+  const stileW = Math.floor(((w - lite.w) / 2 + GROOVE) * 8) / 8;
+  const railH = Math.floor(((h - lite.h) / 2 + GROOVE) * 8) / 8;
   if (stileW < 0.5 || railH < 0.5) return null;
   const hinge = sliding ? null : hingeOf(door, mates);
   const leafId = door.id;
-  const mark = hinge
-    ? { id: leafId, hinge, hingeX: hinge === "right" ? x + w : x, hingeZ: z + t / 2, role: "part" as const }
+  const mark = (role: "hinge" | "pull" | "part") => hinge
+    ? { id: leafId, hinge, hingeX: hinge === "right" ? x + w : x, hingeZ: z + t / 2, role }
     : undefined;
-  const gx = r8(x + stileW);
-  const gy = r8(y + railH);
-  const rightW = r8(x + w - (gx + lite.w));
-  const botH = r8(y + h - (gy + lite.h));
+  // Positions follow the door's own edges (its reveal may be 1/32"); widths stay on the 1/8" grid.
+  const ox = x + stileW;
+  const oy = y + railH;
+  const innerW = r8(lite.w - 2 * GROOVE);
+  const innerH = r8(lite.h - 2 * GROOVE);
+  const gx = ox - GROOVE;
+  const gy = oy - GROOVE;
+  const rightW = w - stileW - innerW;
+  const botH = h - railH - innerH;
   const leftType: PanelType = !sliding && hinge !== "right" ? "door" : "rail";
   const rightType: PanelType = !sliding && hinge === "right" ? "door" : "rail";
-  const leftName = sliding ? "Sliding door" : leftType === "door" ? door.name : "Door stile";
-  const rightName = !sliding && rightType === "door" ? door.name : "Door stile";
+  const leftName = sliding ? "Sliding door" : "Glass stile";
+  const rightName = "Glass stile";
+  const leftRole = hinge === "right" ? "pull" : hinge === "left" ? "hinge" : "part";
+  const rightRole = hinge === "left" ? "pull" : hinge === "right" ? "hinge" : "part";
   return [
-    makePanel(leftType, leftName, x, y, z, stileW, h, t, mat, { leaf: mark }),
-    makePanel(rightType, rightName, r8(gx + lite.w), y, z, rightW, h, t, mat, { leaf: mark }),
-    makePanel("rail", "Door rail", gx, y, z, lite.w, railH, t, mat, { leaf: mark }),
-    makePanel("rail", "Door rail", gx, r8(gy + lite.h), z, lite.w, botH, t, mat, { leaf: mark }),
-    makePanel("glass_panel", lite.name, gx, gy, r8(z + (t - lite.t) / 2), lite.w, lite.h, lite.t, lite.id, { leaf: mark }),
+    makePanel(leftType, leftName, x, y, z, stileW, h, t, mat, { leaf: mark(leftRole) }),
+    makePanel(rightType, rightName, ox + innerW, y, z, rightW, h, t, mat, { leaf: mark(rightRole) }),
+    makePanel("rail", "Glass rail", ox, y, z, innerW, railH, t, mat, { leaf: mark("part") }),
+    makePanel("rail", "Glass rail", ox, oy + innerH, z, innerW, botH, t, mat, { leaf: mark("part") }),
+    makePanel("glass_panel", lite.name, gx, gy, r8(z + (t - lite.t) / 2), lite.w, lite.h, lite.t, lite.id, { leaf: mark("part") }),
   ];
 }
 
@@ -681,17 +690,18 @@ function glassLeaf(door: Panel, sliding: boolean, mates: Panel[]): Panel[] | nul
  */
 export function applyDoorFaces(project: YardProject, prompt: string): YardProject {
   const ask = doorFaceAsk(prompt);
-  if (!ask.sliding && !ask.glass) return project;
+  // Sliding leaves stay hinged slabs for now: one track in one plane cannot let two leaves pass. Follow-up row.
+  if (!ask.glass) return project;
   const slabs = project.panels.filter((p) => p.type === "door" && !p.leaf && WOOD_DOOR.test(p.materialId ?? "") && p.materialId !== "prehung-door");
   if (!slabs.length) return project;
   const notes = [...(project.notes ?? [])];
   const next = project.panels.filter((p) => !slabs.includes(p));
-  const track = ask.sliding ? trackOver(slabs, slabs[0].materialId) : null;
+  const track: Panel | null = null;
   let glassLeftOut = false;
   for (const slab of slabs) {
     const door = track ? { ...slab, size: { ...slab.size, height: r8(slab.size.height - TRACK_T) } } : slab;
     if (ask.glass) {
-      const parts = glassLeaf(door, ask.sliding, slabs);
+      const parts = glassLeaf(door, false, slabs);
       if (parts) next.push(...parts);
       else glassLeftOut = true;
     } else {
@@ -715,7 +725,7 @@ export function slideDoorsStep(parts: Panel[]): { title: string; description: st
 
 export function withSlidingDoors(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
   if (!project.panels.some((p) => p.name === "Sliding track") || steps.some((s) => /sliding track/i.test(s.title))) return steps;
-  const parts = project.panels.filter((p) => p.name === "Sliding door" || p.name === "Sliding track" || p.name === "Door rail" || p.name === "Door stile" || p.name === "Door glass");
+  const parts = project.panels.filter((p) => p.name === "Sliding door" || p.name === "Sliding track" || p.name === "Door rail" || p.name === "Door stile" || p.name === "Glass pane");
   const at = steps.findIndex((s) => /^(?:level|hang it|shim)\b/i.test(s.title));
   const step: AssemblyStep = { step: 0, ...slideDoorsStep(parts), partsUsed: [...new Set(parts.map((p) => p.name))] };
   const i = at < 0 ? steps.length : at;
