@@ -31,7 +31,7 @@ import { binderBom, buyCatalogWays, countSlipFittings, effectiveJoin, screwBoxUn
 import { applyOpenPipeFrame, openPipeDeal, openSplitAgrees } from "./openPipeJoints";
 import { withSocketCuts } from "./socketTakeoff";
 import { isSeatedPipeFrame, withoutFalsePlacement } from "./pipeRackFrame";
-import { applyShopJoin, stockThickness, faceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { applyShopJoin, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
 import { spaceCutStep } from "./spaceCuts";
 import { windowBom, windowCuts, windowIssues, windowSteps } from "./windows";
 import { loadIssues, panelBomLines } from "./function";
@@ -39,6 +39,7 @@ import { drawerSlideInches, SLIDE_LENGTHS_IN } from "./stockLook";
 import { cutListName, sheetCutDims, isBoundingDrawerPanel, explodeDrawerBoxCuts, drawerPartStock, isBuyMirrorPanel, isSquareLumberStick, isFrameGlazing, isStickAccessorySheet, isBoughtHardwareName } from "./shopPlural";
 import { oddCutName } from "./oddShapes";
 import { realObjectKind } from "./realObjects";
+import { isRoundFrame } from "./roundFrame";
 import { isSheetStockCut, spliceCutListToSheet, fitsOnSheet, SHEET_4X8, plySheetCatalogId, planSheetNest, nestSheetCounts, nestSheetsByStock, isLumberLegCut, flagCrossGrain, type PlanSheetNest } from "./nesting";
 import { honestPlan, wantsFixedGlueShelves, wantsRackAffordance } from "./honesty";
 import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldingTable, isIroningWallMount, isKeyMailShelf, isLaundrySorter, isLeashRail, isPegRail, isLumberRack, isOutdoorSideTable, isServingCart, isButcherCart, isDiningTable, isSlotRack, isPlateRack, isPegboard, isPlanterBox, isPlatformBed, isPorchSwingFrame, isPottingBench, isToolRail, isToyChest, isHingedLidChest, isLiftOffLidPrompt, isUtilityShelf, isWorkbench, sitBenchTitleStem, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, identityTitleStem } from "./family";
@@ -382,6 +383,17 @@ function craftSheetCuts(project: YardProject, cuts: CutLine[]) {
       (usesHotGlue(item) ? ". Hot glue holds it (sticks are on this list)." : ". Glue it — craft glue or hot glue holds sheet stock best."),
   };
   return { mine, line };
+}
+
+/** Longest 1×3 offcut left after the ring's rims are packed on 8 ft boards (1/8" kerf). A cleat that must reach two studs needs about 18". */
+function roundFrameCleatOffcut(allCuts: CutLine[]): number {
+  const rim = allCuts.find((c) => c.name === "Rim");
+  if (!rim) return 0;
+  const per = Math.floor((96 + 0.125) / (rim.lengthIn + 0.125));
+  if (per < 1) return 0;
+  const boards = Math.ceil(rim.quantity / per);
+  const last = rim.quantity - per * (boards - 1);
+  return Math.max(96 - last * (rim.lengthIn + 0.125), boards > 1 ? 96 - per * (rim.lengthIn + 0.125) : 0);
 }
 
 function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest = planSheetNest(allCuts)): BuildPlan["bom"] {
@@ -917,7 +929,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const joinScrews = cornerUnit
       ? cornerShelves * 4 + cornerWallPanelScrews
       : floating ? Math.max(8, project.panels.filter((p) => p.type === "shelf").length * 4) : Math.max(4, modelScrews.screws);
-    const screwLen = inchFrac(faceScrewInches(stockThickness(project))).replace(" ", "-");
+    const screwLen = inchFrac(projectFaceScrewInches(project)).replace(" ", "-");
     bom.push({
       name: `#8 x ${screwLen}" wood screws`,
       quantity: Math.ceil(joinScrews / SCREWS_PER_BOX),
@@ -1048,6 +1060,16 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       notes: (project.fitted?.unit?.kneeW ?? 0) > 0 || project.pocket
         ? `Buy glass this size — do not cut from plywood. Hang over the knee.`
         : `Buy glass this size — do not cut from plywood. Hang it on a French cleat into two studs.`,
+    });
+  }
+  // A round frame hangs on a French cleat. The strips come off the 1×3 already bought; the line is so the Buy list names them.
+  if (isRoundFrame(project.prompt ?? "") && roundFrameCleatOffcut(allCuts) >= 18) {
+    bom.push({
+      name: "French cleat",
+      quantity: 1,
+      unit: "pair",
+      searchQuery: "french cleat picture hanger",
+      notes: "Two interlocking angled strips — one on the wall, one on the piece — so the piece hangs strong and level. Cut from the 1×3 already on this list.",
     });
   }
   if (foldDown || ironing) {
@@ -2394,11 +2416,14 @@ function templateAccessories(project: YardProject) {
     const packs = Math.max(1, Math.ceil(ft / 100));
     out.push({ name: "3/8\" sisal rope, 100 ft", quantity: packs, unit: packs === 1 ? "roll" : "rolls", catalogId: "sisal-rope", searchQuery: "3/8 inch sisal rope 100 ft", estimatedCost: 19.99 * packs, notes: `About ${ft} ft wraps ${Math.round(P.sisalLen ?? 0)}" of the scratching post, tight turns, stapled at both ends.` });
   }
-  if (project.shape?.classId !== "flat-frame") return out;
+  if (project.shape?.classId !== "flat-frame" && !isRoundFrame(project.prompt ?? "")) return out;
   // Glazing asked for: glass or acrylic cut to the photo size, in front of the photo.
+  // A round frame's disc lies in the plan, so its face is width × depth and the thin axis is height.
   const g = project.panels.find((p) => isFrameGlazing(p.name, p.type));
   if (g) {
-    const gw = Math.round(g.size.width * 16) / 16, gh = Math.round(g.size.height * 16) / 16;
+    const flat = g.size.height + 1e-6 < Math.min(g.size.width, g.size.depth);
+    const face = flat ? [g.size.width, g.size.depth] : [g.size.width, g.size.height];
+    const gw = Math.round(face[0] * 16) / 16, gh = Math.round(face[1] * 16) / 16;
     const acrylic = g.materialId === "acrylic-sheet";
     out.push(
       acrylic
