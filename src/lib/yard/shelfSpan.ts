@@ -557,10 +557,17 @@ function dividerAt(panels: Panel[], added: Panel[], plate: Panel, at: number, y0
   return panel;
 }
 
-function overSpan(plate: Panel, panels: Panel[]): boolean {
+/** A stock switch rates a face by the form's stock. Absent, the face's own stock decides. */
+type SpanCap = (plate: Panel) => number;
+
+function spanCap(plate: Panel, cap?: SpanCap): number {
+  return cap ? cap(plate) : shelfSpanLimit(plate.materialId, thickOf(plate));
+}
+
+function overSpan(plate: Panel, panels: Panel[], cap?: SpanCap): boolean {
   if (!flatShelf(plate) || !housed(plate, panels) || lightShelf(plate)) return false;
-  const cap = shelfSpanLimit(plate.materialId, thickOf(plate));
-  return clearGaps(plate, panels).some(([a, b]) => b - a > cap + EPS);
+  const limit = spanCap(plate, cap);
+  return clearGaps(plate, panels).some(([a, b]) => b - a > limit + EPS);
 }
 
 /** Floor of this bay (the bottom under the shelf) up to the underside of the top. Never a loose shelf. */
@@ -602,11 +609,11 @@ function columnEnds(panels: Panel[], x: number, plate: Panel): { y0: number; y1:
 }
 
 /** One fixed divider per station, housed in the top and the bottom, wherever a taken shelf is past its stock limit. */
-function placeBayDividers(panels: Panel[], added: Panel[], take: (plate: Panel) => boolean) {
+function placeBayDividers(panels: Panel[], added: Panel[], take: (plate: Panel) => boolean, cap?: SpanCap) {
   const stations = new Map<number, number>();
   for (const plate of panels) {
-    if (plate.type !== "shelf" || lightShelf(plate) || !overSpan(plate, panels) || !take(plate)) continue;
-    const limit = shelfSpanLimit(plate.materialId, thickOf(plate));
+    if (plate.type !== "shelf" || lightShelf(plate) || !overSpan(plate, panels, cap) || !take(plate)) continue;
+    const limit = spanCap(plate, cap);
     const t = plate.size.height;
     if (!Number.isFinite(limit)) continue;
     for (const [a, b] of clearGaps(plate, panels)) {
@@ -642,7 +649,7 @@ function crosses(a: Panel, d: Panel): boolean {
 }
 
 /** Each bay keeps its own shelf and, in a wardrobe, its own rod. The pieces meet the divider on a face. */
-function splitWide(panels: Panel[], dividers: Panel[]) {
+function splitWide(panels: Panel[], dividers: Panel[], cap?: SpanCap) {
   // Pieces meet the divider on a face. A gap here walks the cut off the 1/8" the cut list uses.
   const gap = 0;
   for (let i = panels.length - 1; i >= 0; i--) {
@@ -677,7 +684,7 @@ function splitWide(panels: Panel[], dividers: Panel[]) {
   for (let i = panels.length - 1; i >= 0; i--) {
     const part = panels[i];
     if (part.type !== "shelf" || part.outline) continue;
-    const limit = shelfSpanLimit(part.materialId, thickOf(part));
+    const limit = spanCap(part, cap);
     if (!(part.size.depth > limit + EPS)) continue;
     const near = dividers.some((d) => {
       const end = Math.min(Math.abs(d.position.x - (part.position.x + part.size.width)), Math.abs(d.position.x + d.size.width - part.position.x));
@@ -869,7 +876,7 @@ function recountAdjustable(notes: string[] | undefined, panels: Panel[]): string
 }
 
 /** Each hanging bay gets one fixed shelf on a back cleat. A fixed shelf still past its limit gets a front rail when the sag passes. */
-function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[]) {
+function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[], cap?: SpanCap) {
   if (dividers.length) {
     const rods = panels.filter(isHangingRod);
     for (const shelf of panels.filter((p) => p.type === "shelf" && !p.outline)) {
@@ -885,7 +892,7 @@ function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[]) {
     }
   }
   for (const shelf of panels) {
-    if (shelf.type !== "shelf" || !isFixedSpanShelf(shelf) || lightShelf(shelf) || !overSpan(shelf, panels)) continue;
+    if (shelf.type !== "shelf" || !isFixedSpanShelf(shelf) || lightShelf(shelf) || !overSpan(shelf, panels, cap)) continue;
     edgeRail(panels, extra, shelf);
   }
 }
@@ -894,9 +901,26 @@ function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[]) {
  * One rule for every carcass: a housed shelf (and the case top over it) whose clear span
  * exceeds its stock gets a center divider in each opening. Same panels the rest of the plan reads.
  */
-export function withShelfSpanSupports(project: YardProject, prompt = ""): YardProject {
+/**
+ * `held` is the stock the form was chosen in, on a material switch. Dividers follow that stock's span,
+ * so a switch recuts the same bays. The face's own stock still decides when it was not that face
+ * (a board already recast, a sheet thinner than 1/2").
+ */
+export function withShelfSpanSupports(project: YardProject, prompt = "", held?: { id: string; thick: number }): YardProject {
   if (!project.panels.length || project.pocket || project.windowPkg || wantsOpenSpan(prompt) || solidTopIsland(project, prompt)) return project;
-  if (!project.panels.some((p) => p.type === "shelf" && overSpan(p, project.panels))) return project;
+  let carried = false;
+  const cap: SpanCap | undefined = held
+    ? (plate) => {
+        const ownT = thickOf(plate);
+        const own = shelfSpanLimit(plate.materialId, ownT);
+        // A face under 1/2" is the thin-sheet path: it cannot carry the form's pin shelf.
+        if (ownT < 0.4) return own;
+        const asForm = shelfSpanLimit(held.id, held.thick);
+        if (Math.abs(asForm - own) > 0.01) carried = true;
+        return asForm;
+      }
+    : undefined;
+  if (!project.panels.some((p) => p.type === "shelf" && overSpan(p, project.panels, cap))) return project;
   const panels = project.panels.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
   clearRodHats(panels);
   for (const p of panels) if (p.type === "shelf" || p.type === "top" || p.type === "bottom") seatToSides(p, panels);
@@ -913,29 +937,29 @@ export function withShelfSpanSupports(project: YardProject, prompt = ""): YardPr
       before = span;
       thick = thickOf(plate);
       materialId = plate.materialId;
-      limit = shelfSpanLimit(plate.materialId, thick);
+      limit = spanCap(plate, cap);
     }
   }
   const glued = wantsFixedGlueShelves(project);
-  placeBayDividers(panels, added, (p) => !glued && !isFixedSpanShelf(p));
+  placeBayDividers(panels, added, (p) => !glued && !isFixedSpanShelf(p), cap);
   splitCrossed(panels, added);
-  splitWide(panels, added);
+  splitWide(panels, added, cap);
   const extra: Panel[] = [];
-  hatAndStiff(panels, added, extra);
+  hatAndStiff(panels, added, extra, cap);
   // A glued shelf (wine grid, media bay) stays one piece when a 1×3 or 1×4 on edge passes the sag.
   if (glued) {
     for (const shelf of panels) {
-      if (shelf.type !== "shelf" || lightShelf(shelf) || isFixedSpanShelf(shelf) || !overSpan(shelf, panels)) continue;
+      if (shelf.type !== "shelf" || lightShelf(shelf) || isFixedSpanShelf(shelf) || !overSpan(shelf, panels, cap)) continue;
       if (!edgeRail(panels, extra, shelf)) continue;
       shelf.cutNote = "Screwed fixed shelf. Screw it to both uprights of the bay.";
     }
   }
   const railed = (shelf: Panel) =>
     extra.some((q) => /^Front rail\b/.test(q.name) && Math.abs(q.position.y + q.size.height - shelf.position.y) <= 0.12 && overlap(shelf.position.x, shelf.position.x + shelf.size.width, q.position.x, q.position.x + q.size.width) > shelf.size.width * 0.8);
-  if (panels.some((p) => p.type === "shelf" && (glued || isFixedSpanShelf(p)) && overSpan(p, panels) && !railed(p))) {
-    placeBayDividers(panels, added, (p) => (glued || isFixedSpanShelf(p)) && !railed(p));
+  if (panels.some((p) => p.type === "shelf" && (glued || isFixedSpanShelf(p)) && overSpan(p, panels, cap) && !railed(p))) {
+    placeBayDividers(panels, added, (p) => (glued || isFixedSpanShelf(p)) && !railed(p), cap);
     splitCrossed(panels, added);
-    splitWide(panels, added);
+    splitWide(panels, added, cap);
   }
   for (const p of extra) panels.push(p);
   if (!added.length && !extra.length) return project;
@@ -949,7 +973,7 @@ export function withShelfSpanSupports(project: YardProject, prompt = ""): YardPr
   }
   if (!wantsFixedGlueShelves(project)) for (const d of added) d.cutNote = PIN_NOTE;
   clearOverlaps(panels);
-  if (!added.length) return { ...seated, panels, ...(told ? { notes: told } : {}) };
+  if (!added.length || carried) return { ...seated, panels, ...(told ? { notes: told } : {}) };
   const after = Math.max(0, ...panels.filter((p) => p.type === "shelf" && housed(p, panels)).flatMap((p) => clearGaps(p, panels).map(([a, b]) => b - a)));
   const word = stations.length === 1 ? "a divider stands in the middle" : `${stations.length} dividers stand across the span`;
   const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (books want about ${inchFrac(limit)}" between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;

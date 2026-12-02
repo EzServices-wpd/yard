@@ -258,7 +258,18 @@ function say(project: YardProject, name: string, span: number, thick: number, al
   };
 }
 
-export function spanFindings(project: YardProject): SpanFinding[] {
+/**
+ * A face thinned by a stock switch (3/4" → 1/2") is still rated at the form's thickness, so the switch
+ * does not grow supports the form did not have. A face already thinner by more than that (1/4") keeps
+ * its own rating.
+ */
+function ratedThick(measured: number, formThick?: number): number {
+  if (formThick == null) return measured;
+  if (measured < formThick - 0.02 && formThick - measured <= 0.3) return formThick;
+  return measured;
+}
+
+export function spanFindings(project: YardProject, formThick?: number): SpanFinding[] {
   const out: SpanFinding[] = [];
   for (const panel of project.panels) {
     if (!isFlatPlate(panel)) continue;
@@ -267,7 +278,7 @@ export function spanFindings(project: YardProject): SpanFinding[] {
     const load = loadOf(project, panel);
     if (panel.outline === "right-triangle" && hasNosing(project.panels, panel)) continue;
     const span = clearSpan(panel, project.panels);
-    const thick = sectionOf(panel, project.panels);
+    const thick = ratedThick(sectionOf(panel, project.panels), formThick);
     const allow = allowSpanIn(thick, load);
     if (span <= allow * TOL || span < 12) continue;
     if (load === "surface" && restsOnAprons(panel, project.panels)) continue;
@@ -624,14 +635,14 @@ function onFloorKick(panels: Panel[], plate: Panel, primary?: string): boolean {
  * The support is a real panel: the cut list, Buy and the steps read the same model. A seat is already
  * handled above. "no middle leg" stays open.
  */
-export function supportClearSpans(project: YardProject, prompt = ""): YardProject {
+export function supportClearSpans(project: YardProject, prompt = "", formThick?: number): YardProject {
   if (!project.panels.length || project.pocket || project.windowPkg || project.refused || wantsOpenSpan(prompt)) return project;
-  if (!spanFindings(project).some((f) => f.load !== "person")) return project;
+  if (!spanFindings(project, formThick).some((f) => f.load !== "person")) return project;
   const panels = project.panels.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
   const skipped = new Set<string>();
   let added = 0;
   for (let guard = 0; guard < 12; guard++) {
-    const findings = spanFindings({ ...project, panels }).filter((f) => f.load !== "person" && !skipped.has(f.panelId));
+    const findings = spanFindings({ ...project, panels }, formThick).filter((f) => f.load !== "person" && !skipped.has(f.panelId));
     const hit = findings.find((f) => {
       const plate = panels.find((p) => p.id === f.panelId);
       return !!plate && !plate.outline && plateBelow(panels, plate) <= 0.3 && onFloorKick(panels, plate, project.primaryMaterialId);
@@ -643,7 +654,7 @@ export function supportClearSpans(project: YardProject, prompt = ""): YardProjec
       skipped.add(plate.id);
       continue;
     }
-    const again = spanFindings({ ...project, panels }).find((f) => f.panelId === plate.id);
+    const again = spanFindings({ ...project, panels }, formThick).find((f) => f.panelId === plate.id);
     if (again && again.span > hit.span - 0.5) {
       panels.splice(before);
       skipped.add(plate.id);
@@ -661,9 +672,9 @@ export function supportClearSpans(project: YardProject, prompt = ""): YardProjec
  * is a panel, so the render, cut list, Buy (screws from joints), steps and PDF all carry it.
  * "no middle leg" keeps it open: middle dividers under a seat come out and the span warning stays.
  */
-export function autoSupportSpans(project: YardProject, prompt: string): YardProject {
+export function autoSupportSpans(project: YardProject, prompt: string, formThick?: number): YardProject {
   if (!project.panels.length || project.pocket || project.windowPkg) return project;
-  const findings = spanFindings(project);
+  const findings = spanFindings(project, formThick);
   const seatLike = (p: Panel) => loadOf(project, p) === "person";
   if (wantsOpenSpan(prompt)) {
     const plates = project.panels.filter((p) => isFlatPlate(p) && seatLike(p) && p.position.y >= 0.3);
@@ -672,7 +683,7 @@ export function autoSupportSpans(project: YardProject, prompt: string): YardProj
     if (!drop.size && !findings.some((f) => f.load === "person")) return project;
     const panels = project.panels.filter((p) => !drop.has(p));
     const next = { ...project, panels };
-    const left = spanFindings(next).filter((f) => f.load === "person");
+    const left = spanFindings(next, formThick).filter((f) => f.load === "person");
     const note = left.length
       ? `Open underneath, as asked — the ${left[0].name.toLowerCase()} spans ${inchFrac(left[0].span)}" with no middle support. A 1 1/2" thick seat or a deep apron under its back edge keeps it from sagging.`
       : "Open underneath, as asked.";

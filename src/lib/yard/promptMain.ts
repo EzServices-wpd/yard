@@ -65,7 +65,7 @@ import { pickPrimitive, looksLikeFallback, fallbackNote, primitiveNotes, primiti
 import { buildToyBedFrame } from "./toyBed";
 import type { BuildScale, CatalogItem, JoinMethod, Panel, StructureKind, YardInstance, YardProject } from "./types";
 import { detectStructure, detectMaterial, parseSize, toProject, defaultSizeFor, isWireStock, hasExplicitSize, stripLumberStock, hasExplicitStock } from "./promptHelpers";
-import { bodyStockClauses, CATALOG_LUMBER_BIND, promptTypedSheet, speciesBesideSheet } from "./namedLumberSpecies";
+import { bodyStockClauses, CATALOG_LUMBER_BIND, namedLumberFromPrompt, promptTypedSheet, speciesBesideSheet } from "./namedLumberSpecies";
 import { pricedBoardId } from "./pricedStock";
 import { attachFunction } from "./function";
 import { wantsSheetBox, buildSheetBox, wantsUnmatchedSheetShell, buildTypedSheetShell, wantsContainerBox } from "./sheetBox";
@@ -162,6 +162,34 @@ function dollhouseStock(prompt: string, materialOverride?: string): CatalogItem 
   if (typed && !/^plywood-/.test(typed.id)) return null;
   const ok = (id?: string) => (id && /^plywood-(?:1-2|3-4)-/.test(id) ? getCatalogItem(id) ?? null : null);
   return ok(materialOverride) ?? ok(typed?.id) ?? getCatalogItem("plywood-1-2-4x8") ?? null;
+}
+
+/**
+ * The stock a fitted form was chosen in, before a material switch. A "from …" clause is the switch's
+ * own words, so it is set aside and the noun's stock decides: a named species is its 1×4, a named
+ * sheet or board is that stock, and a bare house is ¾" plywood. A sheet under ½" (and anything that
+ * is not a carcase stock) is not a span rating — the existing thin-sheet path still owns that switch.
+ */
+function formSpanStock(prompt: string, overrideId: string): { id: string; thick: number } | null {
+  const item = getCatalogItem(overrideId);
+  if (!item) return null;
+  const oThick = item.dims.thickness ?? item.dims.diameter ?? item.dims.height ?? 0;
+  if (!carcaseKind(item) || oThick < 0.4) return null;
+  const clauses = bodyStockClauses(prompt);
+  let bare = prompt;
+  for (let i = clauses.length - 1; i >= 0; i--) {
+    const c = clauses[i];
+    bare = `${bare.slice(0, c.start)} ${bare.slice(c.end)}`;
+  }
+  bare = bare.replace(/\s+/g, " ").trim();
+  if (namedLumberFromPrompt(bare) && !promptTypedSheet(bare)) return { id: CATALOG_LUMBER_BIND, thick: 0.75 };
+  const named = requestedStock(bare);
+  if (named && carcaseKind(named)) {
+    const thick = named.dims.thickness ?? named.dims.height ?? 0.75;
+    if (thick < 0.4) return null;
+    return { id: named.id, thick };
+  }
+  return { id: "plywood-3-4-4x8", thick: 0.75 };
 }
 
 function carcaseKind(item: CatalogItem | null): "board" | "sheet" | null {
@@ -862,8 +890,17 @@ function engineCore(...args: Parameters<typeof generateRaw>): YardProject {
   // A door style frames each front only after its slab size, reveal and position are final, so a style
   // switch changes the face construction and nothing else.
   const framedFronts = (p: YardProject) => (p.panels.length ? applySpokenFace(p, args[0], "fronts") : p);
-  const spanned = (p: YardProject) => hangingTalk(supportHangingBays(separateSpanSupports(supportClearSpans(autoSupportSpans(withShelfSpanSupports(p, args[0]), args[0]), args[0]))), args[0]);
-  return settleOnFloor(hooksShowInModel(framedFronts(withPairedLeafReveals(withOutdoorNotes(spanned(stampStockThickness(pipeHouse(craftDisplay(stamped, args[0]), args[0]))))))));
+  // A material switch on a fitted form keeps that form's bays and supports. Span is rated on the stock
+  // the form was chosen in; the switch only recuts thickness. A fresh prompt, including one that names
+  // its stock, is unchanged.
+  const held = args[1] && stamped.fitted ? formSpanStock(args[0] ?? "", args[1]) : null;
+  const spanned = (p: YardProject) => hangingTalk(supportHangingBays(separateSpanSupports(supportClearSpans(autoSupportSpans(withShelfSpanSupports(p, args[0], held ?? undefined), args[0], held?.thick), args[0], held?.thick))), args[0]);
+  // On a switch, span the form's thickness first (the bays the form chose), then recut that
+  // thickness into the new stock. A fresh build still stamps first, so a typed 1/2" sheet
+  // takes the supports its own thickness needs.
+  const body = pipeHouse(craftDisplay(stamped, args[0]), args[0]);
+  const ordered = held ? stampStockThickness(spanned(body)) : spanned(stampStockThickness(body));
+  return settleOnFloor(hooksShowInModel(framedFronts(withPairedLeafReveals(withOutdoorNotes(ordered)))));
 }
 
 /** The header names the stock the frame is cut from: a sheet primary on a mostly-lumber build (a ply seat or
