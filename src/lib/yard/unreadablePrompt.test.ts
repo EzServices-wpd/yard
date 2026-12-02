@@ -41,6 +41,15 @@ describe("unreadable prompts fail fast", () => {
   for (const typed of ["small shelf", "qwerty keyboard tray", "property line fence", "wet bar", "something to hold my yarn", "something nice for my plants"]) {
     it(`"${typed}" is not gated`, () => assert.equal(unreadablePrompt(typed), null));
   }
+  // Critic 2 #470 r1: a vowel-less acronym is a real thing to store, not mash ("something for my DVDs" learned on release).
+  for (const typed of ["something for my DVDs", "dvds", "something for my dslr", "something for my hdtv", "something nice for my SSDs", "somewhere for my dslrs"]) {
+    it(`"${typed}" is not gated`, () => assert.equal(unreadablePrompt(typed), null));
+  }
+  it('"something for my DVDs" still goes to the lookup', async () => {
+    const r = await run("something for my DVDs");
+    assert.deepEqual(r.calls, ["lookupRecipe"]);
+    assert.equal(r.project.refused, undefined);
+  });
   // A purpose noun is something to build from: it still goes to the learner, as before.
   it('"something nice for my plants" still goes to the lookup', async () => {
     assert.equal(unreadablePrompt("something nice for my plants"), null);
