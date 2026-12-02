@@ -385,6 +385,17 @@ function craftSheetCuts(project: YardProject, cuts: CutLine[]) {
   return { mine, line };
 }
 
+/** Longest 1×3 offcut left after the ring's rims are packed on 8 ft boards (1/8" kerf). A cleat that must reach two studs needs about 18". */
+function roundFrameCleatOffcut(allCuts: CutLine[]): number {
+  const rim = allCuts.find((c) => c.name === "Rim");
+  if (!rim) return 0;
+  const per = Math.floor((96 + 0.125) / (rim.lengthIn + 0.125));
+  if (per < 1) return 0;
+  const boards = Math.ceil(rim.quantity / per);
+  const last = rim.quantity - per * (boards - 1);
+  return Math.max(96 - last * (rim.lengthIn + 0.125), boards > 1 ? 96 - per * (rim.lengthIn + 0.125) : 0);
+}
+
 function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest = planSheetNest(allCuts)): BuildPlan["bom"] {
   const craft = craftSheetCuts(project, allCuts);
   const cuts = craft ? allCuts.filter((c) => !craft.mine.includes(c)) : allCuts;
@@ -1052,7 +1063,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     });
   }
   // A round frame hangs on a French cleat. The strips come off the 1×3 already bought; the line is so the Buy list names them.
-  if (isRoundFrame(project.prompt ?? "")) {
+  if (isRoundFrame(project.prompt ?? "") && roundFrameCleatOffcut(allCuts) >= 18) {
     bom.push({
       name: "French cleat",
       quantity: 1,
