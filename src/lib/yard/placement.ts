@@ -865,7 +865,8 @@ export function stepPlacements(project: YardProject, steps: AssemblyStep[], cutL
     for (const g of groups("horizontal")) horizontalTalk(ctx, g, placed, s, out);
     for (const g of groups("rail")) railTalk(ctx, g, out);
     for (const p of pos.filter((q) => roles.get(q.id) === "divider")) dividerTalk(ctx, p, out);
-    for (const p of fresh.filter((q) => q.type === "mirror")) hungTalk(ctx, p, out);
+    // A mirror drawn in the plan (a round frame's disc) is not a height on the wall.
+    for (const p of fresh.filter((q) => q.type === "mirror" && q.polygon?.plane !== "xz")) hungTalk(ctx, p, out);
     const brackets = pos.filter((q) => roles.get(q.id) === "bracket");
     if (brackets.length) bracketTalk(ctx, brackets, out);
     // Hardware: doors, drawers and fronts this step hangs (fresh or already built).

@@ -2802,6 +2802,9 @@ function cutStockGroups(
     const face = gItem.dims.width ?? 3.5;
     const talk = glueUpTalk(planSolidBoards([...parts.values()], face), g.label, face);
     if (talk) g.tool = { how: `${talk} ${g.tool.how}`, tip: g.tool.tip };
+    // A ring of mitered segments is not a square cut. The shared note names the count and the angle.
+    const miters = new Set(g.panels.map((p) => p.cutNote).filter((n) => n && /miter/i.test(n)));
+    if (miters.size === 1) g.tool = { how: g.tool.how.replace("Square every cut.", [...miters][0]!), tip: g.tool.tip };
   }
   if (thin.length) {
     const byMat = new Map<string, Panel[]>();
