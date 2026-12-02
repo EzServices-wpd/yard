@@ -11,6 +11,8 @@ import { stockOfText, stockOfRow, stockNote, variantPrompt, variantTitle, recipe
 import { withStock } from "../src/lib/ideas/groups";
 import { logKey, type IdeasSnapshot, type SnapshotRow } from "../src/lib/yard/ideaLog";
 import { recordFromPrompt } from "../src/lib/yard/ideaLog.server";
+import { generateFromPrompt } from "../src/lib/yard/promptMain";
+import { offline } from "./eval-gate-lib";
 import RECIPES from "../src/lib/ideas/recipes.json";
 import YARD_RECIPES from "../src/lib/yard/recipes.json";
 
@@ -86,11 +88,20 @@ test("a curated or recipe card's own stock is its type's plain card; another sto
   assert.deepEqual(feedViolations(f), []);
 });
 
-test("recipes.json carries each recipe's stock note, as the recipe says it", () => {
+test("recipes.json carries a recipe's stock note only when the tap builds from that stock (primary material), as the recipe says it", () => {
   const by = new Map((YARD_RECIPES as unknown as { recipes: { key: string; stock?: string }[] }).recipes.map((r) => [`recipe-${r.key}`, r.stock]));
-  for (const r of [...RECIPES.popular, ...RECIPES.fresh] as { id: string; stock?: string }[]) assert.equal(r.stock ?? null, recipeStockNote(by.get(r.id)), r.id);
+  for (const r of [...RECIPES.popular, ...RECIPES.fresh] as { id: string; prompt: string; stock?: string }[]) {
+    const built = offline(() => generateFromPrompt(r.prompt).primaryMaterialId);
+    assert.equal(r.stock ?? null, by.get(r.id) === built ? recipeStockNote(built) : null, `${r.id}: note vs "${built}"`);
+  }
+  // The three the first cut baked that the build contradicts: a plywood cart on 2×2 posts, a box and a feeder bought mostly as 1×6.
+  for (const id of ["recipe-utility-cart", "recipe-jewelry-box", "recipe-bird-feeder"]) assert.equal((RECIPES.popular as { id: string; stock?: string }[]).concat(RECIPES.fresh as never).find((r) => r.id === id)?.stock, undefined, id);
   assert.equal(recipeStockNote("pvc-3-4-sch40"), "from ¾″ PVC");
   assert.equal(recipeStockNote("lumber-1x6-8"), "from 1×6");
+});
+
+test("logKey with no stock is the same hash as before this PR (pinned: every stored key keeps its count)", () => {
+  assert.deepEqual([logKey("bookshelf", "builtin:bookshelf", "36×12×72"), logKey("pine bookcase", "builtin:pine-bookcase", "36×12×72"), logKey("goal", "recipe:pvc-soccer-goal", "48×18×36")], ["2b76bef1", "a40bf3f8", "2d59ff67"]);
 });
 
 test("a catalog prompt naming a stock is a variant only when its type has another stock's card", () => {

@@ -112,7 +112,7 @@ test("stock chips: only stocks the feed names, and a chip keeps only its cards",
   const html = page(feed);
   const chips = [...html.matchAll(/aria-pressed="(true|false)" data-ideas-stock="([^"]+)"/g)].map((m) => [m[2], m[1]]);
   assert.deepEqual(chips[0], ["all", "true"]);
-  assert.deepEqual(new Set(chips.slice(1).map((c) => c[0])), new Set(["1×6", "2×4", "Popsicle sticks", "¾″ PVC", "Jumbo craft sticks", "Bamboo skewers", "Drinking straws", "2× lumber", "1×2", "2×2", "¾″ plywood", "Dowels", "Cardboard"]));
+  assert.deepEqual(new Set(chips.slice(1).map((c) => c[0])), new Set(["1×6", "2×4", "Popsicle sticks", "¾″ PVC", "Jumbo craft sticks", "Bamboo skewers", "Drinking straws", "2× lumber", "¾″ plywood", "Dowels", "Cardboard"]));
   assert.ok(chips.slice(1).every((c) => c[1] === "false"));
   // The window card's note is what it is for, not a stock.
   assert.equal(stockOf({ stock: "for a 36 × 48 double-hung" }), null);

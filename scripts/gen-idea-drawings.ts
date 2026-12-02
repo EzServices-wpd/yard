@@ -298,7 +298,8 @@ for (const c of cards) {
   }
 }
 // Recipe cards baked too, so /ideas never builds a recipe in the browser (a full bake only).
-const stockNote = (r: ReturnType<typeof popularIdeas>[number]) => recipeStockNote(YARD_RECIPES.recipes.find((x) => `recipe-${x.key}` === r.id)?.stock);
+// A note only when the recipe's member stock is what the tap actually builds from (the primary material): "from 2×2" on a plywood cart, or "from 1×2" on a box that buys 1×6, is false.
+const stockNote = (r: ReturnType<typeof popularIdeas>[number]) => { const stock = (YARD_RECIPES.recipes.find((x) => `recipe-${x.key}` === r.id) as { stock?: string } | undefined)?.stock; return stock && generateFromPrompt(r.prompt).primaryMaterialId === stock ? recipeStockNote(stock) : null; };
 const card = (r: ReturnType<typeof popularIdeas>[number]) => ({ id: r.id, label: r.label, prompt: r.prompt, size: r.size, blurb: r.blurb, ...(stockNote(r) ? { stock: stockNote(r) } : {}), box: r.box });
 if (!only) fs.writeFileSync(path.join("src", "lib", "ideas", "recipes.json"), JSON.stringify({ popular: popularIdeas().map(card), fresh: newIdeas().map(card) }, null, 1) + "\n");
 
