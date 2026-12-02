@@ -37,9 +37,23 @@ export function faceScrewInches(thickness: number): number {
   return 1.25;
 }
 
+/** Catalog #8 lengths. A round frame's screw crosses the rim and the 1/4" backer; a longer one comes out the back. */
+const FACE_SCREW_LENGTHS = [1, 1.25, 2.5];
+
+export function projectFaceScrewInches(project: YardProject): number {
+  const stock = faceScrewInches(stockThickness(project));
+  const back = project.panels.find((p) => p.type === "back" && p.polygon?.plane === "xz");
+  const rim = project.panels.find((p) => /^Rim \d+$/.test(p.name));
+  if (!back || !rim) return stock;
+  const thin = (p: { size: { width: number; height: number; depth: number } }) => Math.min(p.size.width, p.size.height, p.size.depth);
+  const stack = thin(back) + thin(rim);
+  const fit = FACE_SCREW_LENGTHS.filter((l) => l <= stack + 1e-6);
+  return fit.length ? Math.max(...fit) : stock;
+}
+
 /** Steps name the same screw the Buy line bought. */
 export function stepsUseFaceScrew(project: YardProject, plan: BuildPlan): BuildPlan {
-  const len = inchFrac(faceScrewInches(stockThickness(project)));
+  const len = inchFrac(projectFaceScrewInches(project));
   const phrase = `#8 × ${len}" screws`;
   const fix = (text?: string) => text?.replace(/#8\s*[×x]\s*(?:1\s*1\/4|1-1\/4|1¼)"?\s*screws/gi, phrase);
   return {
