@@ -194,7 +194,7 @@ export class IdeaStore {
     this.pending.set(rec.key, { rec, n: 0, last: now.getTime() });
     if (this.pending.size > 5000) this.pending.clear();
     try {
-      const meta = JSON.stringify({ prompt: rec.prompt, size: rec.size, resultKey: rec.resultKey });
+      const meta = JSON.stringify({ prompt: rec.prompt, size: rec.size, resultKey: rec.resultKey, stockId: rec.stockId });
       const source = rec.source ?? "unknown";
       const stamp = (s: string) => JSON.stringify({ at: now.toISOString(), source: s });
       const burst = K.burst(now);
@@ -428,10 +428,10 @@ export function toStamp(raw: string | null | undefined): { at: string | null; so
 function toRow(key: string, meta: string | null, rank: number, count: number): SnapshotRow | null {
   if (!meta || rank < 1) return null; // Failed is never shown
   try {
-    const m = JSON.parse(meta) as { prompt: string; size: string; resultKey: string };
+    const m = JSON.parse(meta) as { prompt: string; size: string; resultKey: string; stockId?: string };
     const prompt = safePrompt(m.prompt); // re-checked on show (R10, R11)
     if (!prompt) return null;
-    return { key, prompt, size: String(m.size).slice(0, 40), resultKey: String(m.resultKey).slice(0, 80), status: rank >= 2 ? "Trusted" : "Unverified", count };
+    return { key, prompt, size: String(m.size).slice(0, 40), resultKey: String(m.resultKey).slice(0, 80), status: rank >= 2 ? "Trusted" : "Unverified", count, ...(typeof m.stockId === "string" && m.stockId ? { stockId: m.stockId.slice(0, 24) } : {}) };
   } catch { return null; }
 }
 
@@ -439,12 +439,14 @@ function toRow(key: string, meta: string | null, rank: number, count: number): S
 export async function recordFromPrompt(raw: string, clientFailed = false): Promise<LogRecord | null> {
   const prompt = safePrompt(raw);
   if (!prompt) return null;
-  const [{ generateFromPrompt }, { buildInfo }, { headerSize }, { nothingBuilt }] = await Promise.all([
+  const [{ generateFromPrompt }, { buildInfo }, { headerSize }, { nothingBuilt }, { stockOfText }] = await Promise.all([
     import("./promptMain"),
     import("./buildInfo"),
     import("./headerSize"),
     import("./stockPill"),
+    import("../ideas/stockId"),
   ]);
+  const stockId = stockOfText(prompt) ?? undefined;
   let status: LogStatus = "Failed";
   let size = "";
   let keySize = "";
@@ -469,7 +471,7 @@ export async function recordFromPrompt(raw: string, clientFailed = false): Promi
     // F35: an unknown noun is checked first, so it never gets a builtin: key.
     resultKey = `${unknown || info.source === "Placeholder" ? "unknown" : info.source === "Built-in shape" ? "builtin" : "recipe"}:${base || "thing"}`;
   } catch { /* engine threw: Failed */ }
-  return { key: logKey(prompt, resultKey, keySize), prompt, size, resultKey, status };
+  return { key: logKey(prompt, resultKey, keySize, stockId), prompt, size, resultKey, status, ...(stockId ? { stockId } : {}) };
 }
 
 /** Vercel's waitUntil when present; otherwise the promise just runs (local, tests). */

@@ -15,14 +15,14 @@ import { nothingBuilt } from "@/lib/yard/stockPill";
 import YARD_RECIPES from "@/lib/yard/recipes.json";
 import TYPES from "./types.json";
 import { isHeldType } from "./held";
-import { curatedFeed, drawingForType, endsOnJoiner, formerNames, ideasTitle, rememberIdeaSlug, sizeOf, slugifyTitle, titleFromHeader, titleHasMeasure, type DrawingRef, type IdeaCard, type IdeaHero, type IdeaSection, type IdeasFeed } from "./feed";
+import { cardKey, curatedFeed, drawingForType, endsOnJoiner, formerNames, ideasTitle, rememberIdeaSlug, sizeOf, slugifyTitle, titleFromHeader, titleHasMeasure, type DrawingRef, type IdeaCard, type IdeaHero, type IdeaSection, type IdeasFeed } from "./feed";
 import { genericHeaderName, headerTitleFor } from "./ideaTitle";
 import RECIPES from "./recipes.json";
 import { isLoggedTest } from "./testTraffic";
 import TWINS from "./typeTwins.json";
 import LOG_PROMPTS from "./logPrompts.json";
 import CATALOG from "./catalog.json";
-import { NAMED_LUMBER_SPECIES } from "@/lib/yard/namedLumberSpecies";
+import { SPECIES_LEAD, idOfNote, stockNote, stockOfRow, stockOfText, variantPrompt, variantTitle } from "./stockId";
 
 /** #56 merged (2026-10-16 12:24 ET): from then the log records no offline, x-yard-test or preview traffic. */
 export const TEST_CUTOFF = "2026-10-16T16:24:56Z";
@@ -69,8 +69,7 @@ for (const [from, to] of Object.entries(ALIAS)) rememberIdeaSlug(from, to);
  * scripts/ideas-live-feed.test.ts checks that each target is a drawn type and the engine builds the same pieces.
  */
 const TWIN = TWINS as Record<string, string>;
-/** A named lumber species leading the key is the stock, not the object: "pine-toolbo" is a toolbox, "cedar-birdhouse" a birdhouse. */
-const SPECIES_LEAD = new RegExp(`^(?:${NAMED_LUMBER_SPECIES.map((s) => s.id).join("|")})-(?=[a-z])`);
+// A named lumber species leading the key is the stock, not the object ("pine-toolbo" is a toolbox): SPECIES_LEAD, stockId.ts.
 
 /** One build type per result key: "builtin:bookcase-36" / "recipe:bookshelf" → "bookcase". */
 export function typeKey(resultKey: string): string {
@@ -150,7 +149,8 @@ export function gradedTypes(base: IdeasFeed): Set<string> {
   return out;
 }
 
-type Group = { type: string; count: number; lastSeen: string; trusted: boolean; rows: SnapshotRow[] };
+/** One card's rows: a build type and its stock. `variant`: a stock other than the one the type's own card has. */
+type Group = { type: string; stock: string | null; variant: boolean; count: number; lastSeen: string; trusted: boolean; rows: SnapshotRow[] };
 
 const HELD_KEYS = new Set(
   (YARD_RECIPES as { recipes: { key: string; held?: string }[] }).recipes.filter((r) => r.held).map((r) => slugifyTitle(r.key)),
@@ -200,20 +200,36 @@ function recipeKeyFor(g: Pick<Group, "type" | "rows">): string | null {
   return top?.resultKey.startsWith("recipe:") ? g.type : null;
 }
 
-/** Log rows that are real visitor builds, folded by build type. */
-export function groupRows(rows: SnapshotRow[], cutoff = TEST_CUTOFF): Group[] {
+/**
+ * Log rows that are real visitor builds, folded by build type and named stock. `home` is the stock the type's own card
+ * has (a curated or recipe card's). A row with no stock, or home's, folds into that card; plywood folds in when the card
+ * names none (the usual carcass); a stock only a Trusted row names makes a variant (a type with no card of its own keeps its busiest
+ * group as the card); sizes stay folded.
+ */
+export function groupRows(rows: SnapshotRow[], cutoff = TEST_CUTOFF, home: (type: string) => string | null = () => null): Group[] {
   const by = new Map<string, Group>();
   for (const r of rows) {
     if (isTestRow(r, cutoff)) continue;
     const type = typeKey(r.resultKey);
-    const g = by.get(type) ?? { type, count: 0, lastSeen: "", trusted: false, rows: [] };
+    const own = home(type);
+    let named = r.status === "Trusted" ? stockOfRow(r) : null;
+    if (named === "plywood" && !own) named = null;
+    const stock = named ?? own;
+    const k = `${type}+${stock ?? ""}`;
+    const g = by.get(k) ?? { type, stock, variant: stock !== own, count: 0, lastSeen: "", trusted: false, rows: [] };
     g.count += r.count;
     if ((r.lastSeen ?? "") > g.lastSeen) g.lastSeen = r.lastSeen!;
     g.trusted ||= r.status === "Trusted";
     g.rows.push(r);
-    by.set(type, g);
+    by.set(k, g);
   }
-  return [...by.values()];
+  // A type whose rows all name a stock, and has no curated card, has no plain card to vary: its busiest group is the type's card, as before this split.
+  const out = [...by.values()];
+  for (const t of new Set(out.map((g) => g.type))) {
+    const of = out.filter((g) => g.type === t);
+    if (!home(t) && of.every((g) => g.variant)) Object.assign(of.sort((x, y) => y.count - x.count)[0], { variant: false, stock: null });
+  }
+  return out;
 }
 
 /** Yard's own prompt per engine build type (types.json maps each idea slug to its type); first idea wins. */
@@ -240,14 +256,15 @@ export function logCardPrompt(type: string, dims: IdeaCard["dims"]): string {
 }
 
 /** A /api/ideas-snapshot row: the engine's build type, title and logged W×D×H plus counts. No visitor's typed words. */
-export type PublicRow = { buildType: string; recipe: boolean; title: string; size: string; status: SnapshotRow["status"]; count: number; lastSeen: string };
+export type PublicRow = { buildType: string; stockId?: string; recipe: boolean; title: string; size: string; status: SnapshotRow["status"]; count: number; lastSeen: string };
 export type PublicSnapshot = { at: string; live: boolean; rows: PublicRow[]; popular: PublicRow[]; recent: PublicRow[] };
 
 /** Log rows as the public snapshot serves them: test traffic dropped as the feed drops it, titles as the cards title them. */
 export function publicRows(rows: SnapshotRow[], cutoff = TEST_CUTOFF): PublicRow[] {
   return rows.filter((r) => !isTestRow(r, cutoff)).map((r) => {
     const buildType = typeKey(r.resultKey);
-    return { buildType, recipe: r.resultKey.startsWith("recipe:"), title: ideaRowTitle(buildType, dimsOf(r.size)), size: r.size, status: r.status, count: r.count, lastSeen: r.lastSeen! };
+    const stockId = r.status === "Trusted" ? stockOfRow(r) : null;
+    return { buildType, ...(stockId ? { stockId } : {}), recipe: r.resultKey.startsWith("recipe:"), title: ideaRowTitle(buildType, dimsOf(r.size)), size: r.size, status: r.status, count: r.count, lastSeen: r.lastSeen! };
   }).filter((r) => !isJunkTitle(r.title));
 }
 
@@ -277,12 +294,20 @@ function cardFor(g: Group, curated: Map<string, IdeaCard>, graded: Set<string>, 
   // Checked = graded by Critic (row 169): a curated card keeps its own status, and a log-only type is checked only when
   // Critic graded it too. The engine's own Trusted never makes a card checked.
   const status: IdeaCard["status"] = g.trusted && graded.has(g.type) ? "checked" : "new";
-  const c = curated.get(g.type);
+  const c = g.variant ? undefined : curated.get(g.type);
   if (c) return { ...c, count: g.count, lastSeen: g.lastSeen, status: c.status === "checked" ? "checked" : "new", dims: c.dims ?? dimsOf(size) };
   const recipe = top.resultKey.startsWith("recipe:");
   const drawing = draw(g.type);
   const logged = LOG_PROMPT[g.type]?.dims ?? dimsOf(size);
   const named = logOnlyName(g.type, logged);
+  // Another stock of a type that has a card: Yard's own prompt for the type with the stock named, never the visitor's words, no drawing of its own.
+  if (g.variant) {
+    const stock = g.stock!;
+    return {
+      slug: `${g.type}-${stock}`, buildType: g.type, title: variantTitle(named.title, stock), count: g.count, lastSeen: g.lastSeen, examplePrompt: variantPrompt(logCardPrompt(g.type, logged), stock),
+      recipeKey: null, dims: logged, ...sizeOf(drawing?.dims ?? logged), status: "new", stock: stockNote(stock), stockId: stock, variant: true, section: "Popular", drawing: null,
+    };
+  }
   // The size is the engine's: the drawing's own labels when there is a drawing, else the logged W×D×H.
   return {
     slug: named.slug, buildType: g.type, title: named.title, ...(named.aka ? { aka: named.aka } : {}), ...(named.aliases?.length ? { aliases: named.aliases } : {}),
@@ -322,8 +347,12 @@ export function pickHero(cards: IdeaCard[], now: Date): IdeaHero | null {
  * The feed: Popular (Trusted types by real count), Popular recently (built in the last 7 days), then the curated
  * sections. One card per build type across the page (first section wins). Not live, or no real rows → `base`.
  */
-export function liveFeed(snap: IdeasSnapshot, base: IdeasFeed, now = new Date(), cutoff = TEST_CUTOFF, draw: DrawType = drawingForType): IdeasFeed {
-  const groups = groupRows(snap.rows, cutoff);
+export function liveFeed(snap: IdeasSnapshot, base0: IdeasFeed, now = new Date(), cutoff = TEST_CUTOFF, draw: DrawType = drawingForType): IdeasFeed {
+  // A curated or recipe card's own "from ..." note names its stock; that is the stock its type's log rows fold into.
+  const base = { ...base0, sections: base0.sections.map((s) => ({ ...s, cards: s.cards.map((c) => { const stockId = c.stockId ?? idOfNote(c.stock); return stockId ? { ...c, stockId } : c; }) })) };
+  const curated = new Map<string, IdeaCard>();
+  for (const s of base.sections) for (const c of s.cards) if (!curated.has(c.buildType)) curated.set(c.buildType, c);
+  const groups = groupRows(snap.rows, cutoff, (t) => curated.get(t)?.stockId ?? null);
   if (!snap.live || !groups.length) {
     const allow = listRule([], "catalog");
     const sections = base.sections.map((s) => ({ ...s, cards: s.cards.filter((c) => allow(c.buildType, c.recipeKey)) })).filter((s) => s.cards.length);
@@ -331,8 +360,6 @@ export function liveFeed(snap: IdeasSnapshot, base: IdeasFeed, now = new Date(),
     stampSearchAliases([...sections.flatMap((s) => s.cards), ...all]);
     return { ...base, live: false, sections, all };
   }
-  const curated = new Map<string, IdeaCard>();
-  for (const s of base.sections) for (const c of s.cards) if (!curated.has(c.buildType)) curated.set(c.buildType, c);
   const graded = gradedTypes(base);
   const inSections = listRule(groups);
   const inCatalog = listRule(groups, "catalog");
@@ -382,7 +409,9 @@ function appendCatalog(all: IdeaCard[], allow: (type: string, recipeKey?: string
   const taken = new Set(all.map((c) => c.title.toLowerCase()));
   for (const c of catalogCards(draw)) {
     if (!allow(c.buildType, c.recipeKey)) continue;
-    const prev = all.find((x) => x.buildType === c.buildType || x.slug === c.slug);
+    // A catalog prompt that names a stock the type's cards do not have is that stock's variant, not a duplicate.
+    const variant = !!c.stockId && all.some((x) => x.buildType === c.buildType) && !all.some((x) => x.buildType === c.buildType && x.stockId === c.stockId);
+    const prev = variant ? undefined : all.find((x) => x.buildType === c.buildType || x.slug === c.slug);
     if (prev) {
       // The log card stays. Its search names include the catalog's (doll house finds the dollhouse).
       const extra = (c.aliases ?? []).filter((s) => s !== prev.slug && !(prev.aliases ?? []).includes(s) && !(s in (TWINS as Record<string, string>)));
@@ -391,9 +420,10 @@ function appendCatalog(all: IdeaCard[], allow: (type: string, recipeKey?: string
       continue;
     }
     // A slug another card already publishes (the Mudroom bench is "bench") is not a second card.
-    if (isJunkTitle(c.title) || taken.has(c.title.toLowerCase())) continue;
-    taken.add(c.title.toLowerCase());
-    all.push(c);
+    const card: IdeaCard = variant ? { ...c, slug: `${c.buildType}-${c.stockId}`, title: variantTitle(c.title, c.stockId!), variant: true, drawing: null } : c;
+    if (isJunkTitle(card.title) || taken.has(card.title.toLowerCase())) continue;
+    taken.add(card.title.toLowerCase());
+    all.push(card);
   }
   return all;
 }
@@ -413,24 +443,25 @@ export function catalogCards(draw: DrawType = drawingForType): IdeaCard[] {
   return ((CATALOG as CatalogFile).cards ?? []).map((c) => {
     const own = c.drawing ?? null;
     const shared = own ? null : draw(c.buildType);
+    const stockId = stockOfText(c.prompt);
     // A borrowed picture is this card's only when it is the same size the example prompt builds.
     const drawing = own ?? (shared && dimsAgree(shared.dims, c.dims) ? shared : null);
     for (const a of c.aliases ?? []) if (!(a in (TWINS as Record<string, string>))) rememberIdeaSlug(a, c.buildType);
     return {
       slug: c.buildType, buildType: c.buildType, title: c.title, ...(c.aliases?.length ? { aliases: c.aliases } : {}),
       count: 0, lastSeen: null, examplePrompt: c.prompt, recipeKey: c.recipe ? c.buildType : null,
-      dims: c.dims, ...sizeOf(drawing?.dims ?? c.dims), status: "new" as const, section: "Catalog", drawing,
+      dims: c.dims, ...sizeOf(drawing?.dims ?? c.dims), ...(stockId ? { stock: stockNote(stockId), stockId } : {}), status: "new" as const, section: "Catalog", drawing,
     };
   });
 }
 
-/** One card per build type. A later card's slug and aliases stick to the one that stays, so recipe-goal still resolves. */
+/** One card per build type and stock. A later card's slug and aliases stick to the one that stays, so recipe-goal still resolves. */
 function mergeAliases(list: IdeaCard[]): IdeaCard[] {
   const out: IdeaCard[] = [];
   const by = new Map<string, IdeaCard>();
   for (const c of list) {
-    const prev = by.get(c.buildType);
-    if (!prev) { by.set(c.buildType, c); out.push(c); continue; }
+    const prev = by.get(cardKey(c));
+    if (!prev) { by.set(cardKey(c), c); out.push(c); continue; }
     const extra = [c.slug, ...(c.aliases ?? [])].filter((s) => s !== prev.slug && !(prev.aliases ?? []).includes(s));
     if (extra.length) prev.aliases = [...(prev.aliases ?? []), ...extra];
     for (const s of extra) rememberIdeaSlug(s, prev.slug);
@@ -482,8 +513,10 @@ export function feedViolations(feed: IdeasFeed, snap?: Pick<IdeasSnapshot, "rows
   const catalog = snap && listRule(groupRows(snap.rows), "catalog");
   const allTypes = new Set<string>();
   for (const c of feed.all ?? []) {
-    if (allTypes.has(c.buildType)) out.push(`all: build type ${c.buildType} twice`);
-    allTypes.add(c.buildType);
+    // One card per build type and stock. A second card of a type is a variant: its own stock, a "from" note and a prompt that names it.
+    if (allTypes.has(cardKey(c))) out.push(`all: build type ${cardKey(c)} twice`);
+    allTypes.add(cardKey(c));
+    if (c.variant && (!c.stockId || !/^from /.test(c.stock ?? "") || stockOfText(c.examplePrompt) !== c.stockId)) out.push(`all: ${c.slug} is a variant without its stock in the note and prompt`);
     if (isJunkTitle(c.title) || /^[a-z]/.test(c.title) || endsOnJoiner(c.title) || titleHasMeasure(c.title)) out.push(`all: ${c.slug} title "${c.title}"`);
     if (GENERIC_TYPES.has(c.buildType) || heldOffIdeas(c.buildType, c.recipeKey)) out.push(`all: ${c.slug} is held or generic`);
     if (c.unverified && c.drawing) out.push(`${c.slug}: Unverified row has a drawing`);

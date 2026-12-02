@@ -42,6 +42,7 @@
    "prompt": "under stairs shelf",
    "size": "48″ W × 12″ D × 72″ H",
    "blurb": "Uprights step down with the stair slope; scribe each top to the stringer.",
+   "stock": "from ¾″ plywood",
    "box": {
     "width": 48,
     "height": 72,
@@ -56,6 +57,7 @@
    "prompt": "goal",
    "size": "48″ W × 18″ D × 36″ H",
    "blurb": "Frame built from 3/4 inch Schedule 40 PVC pipe and fittings",
+   "stock": "from ¾″ PVC",
    "box": {
     "width": 48,
     "height": 36,
@@ -116,6 +118,7 @@
    "prompt": "raised garden bed",
    "size": "48″ W × 96″ D × 16 1/2″ H",
    "blurb": "No bottom: the bed sits right on the ground so roots go down and water drains.",
+   "stock": "from 2×6",
    "box": {
     "width": 48,
     "height": 16.5,
@@ -128,6 +131,7 @@
    "prompt": "outdoor storage bench",
    "size": "48″ W × 20″ D × 19 3/16″ H",
    "blurb": "A seat you can sit on outside with a dry box under it: the lid lifts on two hinges and a lid stay holds it open.",
+   "stock": "from 1×6",
    "box": {
     "width": 48,
     "height": 19.2,
@@ -140,6 +144,7 @@
    "prompt": "guitar hanger",
    "size": "5 1/2″ W × 4 7/8″ D × 10″ H",
    "blurb": "The guitar hangs by its headstock: the neck drops between the two yoke prongs and the headstock rests on them.",
+   "stock": "from 1×6",
    "box": {
     "width": 5.5,
     "height": 10,

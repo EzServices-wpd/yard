@@ -33,9 +33,9 @@ test("every listed build type is in exactly one group; a type no group names fai
   // Chief's placements (10-26): cat tree and shelf are furniture, the arch's base molding is a weekend project.
   assert.deepEqual(["cat-tree", "shelf", "garden-arch-base-molding", "eiffel-tower", "abacus"].map(groupOf), ["furniture", "furniture", "weekend", "landmarks", "toys"]);
   // Every catalog card shows once across the groups (cards plus See all rows): 100 types on 10-25.
-  const seen = groupCards(all).flatMap((g) => { const v = groupView(g.cards, true, Infinity); return [...v.top, ...v.rows].map((c) => c.buildType); });
+  const seen = groupCards(all).flatMap((g) => { const v = groupView(g.cards, true, Infinity); return [...v.top, ...v.rows].map((c) => c.slug); });
   assert.deepEqual([seen.length, new Set(seen).size], [all.length, all.length]);
-  assert.equal(all.length, 143);
+  assert.equal(all.length, 144);
 });
 
 test("a type no group names is never hidden: it lands in More builds as a row, its New mark kept", () => {
@@ -112,7 +112,7 @@ test("stock chips: only stocks the feed names, and a chip keeps only its cards",
   const html = page(feed);
   const chips = [...html.matchAll(/aria-pressed="(true|false)" data-ideas-stock="([^"]+)"/g)].map((m) => [m[2], m[1]]);
   assert.deepEqual(chips[0], ["all", "true"]);
-  assert.deepEqual(new Set(chips.slice(1).map((c) => c[0])), new Set(["1×6", "2×4", "Popsicle sticks", "¾″ PVC", "Jumbo craft sticks", "Bamboo skewers", "Drinking straws", "2× lumber"]));
+  assert.deepEqual(new Set(chips.slice(1).map((c) => c[0])), new Set(["1×6", "2×4", "Popsicle sticks", "¾″ PVC", "Jumbo craft sticks", "Bamboo skewers", "Drinking straws", "2× lumber", "¾″ plywood", "Dowels", "Cardboard"]));
   assert.ok(chips.slice(1).every((c) => c[1] === "false"));
   // The window card's note is what it is for, not a stock.
   assert.equal(stockOf({ stock: "for a 36 × 48 double-hung" }), null);
