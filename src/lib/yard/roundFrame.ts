@@ -79,6 +79,10 @@ export function buildRoundFrame(prompt: string, size?: { width: number; height: 
   const R = D / 2;
   const Ri = R - band;
   const chord = r16(2 * R * Math.sin(Math.PI / n));
+  // Saw angle off square for a regular ring: half of 360°/n. 16 segments → 11.25°.
+  const miter = 180 / n;
+  const miterText = Math.abs(miter - Math.round(miter)) < 1e-9 ? String(Math.round(miter)) : String(Math.round(miter * 100) / 100);
+  const cutNote = `${n} segments, ${miterText}° miter both ends.`;
   const panels: Panel[] = [];
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * Math.PI * 2;
@@ -102,6 +106,7 @@ export function buildRoundFrame(prompt: string, size?: { width: number; height: 
       materialId: BOARD,
       polygon: { plane: "xz", pts: corners.map(([x, z]) => [r16(x - minX), r16(z - minZ)] as [number, number]) },
       blank: { lengthIn: chord, widthIn: r16(band), thicknessIn: T },
+      cutNote,
     });
   }
   const backD = r16(D - band);

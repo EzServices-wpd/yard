@@ -31,7 +31,7 @@ import { binderBom, buyCatalogWays, countSlipFittings, effectiveJoin, screwBoxUn
 import { applyOpenPipeFrame, openPipeDeal, openSplitAgrees } from "./openPipeJoints";
 import { withSocketCuts } from "./socketTakeoff";
 import { isSeatedPipeFrame, withoutFalsePlacement } from "./pipeRackFrame";
-import { applyShopJoin, stockThickness, faceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { applyShopJoin, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
 import { spaceCutStep } from "./spaceCuts";
 import { windowBom, windowCuts, windowIssues, windowSteps } from "./windows";
 import { loadIssues, panelBomLines } from "./function";
@@ -918,7 +918,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const joinScrews = cornerUnit
       ? cornerShelves * 4 + cornerWallPanelScrews
       : floating ? Math.max(8, project.panels.filter((p) => p.type === "shelf").length * 4) : Math.max(4, modelScrews.screws);
-    const screwLen = inchFrac(faceScrewInches(stockThickness(project))).replace(" ", "-");
+    const screwLen = inchFrac(projectFaceScrewInches(project)).replace(" ", "-");
     bom.push({
       name: `#8 x ${screwLen}" wood screws`,
       quantity: Math.ceil(joinScrews / SCREWS_PER_BOX),
@@ -1049,6 +1049,16 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       notes: (project.fitted?.unit?.kneeW ?? 0) > 0 || project.pocket
         ? `Buy glass this size — do not cut from plywood. Hang over the knee.`
         : `Buy glass this size — do not cut from plywood. Hang it on a French cleat into two studs.`,
+    });
+  }
+  // A round frame hangs on a French cleat. The strips come off the 1×3 already bought; the line is so the Buy list names them.
+  if (isRoundFrame(project.prompt ?? "")) {
+    bom.push({
+      name: "French cleat",
+      quantity: 1,
+      unit: "pair",
+      searchQuery: "french cleat picture hanger",
+      notes: "Two interlocking angled strips — one on the wall, one on the piece — so the piece hangs strong and level. Cut from the 1×3 already on this list.",
     });
   }
   if (foldDown || ironing) {
