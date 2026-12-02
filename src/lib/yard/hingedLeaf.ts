@@ -593,22 +593,14 @@ export function doorRise(y: number, h: number): { y: number; h: number } {
 }
 
 // ---- Sliding track and glass lite (every family that already hung a wood door slab) ----
-// The exclusion is load-bearing: without it, "sliding" plus a cabinet noun, and "glass" plus a table or top, are hits.
-const SLIDING_HIT = /\b(?:sliding|bypass|barn)\s+(?:glass\s+)?doors?\b|\bbypass\s+doors?\b|\bdoors?\s+that\s+slide\b/;
+// Door phrases only. Barn doors are not included: Yard does not already build them as sliding.
+const SLIDING_HIT = /\b(?:sliding|bypass)\s+(?:glass\s+)?doors?\b|\bbypass\s+doors?\b|\bdoors?\s+that\s+slide\b/;
 const GLASS_HIT = /\bglass(?:-|\s+)front(?:ed)?\b|\b(?:glass|glazed)\s+doors?\b/;
-const FACE_NOUN = /\b(?:cabinet|bookcase|console|closet|wardrobe|display|table|top)\b/;
 
-/** Sliding / bypass / barn doors, and glass doors or a glass front. A sliding drawer or a glass top is not a door face. */
+/** Sliding or bypass doors, and glass doors or a glass front. A sliding drawer, a glass top, or a glass knob is not a door face. */
 export function doorFaceAsk(prompt: string): { sliding: boolean; glass: boolean } {
   const l = prompt.toLowerCase();
-  const slidingHit = SLIDING_HIT.test(l);
-  const glassHit = GLASS_HIT.test(l);
-  if (/\bsliding\s+drawers?\b/.test(l) && !slidingHit) return { sliding: false, glass: glassHit };
-  if (/\bglass\s+tops?\b/.test(l) && !glassHit) return { sliding: slidingHit, glass: false };
-  return {
-    sliding: slidingHit || (/\bsliding\b/.test(l) && FACE_NOUN.test(l)),
-    glass: glassHit || (/\bglass\b/.test(l) && FACE_NOUN.test(l)),
-  };
+  return { sliding: SLIDING_HIT.test(l), glass: GLASS_HIT.test(l) };
 }
 
 const WOOD_DOOR = /plywood|lumber/;

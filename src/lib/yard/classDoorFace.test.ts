@@ -45,4 +45,27 @@ test("a sliding drawer and a glass top are not door faces", () => {
   const frame = buildPlan(generateFromPrompt("picture frame from 1x2 for an 8x10 photo with glass"));
   const glaze = frame.bom.find((b) => /glass|acrylic/i.test(b.name));
   assert.match(glaze?.notes ?? "", /8"? × 10"/);
+
+  const frames: [string, number][] = [
+    ["picture frame from 1x2 for an 8x10 photo with glass", 45.42],
+    ["picture frame from 1x2 for an 8x10 photo", 48.42],
+    ["picture frame from 1x2 for an 8 by 10 photo", 48.42],
+    ["picture frame from plywood for a 5x7 photo", 69.94],
+  ];
+  for (const [q, usd] of frames) {
+    const plan = buildPlan(generateFromPrompt(q));
+    const lines = plan.bom.filter((b) => /glass|acrylic/i.test(b.name));
+    assert.equal(lines.length, 1, q);
+    assert.equal(plan.totals.estCostUsd, usd, q);
+  }
+  const misses: [string, number][] = [
+    ["glass cabinet knobs", 152.74],
+    ["sliding shelf", 83.35],
+  ];
+  for (const [q, usd] of misses) {
+    assert.deepEqual(doorFaceAsk(q), { sliding: false, glass: false }, q);
+    const p = generateFromPrompt(q);
+    assert.equal(p.panels.some((x) => x.name === "Sliding track" || x.name === "Door glass"), false, q);
+    assert.equal(buildPlan(p).totals.estCostUsd, usd, q);
+  }
 });
