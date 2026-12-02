@@ -3,7 +3,7 @@ import { drawerBoxes } from "./hollowDrawers";
 import { isHingedLidChest } from "./family";
 import { isBoundingDrawerPanel } from "./shopPlural";
 import type { AssemblyStep, Panel, YardProject } from "./types";
-import { clonePanel, frameFace, leafDoor, makePanel, shakerPanels, withLeafGlueUp, type Box } from "./hingedLeaf";
+import { applyDoorFaces, clonePanel, frameFace, leafDoor, makePanel, shakerPanels, withLeafGlueUp, type Box } from "./hingedLeaf";
 export { leafDoor, withLeafGlueUp };
 
 /**
@@ -306,15 +306,17 @@ function addBase(panels: Panel[]): "added" | "drawers" | "short" | "skip" {
  * so a plain generate stays the piece it already was.
  */
 export function applySpokenFace(project: YardProject, prompt: string, phase?: "body" | "fronts"): YardProject {
+  // Door faces run with the fronts, after the slab size is final, for every family that built a door.
+  const faced = phase === "body" ? project : applyDoorFaces(project, prompt);
   const said = readSpokenFace(prompt);
   // "body" builds the headboard and base; "fronts" frames the doors once their size and reveal are final.
   const want = phase === "body" ? { ...said, shaker: false } : phase === "fronts" ? { headboard: "plain" as const, base: false, shaker: said.shaker } : said;
-  const head = isHeadboard(project);
-  if (want.headboard === "plain" && !want.shaker && !want.base) return project;
-  if (!project.panels.length) return project;
+  const head = isHeadboard(faced);
+  if (want.headboard === "plain" && !want.shaker && !want.base) return faced;
+  if (!faced.panels.length) return faced;
 
-  let panels = project.panels.map(clonePanel);
-  const notes = [...(project.notes ?? [])];
+  let panels = faced.panels.map(clonePanel);
+  const notes = [...(faced.notes ?? [])];
   let changed = false;
   let depthBump = 0;
 
@@ -372,11 +374,11 @@ export function applySpokenFace(project: YardProject, prompt: string, phase?: "b
     }
   }
 
-  if (!changed) return project;
+  if (!changed) return faced;
   const overall = depthBump
-    ? { ...project.overall, depth: r8(project.overall.depth + depthBump) }
-    : project.overall;
-  return { ...project, panels, notes, overall };
+    ? { ...faced.overall, depth: r8(faced.overall.depth + depthBump) }
+    : faced.overall;
+  return { ...faced, panels, notes, overall };
 }
 
 /** Parts with drilled holes (dowel rods, axles) get a drilling step before the first part goes on. */
