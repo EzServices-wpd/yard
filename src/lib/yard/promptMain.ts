@@ -1588,7 +1588,7 @@ function generateRaw(
   if (!formOverride && !opts.fittedOverride) {
     // Round / circular frames are one family: a ring of the stated diameter, before a rectangular
     // mirror, a flat picture frame, or an unmatched body can take the same words.
-    if (isRoundFrame(prompt, materialOverride)) return withSwitchedSkin(buildRoundFrame(prompt, opts.sizeOverride), materialOverride);
+    if (!opts.noCompose && isRoundFrame(prompt, materialOverride)) return withSwitchedSkin(buildRoundFrame(prompt, opts.sizeOverride), materialOverride);
     // The head noun wins: a tote, caddy or trug is the carry box before a frame word in front of it (a sawbuck) can.
     const tote = realObjectKind(prompt, materialOverride);
     if (tote === "tote") return buildRealObject(prompt, tote, opts.sizeOverride, materialOverride);

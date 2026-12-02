@@ -14,14 +14,19 @@ const CRAFT = /popsicle|craft\s*sticks?|toothpicks?|skewers?|cardboard|chipboard
 /** A frame these words name is not this ring (a table, a bed, a window, a cold frame). */
 const OTHER = /\b(?:tables?|desks?|beds?|doors?|windows?|wheels?|clocks?|cabinets?|vanit(?:y|ies)|stools?|chairs?|benches|shel(?:f|ves)|bookcases?|swings?|gates?|decks?|sawhorses?|a-frames?|cold\s+frames?)\b/i;
 
+/** Words that may sit between "round" and "frame" (what the frame holds, its wood or its look). */
+const FRAME_WORDS = "(?:mirrors?|pictures?|photos?|posters?|art|prints?|wall|wood|wooden|oak|pine|walnut|maple|cherry|cedar|plywood|small|large|big|little|decorative|rustic|modern|simple|hanging)";
+
 /** True when the prompt asks for a round or circular frame (including a round mirror). */
 export function isRoundFrame(prompt: string, materialOverride?: string): boolean {
   const l = prompt.toLowerCase();
   if (!ROUND.test(l) || OTHER.test(l) || CRAFT.test(`${l} ${materialOverride ?? ""}`)) return false;
+  // "round over / round off" is an edge treatment, and a typed W x H is a rectangular frame.
+  if (/\bround[\s-]*(?:over|off)\b|\broundover\b/.test(l) || /\d\s*(?:x|×|by)\s*\d/.test(l)) return false;
   if (materialOverride && !/^lumber-|^plywood-/.test(materialOverride)) return false;
   if (/\b(?:picture|photo|poster|art|print|mirror|wall)\s+frames?\b/.test(l)) return true;
-  if (/\b(?:round|circular)\s+(?:\w+\s+){0,4}frames?\b/.test(l)) return true;
-  if (/\bframes?\b(?:\s+\w+){0,4}\s+(?:round|circular)\b/.test(l)) return true;
+  if (new RegExp(String.raw`\b(?:round|circular)\s+(?:${FRAME_WORDS}\s+){0,4}frames?\b`).test(l)) return true;
+  if (/\bframes?\s+for\s+(?:a\s+|an\s+|the\s+)?(?:round|circular)\s+(?:mirrors?|pictures?|photos?|posters?|prints?)\b/.test(l)) return true;
   if (/\b(?:round|circular)\s+mirrors?\b/.test(l) || /\bmirrors?\s+(?:that\s+is\s+|is\s+)?(?:round|circular)\b/.test(l)) return true;
   return false;
 }
@@ -32,9 +37,8 @@ export function roundFrameDiameter(prompt: string, size?: { width: number; heigh
   const said = (word: string) => {
     const m = prompt.match(new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(feet|foot|ft|inches|inch|in|"|')?\s+(?:${word})\b`, "i"));
     if (!m) return null;
-    const n = Number(m[1]);
-    if (!(n >= 4 && n < 400)) return null;
-    return /^(?:feet|foot|ft|')/i.test(m[2] ?? "") ? n * 12 : n;
+    const n = /^(?:feet|foot|ft|')/i.test(m[2] ?? "") ? Number(m[1]) * 12 : Number(m[1]);
+    return n >= 4 && n < 400 ? n : null;
   };
   return said("diameter|dia") ?? said("across") ?? 24;
 }
@@ -101,7 +105,8 @@ export function buildRoundFrame(prompt: string, size?: { width: number; height: 
     });
   }
   const backD = r16(D - band);
-  const glassD = r16(Math.max(band, D - 2 * band + 0.5));
+  // The glass sits inside the ring on the backer: under the flat-to-flat opening, with 1/8" play.
+  const glassD = Math.max(0.5, Math.floor((2 * Ri * Math.cos(Math.PI / n) - 0.125) * 16) / 16);
   const place = (p: Panel, dia: number) => ({ ...p, position: { ...p.position, x: r16((D - dia) / 2), z: r16((D - dia) / 2) } });
   panels.unshift(place(disc("Backer", "back", "plywood-1-4-4x8", backD, 0, 0.25), backD));
   const mirror = /\bmirrors?\b/i.test(prompt);
