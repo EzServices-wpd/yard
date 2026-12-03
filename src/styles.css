@@ -592,7 +592,9 @@
 
 /* Workspace keyboard: one visible focus ring on the dark ground (3:1 or better, not the browser default, which
    some engines draw dark-on-dark), and the skip link that shows only while it has focus. No motion. */
-body:has(#yard-main) :focus-visible:not(.yard-sheet-piece, main) { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+/* Text fields match :focus-visible on every mouse click and tap, so they keep their own focus:ring look (as on release):
+   the outline ring is for keyboard stops only. */
+body:has(#yard-main) :focus-visible:not(.yard-sheet-piece, main, textarea, [contenteditable], input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="color"], [type="file"], [type="image"])) { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .yard-skip { position: absolute; left: 0.5rem; top: 0.5rem; z-index: 60; transform: translateY(-300%); border-radius: 9999px; background: var(--color-accent); padding: 0.5rem 1rem; font-size: 0.875rem; color: var(--color-accent-fg); }
 .yard-skip:focus { transform: none; }
 /* The export dialog is a light sheet: its ring is the ink colour. */
