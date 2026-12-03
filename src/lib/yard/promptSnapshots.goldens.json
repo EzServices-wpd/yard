@@ -690,7 +690,7 @@
       "height": 36,
       "depth": 24
     },
-    "panels": 7,
+    "panels": 9,
     "instances": 0,
     "uniqueParts": [
       "Back apron",
@@ -699,6 +699,8 @@
       "Front apron",
       "Front left leg",
       "Front right leg",
+      "Left end apron",
+      "Right end apron",
       "Work top"
     ],
     "notesHead": [

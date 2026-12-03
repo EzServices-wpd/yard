@@ -994,20 +994,23 @@ describe("compile enforces the 1/4\" plywood rule", () => {
   });
 });
 
-describe("the potting-bench lower shelf stays a disclosed contradiction", () => {
-  it("keeps the glue note, the floating check, and the pin step, and does not declare a joint", () => {
+describe("the potting-bench lower shelf keeps its glue note and pin step", () => {
+  it("keeps the glue note and the pin step, the divider clears the floating check, and does not declare a joint", () => {
     offline(() => {
       const frame = roundTrip(FRAME, "frame-storage");
-      const parked = frame.graph.constraints.find((row) => row.id === "potting-shelf");
-      assert.match(parked?.detail ?? "", /glues and screws/i);
-      assert.match(parked?.detail ?? "", /floating/i);
-      assert.match(parked?.detail ?? "", /pin shelf/i);
-      assert.equal(frame.graph.constraints.find((row) => row.kind === "structure" && row.issues)?.issues?.some((issue) => issue.code === "floating" && /lower shelf/i.test(issue.part)), true);
+      assert.equal(frame.graph.constraints.find((row) => row.id === "potting-shelf"), undefined);
+      const issues = frame.graph.constraints.find((row) => row.kind === "structure" && row.issues)?.issues;
+      assert.equal(issues?.some((issue) => issue.code === "floating" && /lower shelf/i.test(issue.part)) ?? false, false);
       assert.ok(frame.plan.instructions.some((step) => /pin 1 adjustable shelf/i.test(step.title)));
       assert.ok(frame.project.notes.some((note) => /glue and screw it into the leg faces/i.test(note)));
       const shelf = frame.graph.parts.find((part) => part.role === "shelf")!;
       const shelfJoints = frame.graph.joints.filter((joint) => joint.a === shelf.id || joint.b === shelf.id);
-      assert.equal(shelfJoints.length, 0);
+      const divider = frame.graph.parts.find((part) => part.name === "Center divider");
+      assert.ok(divider);
+      assert.equal(shelfJoints.length, 1);
+      assert.equal(shelfJoints[0]?.basis, "contact");
+      assert.equal(shelfJoints[0]?.reviewedJoin, false);
+      assert.ok(shelfJoints[0]?.a === divider.id || shelfJoints[0]?.b === divider.id);
       assert.equal(frame.graph.joints.some((joint) => joint.reviewedJoin), false);
       assert.deepEqual(reviewedFastenerUses(frame.graph), []);
       assert.deepEqual(frame.compiled.buy.filter(isCarcassScrewLine), []);
@@ -1118,7 +1121,7 @@ describe("furniture screws come from reviewed joints", () => {
       assert.equal(oakScrew.name, bookScrew.name);
       assert.match(oakScrew.notes ?? "", /44 screws/);
       assert.equal(benchScrew.name, '#8 x 2-1/2" wood screws');
-      assert.match(benchScrew.notes ?? "", /28 screws/);
+      assert.match(benchScrew.notes ?? "", /43 screws/);
       assert.match(benchScrew.notes ?? "", /butt/);
       for (const row of [book, threeQuarter, half, oak]) {
         const back = row.graph.parts.find((part) => part.source === "panel" && part.type === "back");

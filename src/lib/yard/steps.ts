@@ -274,6 +274,8 @@ function spanDividerTalk(project: YardProject, dividers: Panel[], panels: Panel[
   const hosts = dividers.map(hostUnder).filter((h): h is Panel => !!h);
   const pinnedShelf = (h: Panel) => !wantsFixedGlueShelves(project) && h.type === "shelf" && !isFixedSpanShelf(h);
   const screwed = hosts.filter((h) => !pinnedShelf(h));
+  // A leg-frame divider stands on the floor. Nothing is under it, so the shelf sentence would name a shelf that is not there.
+  if (!screwed.length && !hosts.length && dividers.every((d) => d.position.y < 0.1)) return "";
   if (!screwed.length) return "Plumb each one on the shelf under it. The shelves stay on pins.";
   const kinds = [...new Set(screwed.map((h) => (h.type === "cleat" ? "cleat" : h.type === "bottom" ? "bottom" : h.type === "top" ? "top" : h.name.toLowerCase())))];
   return `Plumb each one on the part under it. ${stockThrough(project, `the ${kinds.join(" or ")} it stands on`)}`;
