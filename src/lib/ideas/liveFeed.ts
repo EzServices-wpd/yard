@@ -102,13 +102,17 @@ function authoredTitle(type: string): string | undefined {
   return authoredTitles.get(type);
 }
 
+const logName = new Map<string, { title: string; slug: string; aka?: string; aliases?: string[] }>();
 /**
  * Title and slug for a log-only type. The title is the header name of Yard's prompt, with measurements
  * removed and a count kept after a comma. A generic stand-in header ("Storage unit") does not replace
  * a real type name. The slug stays the build type when the title still slugifies to it; a renamed
- * title keeps the old slug as an alias.
+ * title keeps the old slug as an alias. Memoized by type and logged W×D×H.
  */
 export function logOnlyName(type: string, dims: IdeaCard["dims"]): { title: string; slug: string; aka?: string; aliases?: string[] } {
+  const key = dims ? `${type}:${dims.width}:${dims.depth}:${dims.height}` : `${type}:`;
+  const hit = logName.get(key);
+  if (hit) return hit;
   const plain = titleOf(type);
   const prompt = logCardPrompt(type, dims);
   const header = headerTitleFor(prompt);
@@ -124,7 +128,9 @@ export function logOnlyName(type: string, dims: IdeaCard["dims"]): { title: stri
   for (const s of aliases) rememberIdeaSlug(s, slug);
   if (slug !== type) rememberIdeaSlug(type, slug);
   const aka = formerNames(before, title, type);
-  return { title, slug, ...(aka ? { aka } : {}), ...(aliases.length ? { aliases } : {}) };
+  const out = { title, slug, ...(aka ? { aka } : {}), ...(aliases.length ? { aliases } : {}) };
+  logName.set(key, out);
+  return out;
 }
 
 /** The title a card of this type shows: the authored label, else the header name. */
@@ -156,6 +162,16 @@ const HELD_KEYS = new Set(
   (YARD_RECIPES as { recipes: { key: string; held?: string }[] }).recipes.filter((r) => r.held).map((r) => slugifyTitle(r.key)),
 );
 const builtInOk = new Map<string, boolean>();
+
+/** Catalog id a prompt actually builds. Memoized by the prompt. Material stocks skip the engine: stockNote ignores the id. */
+const materialOf = new Map<string, string>();
+function primaryMaterialOf(prompt: string): string | undefined {
+  const hit = materialOf.get(prompt);
+  if (hit !== undefined) return hit;
+  const id = generateFromPrompt(prompt).primaryMaterialId;
+  materialOf.set(prompt, id);
+  return id;
+}
 
 /** The spoken name now builds a real built-in: not the held recipe, and not a 1-part stub. */
 function realBuiltIn(type: string): boolean {
@@ -306,7 +322,7 @@ function cardFor(g: Group, curated: Map<string, IdeaCard>, graded: Set<string>, 
     // The tap is "<prompt> from <species>": the note names the size that tap really builds. A typed "1×4" in the tap would
     // read as a 1 ft × 4 ft size (a 48"-deep birdhouse, 8 boards), so the size stays in the note, never the prompt.
     const examplePrompt = variantPrompt(logCardPrompt(g.type, logged), stock);
-    const built = generateFromPrompt(examplePrompt).primaryMaterialId;
+    const built = isMaterialStock(stock) ? undefined : primaryMaterialOf(examplePrompt);
     return {
       slug: `${g.type}-${stock}`, buildType: g.type, title: variantTitle(named.title, stock), count: g.count, lastSeen: g.lastSeen, examplePrompt,
       recipeKey: null, dims: logged, ...sizeOf(drawing?.dims ?? logged), status: "new", stock: stockNote(stock, built), stockId: stock, variant: true, section: "Popular", drawing: null,
@@ -450,7 +466,7 @@ export function catalogCards(draw: DrawType = drawingForType): IdeaCard[] {
     const stockId = stockOfText(c.prompt);
     // A borrowed picture is this card's only when it is the same size the example prompt builds.
     const drawing = own ?? (shared && dimsAgree(shared.dims, c.dims) ? shared : null);
-    const built = stockId && !isMaterialStock(stockId) ? generateFromPrompt(c.prompt).primaryMaterialId : undefined;
+    const built = stockId && !isMaterialStock(stockId) ? primaryMaterialOf(c.prompt) : undefined;
     for (const a of c.aliases ?? []) if (!(a in (TWINS as Record<string, string>))) rememberIdeaSlug(a, c.buildType);
     return {
       slug: c.buildType, buildType: c.buildType, title: c.title, ...(c.aliases?.length ? { aliases: c.aliases } : {}),
