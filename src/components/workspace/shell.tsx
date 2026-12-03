@@ -32,7 +32,8 @@ import { PlanDrawer } from "@/components/workspace/plan-drawer";
 import { ExportDialog } from "@/components/workspace/export-dialog";
 import { WorkspaceCanvas } from "@/components/workspace/canvas";
 import { LavaLamp } from "@/components/workspace/lava-lamp";
-import { BenchTools } from "@/components/workspace/bench-tools";
+import { BenchTools, StageChips } from "@/components/workspace/bench-tools";
+import { PieceRemove } from "@/components/workspace/piece-remove";
 import { ShopDrawingSheet } from "@/components/workspace/shop-drawing-print";
 import { setShopDrawing, useShopDrawingOn } from "@/components/workspace/shop-drawing";
 import { hydrateYard, useYard } from "@/lib/yard/store";
@@ -69,6 +70,10 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
   const [promptDirty, setPromptDirty] = useState(true);
   const [trayOpen, setTrayOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // A tool that reframes the model (See inside, Open doors) folds the tray when it turns on, so the card never
+  // sits over it; its chips stay in the compact card. Opening More again while it runs is the user's call.
+  const staging = useYard((s) => s.explode || s.facesOpen);
+  useEffect(() => { if (staging) setTrayOpen(false); }, [staging]);
   const { user, isPending } = useCurrentUserState();
   const project = useYard((s) => s.project);
   const generate = useYard((s) => s.generate);
@@ -673,13 +678,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
                       {locked ? "Unlock" : "Lock"}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => deleteSelected()}
-                    className="shrink-0 rounded-full px-2.5 py-1 text-xs text-danger hover:bg-elevated"
-                  >
-                    Remove
-                  </button>
+                  <PieceRemove key={selectedId} onRemove={deleteSelected} />
                 </div>
               )}
               {showOffer && (
@@ -722,6 +721,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
                         >
                           Open the plan <ChevronRight className="size-4" aria-hidden />
                         </button>
+                        {pieceCount > 0 && !pending && <StageChips />}
                         <button
                           type="button"
                           aria-expanded={trayOpen}
