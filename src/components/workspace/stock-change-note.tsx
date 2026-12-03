@@ -24,7 +24,7 @@ export function StockChangeNote() {
         <div className="mt-2 flex items-start rounded-md border border-border bg-surface text-fg sm:max-w-md">
           <div className="min-w-0 flex-1 py-1.5 pl-3 text-xs leading-snug">
             <p className="font-medium">
-              {T.switched(c.stock)} · <span className="font-mono">{c.from} → {c.to}</span> {T.parts}
+              {T.switched(c.stock)} · <span className="font-mono">{c.from} → {c.to}</span> {T.parts(c.to)}
             </p>
             {c.added.length > 0 && <p className="mt-0.5 text-muted"><span className="text-fg">{T.added}:</span> {names(c.added)}</p>}
             {c.removed.length > 0 && <p className="mt-0.5 text-muted"><span className="text-fg">{T.removed}:</span> {names(c.removed)}</p>}

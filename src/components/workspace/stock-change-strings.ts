@@ -5,7 +5,8 @@ export const STOCK_CHANGE_TEXT = {
   switched: (stock: string) => `Switched to ${stock}`,
   added: "Added",
   removed: "Removed",
-  parts: "parts",
+  /** The count line ends on the new count, so "2 → 1 part" and "1 → 2 parts". */
+  parts: (n: number) => (n === 1 ? "part" : "parts"),
   undo: "Undo",
   dismiss: "Dismiss",
 };

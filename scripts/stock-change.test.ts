@@ -31,7 +31,7 @@ const { createRoot } = await import("react-dom/client");
 const { useYard } = await import("../src/lib/yard/store");
 const { MeasurePanel } = await import("../src/components/workspace/measure-panel");
 const { StockChangeNote } = await import("../src/components/workspace/stock-change-note");
-const { diffCutLists } = await import("../src/components/workspace/stock-change");
+const { diffCutLists, withStockChange } = await import("../src/components/workspace/stock-change");
 const press = (n: N | undefined) => { assert.ok(n, "button rendered"); const k = Object.keys(n).find((x) => x.startsWith("__reactProps"))!; React.act(() => (n as unknown as Record<string, { onClick: () => void }>)[k].onClick()); };
 
 function mount(prompt: string) {
@@ -98,4 +98,25 @@ test("a switch that keeps the same parts shows no note; Dismiss and a new build 
   React.act(() => { useYard.getState().generate("kitchen base cabinet 24 wide"); });
   assert.equal(noteText(host), "", "a new build clears");
   done();
+});
+
+test("the count line says '1 part', never '1 parts' (a switch can leave one piece)", () => {
+  const host = doc.appendChild(doc.createElement("div"));
+  const root = createRoot(host as unknown as HTMLElement);
+  React.act(() => root.render(React.createElement(StockChangeNote)));
+  const api = useYard.getState();
+  api.generate("cutting board"); api.makePlan();
+  const switchTo = (id: string) => React.act(() => withStockChange(() => { useYard.getState().generate("cutting board", id, undefined, { restock: true, keepView: true }); useYard.getState().makePlan(); }));
+  let sawOne = false;
+  for (const id of ["lumber-1x4-8", "plywood-3-4-4x8", "lumber-1x4-8", "plywood-3-4-4x8"]) {
+    const before = useYard.getState().plan!.totals.pieces;
+    switchTo(id);
+    const to = useYard.getState().plan!.totals.pieces;
+    const text = noteText(host);
+    if (to === before && !text) continue;
+    assert.match(text, new RegExp(`${before} → ${to} ${to === 1 ? "part" : "parts"}(?!s)`), `${before} → ${to}: ${text}`);
+    if (to === 1) sawOne = true;
+  }
+  assert.ok(sawOne, "a cutting board in sheet stock is one part, so the test reaches the singular");
+  React.act(() => root.unmount());
 });
