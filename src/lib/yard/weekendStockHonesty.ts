@@ -483,15 +483,24 @@ function envelopeOf(panels: Panel[]) {
   return { x: [Math.min(...b.map((q) => q.x0)), Math.max(...b.map((q) => q.x1))], y: [Math.min(...b.map((q) => q.y0)), Math.max(...b.map((q) => q.y1))], z: [Math.min(...b.map((q) => q.z0)), Math.max(...b.map((q) => q.z1))] } as Record<PosAxis, number[]>;
 }
 
-/** A face that thins keeps its outer face where it was: one on the far side of the envelope moves out. */
+/** A face that changes thickness keeps its outer face where it was: one on the far side of the envelope shifts with it. */
 function keepOuterFace(p: Panel, was: Panel, env: Record<PosAxis, number[]>): Panel {
   if (p.yaw || p.polygon) return p;
   const pos = { ...p.position };
   for (const [a, k] of AXES) {
     const d = was.size[k] - p.size[k];
-    if (d > 0.01 && Math.abs(was.position[a] + was.size[k] - env[a][1]) < 0.02) pos[a] = was.position[a] + d;
+    if (Math.abs(d) > 0.01 && Math.abs(was.position[a] + was.size[k] - env[a][1]) < 0.02) pos[a] = was.position[a] + d;
   }
   return { ...p, position: pos };
+}
+
+/**
+ * The thickness step the sheet carcase and a stock switch share. Outer faces stay put, and a part that
+ * met a face that moved still meets it, so a joint between two kept parts is the same joint.
+ */
+export function seatThickness(was: Panel[], now: Panel[]): Panel[] {
+  const outer = envelopeOf(was);
+  return refitInside(was, now.map((p, i) => keepOuterFace(p, was[i], outer)));
 }
 
 /** Inside parts that met a face that moved still meet it: they grow to the face's new inner side. */
@@ -539,14 +548,13 @@ export function applyExplicitSheetCarcase(project: YardProject, item: CatalogIte
   const thinPick = thick < 0.4;
   // A craft sheet is not plywood wearing a new name. Faces take that sheet's thickness.
   const craftSheet = item.category !== "sheet_goods";
-  const outer = envelopeOf(project.panels);
-  const panels = refitInside(project.panels, project.panels.map((p) => {
+  const panels = seatThickness(project.panels, project.panels.map((p) => {
     const id = p.materialId ?? "";
     // A picked sheet outside the sheet-good class is the stock of every panel.
     // A recipe post left on lumber is not a second stock the sentence named.
     if (craftSheet) {
       if (id === item.id) return p;
-      return keepOuterFace({ ...p, materialId: item.id, size: faceAtSheetThickness(p.size, thick) }, p, outer);
+      return { ...p, materialId: item.id, size: faceAtSheetThickness(p.size, thick) };
     }
     if (!/^plywood-/i.test(id)) return p;
     const long = Math.max(p.size.width, p.size.height, p.size.depth);
