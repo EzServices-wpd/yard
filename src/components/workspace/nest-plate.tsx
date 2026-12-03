@@ -39,7 +39,7 @@ export function NestPlate({
       <svg
         viewBox={`0 0 ${sw} ${sh}`}
         className="h-auto w-full"
-        role="img"
+        role={onPick ? "group" : "img"} // an img may not hold the pieces' buttons (nested-interactive)
         aria-label={label}
       >
         <rect x={0} y={0} width={sw} height={sh} className="fill-paper" stroke="#a08c6e" strokeWidth={0.35} />

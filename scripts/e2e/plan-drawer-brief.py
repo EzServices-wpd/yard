@@ -5,7 +5,7 @@ import json,sys,time
 from playwright.sync_api import sync_playwright
 DELAY=float(sys.argv[1]); W=int(sys.argv[2]); flow=sys.argv[3]
 body=json.load(open("scripts/e2e/house-brief.fixture.json"))[0]["body"]
-INIT="""window.__d=[];const t0=performance.now();const f=()=>{const open=!!document.querySelector('[data-yard-nest-hero],[data-yard-cut-progress]')||[...document.querySelectorAll('p')].some(p=>p.textContent==='Build plan');const busy=document.querySelector('[data-yard-primary]')?.dataset.yardPrimary;const s=(open?'OPEN':'closed')+'|'+busy;const l=window.__d[window.__d.length-1];if(!l||l.s!==s)window.__d.push({s,t:Math.round(performance.now()-t0)});requestAnimationFrame(f)};requestAnimationFrame(f);
+INIT="""window.__d=[];const t0=performance.now();const f=()=>{const open=!!document.querySelector('[data-yard-nest-hero],[data-yard-cut-progress]')||[...document.querySelectorAll('p,h2')].some(p=>p.textContent==='Build plan');const busy=document.querySelector('[data-yard-primary]')?.dataset.yardPrimary;const s=(open?'OPEN':'closed')+'|'+busy;const l=window.__d[window.__d.length-1];if(!l||l.s!==s)window.__d.push({s,t:Math.round(performance.now()-t0)});requestAnimationFrame(f)};requestAnimationFrame(f);
 window.addEventListener('yard-build-start',()=>window.__d.push({s:'SUBMIT',t:Math.round(performance.now()-t0)}));"""
 with sync_playwright() as p:
   b=p.chromium.launch(args=["--use-gl=swiftshader","--enable-unsafe-swiftshader"])

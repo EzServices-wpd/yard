@@ -147,8 +147,8 @@ export function ExportDialog({
   });
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[60] flex flex-col bg-paper text-ink">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-rule px-4 py-3 print:hidden">
+    <div role="dialog" aria-modal="true" aria-labelledby="yard-export-title" className="pointer-events-auto fixed inset-0 z-[60] flex flex-col bg-paper text-ink">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-rule px-4 py-3 print:hidden">
         <div className="min-w-0">
           <p className="truncate font-display text-lg text-ink">{headerTitle(project)}</p>
           <p className="text-xs text-ink-muted">
@@ -175,7 +175,7 @@ export function ExportDialog({
             <X className="size-4" />
           </button>
         </div>
-      </header>
+      </div>
 
       {moreOpen && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-paper px-4 py-2 print:hidden">
@@ -191,7 +191,7 @@ export function ExportDialog({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <article className="mx-auto max-w-2xl px-5 py-8 sm:px-8">
           <p className="text-xs uppercase tracking-[0.16em] text-ink-muted">Yard plan</p>
-          <h1 className="mt-2 font-display text-3xl tracking-tight text-ink">{headerTitle(project)}</h1>
+          <h1 id="yard-export-title" className="mt-2 font-display text-3xl tracking-tight text-ink">{headerTitle(project)}</h1>
           <p className="mt-2 font-mono text-sm tracking-tight text-ink">
             {sizeLine}
           </p>
@@ -260,7 +260,7 @@ export function ExportDialog({
               <table className="mt-3 w-full text-left text-sm">
                 <thead className="text-xs uppercase tracking-wider text-ink-muted">
                   <tr>
-                    <th className="py-1 font-medium"> </th>
+                    <td className="py-1 font-medium"> </td>
                     <th className="py-1 font-medium">Qty</th>
                     <th className="py-1 font-medium">Part</th>
                     <th className="py-1 font-medium">Size</th>

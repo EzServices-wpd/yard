@@ -350,6 +350,16 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
   return (
     <>
     <div className={`flex h-dvh flex-col bg-bg text-fg${shopDrawing ? " print:hidden" : ""}`} style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+      <a
+        href="#yard-main"
+        className="yard-skip"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById("yard-main")?.focus();
+        }}
+      >
+        Skip to the workbench
+      </a>
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2 sm:h-14 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
           <Link to="/" className="shrink-0">
@@ -475,6 +485,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
         </div>
       </header>
 
+      <main id="yard-main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       <PromptBar
         onBuilt={() => {
           // An open plan stays open across a new submit: it holds the last plan until the new build
@@ -866,6 +877,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           )}
         </BenchHost>
       </div>
+      </main>
 
       <PlanDrawer open={planOpen} onClose={() => setPlanOpen(false)} />
       {exportOpen && plan && (
