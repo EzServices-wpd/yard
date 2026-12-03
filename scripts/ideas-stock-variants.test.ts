@@ -74,6 +74,24 @@ test("near-miss: no stock without a named one; a bare board size, the legs, a pa
   assert.equal(stockOfRow({ stockId: "pvc", resultKey: "builtin:bookcase", prompt: "bookcase" }), "pvc");
 });
 
+test("a stock word that is a part, a street, a tree, a name, a fruit or syrup is not stock; the real uses still are", () => {
+  for (const q of [
+    "pvc door", "pvc trim", "bookcase with pvc cement", "shelf with pvc feet",
+    "Pine Street bench", "pine st bench", "my dog Pine", "a pine tree", "pine cone holder",
+    "ash tray", "ashtray", "cherry tomato planter", "maple syrup shelf",
+  ]) assert.equal(stockOfText(q), null, q);
+  for (const [q, id] of [
+    ["PVC pipe fort", "pvc"], ["pvc bookcase", "pvc"], ["bookcase from 3/4 inch PVC pipe", "pvc"], ["from ¾″ PVC", "pvc"],
+    ["pine bookcase", "pine"], ["pine 1x6 bookcase", "pine"], ["bookcase from pine 1× boards", "pine"], ["pine toolbox", "pine"],
+    ["ash bookcase", "ash"], ["from ash", "ash"], ["cherry bookcase", "cherry"], ["from cherry", "cherry"],
+    ["maple bookcase", "maple"], ["from maple", "maple"],
+  ] as const) assert.equal(stockOfText(q), id, q);
+  // A typed street or fruit does not become a variant, even when the engine led the result key with the species.
+  const f = feedOf([row("bench", "builtin:bench", 3), row("Pine Street bench", "builtin:pine-bench", 1), row("cherry tomato planter", "builtin:cherry-planter", 1)]);
+  assert.equal(cardsOf(f, "bench").filter((c) => c.variant || c.stockId === "pine").length, 0);
+  assert.equal((f.all ?? []).filter((c) => c.stockId === "cherry").length, 0);
+});
+
 test("a curated or recipe card's own stock is its type's plain card; another stock is a variant of it", () => {
   const goal = (f: ReturnType<typeof feedOf>) => cardsOf(f, "soccer-goal");
   const f = feedOf([row("goal", "recipe:pvc-soccer-goal", 6), row("pvc soccer goal", "recipe:pvc-soccer-goal", 2), row("soccer goal from pine boards", "builtin:pine-soccer-goal", 1)]);
