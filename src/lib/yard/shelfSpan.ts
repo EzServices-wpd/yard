@@ -995,6 +995,9 @@ export function withLegFrameBraces(project: YardProject): YardProject {
   const thick = haveX ? donor.size.depth : donor.size.width;
   const height = donor.size.height;
   const y = donor.position.y;
+  // The new piece butts the existing rails and is screwed through them into its end grain. Thin rails
+  // (3/4" board or sheet) cannot take that joint, so the frame keeps its rails as they are (still re-seated).
+  if (thick < 1.25) return { ...project, panels };
   const leftInner = Math.max(...legs.filter((p) => Math.abs(cx(p) - minX) < 2).map((p) => p.position.x + p.size.width));
   const rightInner = Math.min(...legs.filter((p) => Math.abs(cx(p) - maxX) < 2).map((p) => p.position.x));
   const backInner = Math.max(...legs.filter((p) => Math.abs(cz(p) - minZ) < 2).map((p) => p.position.z + p.size.depth));
