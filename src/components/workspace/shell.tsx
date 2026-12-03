@@ -337,7 +337,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
   );
   return (
     <>
-    <div className={`yard-ws flex h-dvh flex-col bg-bg text-fg${shopDrawing ? " print:hidden" : ""}`} style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+    <div className={`flex h-dvh flex-col bg-bg text-fg${shopDrawing ? " print:hidden" : ""}`} style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <a
         href="#yard-main"
         className="yard-skip"
