@@ -11,16 +11,17 @@ const names = (list: PartDelta[]) => {
 };
 
 /**
- * What a stock switch changed, as one small chip on the bench's top-left corner (the Stock panel closes on a new
- * build, so it cannot live there). The live region stays mounted and empty until there is something to say. Plain
- * text, no motion; Undo and Dismiss are 44 px targets.
+ * What a stock switch changed, as one small row under the prompt bar's controls. It sits in the flow, so it never covers
+ * the model (the Stock panel closes on a new build, so it cannot live there, and the bench top already holds the orbit
+ * hint). The live region stays mounted and empty until there is something to say. Plain text, no motion; Undo and
+ * Dismiss are 44 px targets.
  */
 export function StockChangeNote() {
   const c = useSyncExternalStore(subscribeStockChange, stockChangeNow, stockChangeNow);
   return (
     <div role="status" aria-live="polite" data-yard-stock-change={c ? "1" : undefined}>
       {c && (
-        <div className="absolute left-2 top-2 z-10 flex max-w-[min(26rem,calc(100%-1rem))] items-start rounded-md border border-border bg-surface/95 text-fg shadow-lg backdrop-blur">
+        <div className="mt-2 flex items-start rounded-md border border-border bg-surface text-fg sm:max-w-md">
           <div className="min-w-0 flex-1 py-1.5 pl-3 text-xs leading-snug">
             <p className="font-medium">
               {T.switched(c.stock)} · <span className="font-mono">{c.from} → {c.to}</span> {T.parts}

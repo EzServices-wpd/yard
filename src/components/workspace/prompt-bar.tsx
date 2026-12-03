@@ -5,6 +5,7 @@ import { CornerDownLeft } from "lucide-react";
 import { useYard } from "@/lib/yard/store";
 import { runYardPrompt } from "./run-prompt";
 import { BenchOptionsPanel, BenchOptionsToggle } from "./bench-options";
+import { StockChangeNote } from "./stock-change-note";
 
 /**
  * The bench's query bar. The only thing attached to it is one Options dropdown — material, size,
@@ -99,6 +100,7 @@ export function PromptBar({
           buttonRef={toggleRef}
         />
       </form>
+      <StockChangeNote />
       <BenchOptionsPanel
         open={optionsOpen}
         onClose={closeOptions}

@@ -2,7 +2,6 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { revealState, skipReveal, subscribeReveal } from "./reveal-clock";
-import { StockChangeNote } from "./stock-change-note";
 
 /**
  * The reveal's one status line and its ruler (UX plan item 1, direction A as the status line):
@@ -11,15 +10,6 @@ import { StockChangeNote } from "./stock-change-note";
  * size and absolutely placed, so it never moves the layout.
  */
 export function RevealStatus() {
-  return (
-    <>
-      <RevealLine />
-      <StockChangeNote />
-    </>
-  );
-}
-
-function RevealLine() {
   const r = useSyncExternalStore(subscribeReveal, revealState, revealState);
   useEffect(() => {
     if (!r.active) return;
