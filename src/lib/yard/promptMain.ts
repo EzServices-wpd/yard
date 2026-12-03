@@ -899,7 +899,7 @@ function engineCore(...args: Parameters<typeof generateRaw>): YardProject {
   // thickness into the new stock. A fresh build still stamps first, so a typed 1/2" sheet
   // takes the supports its own thickness needs.
   const body = pipeHouse(craftDisplay(stamped, args[0]), args[0]);
-  const spannedBody = spanned(stampStockThickness(body));
+  const spannedBody = spanned(stampStockThickness(body, !!args[1]));
   // A switch that leaves a span over this stock's limit keeps the same warning a fresh build shows.
   const openSpan = args[1] ? spanWarningNote(spannedBody) : null;
   const hasSpanNote = (spannedBody.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
@@ -947,9 +947,10 @@ function settleOnFloor(project: YardProject): YardProject {
 
 /**
  * Sheet faces take the picked stock thickness. A 1/2" sheet is not still cut at 3/4". Backer keeps its own stock.
- * The same seating the sheet carcase uses: outer faces stay, and a part that met one still meets it.
+ * The far face still thins in place (the drawing stays 1/4" under a typed width, row 298). On a switch, a part
+ * that met a face that moved is seated back against it, so the joint survives.
  */
-function stampStockThickness(project: YardProject): YardProject {
+function stampStockThickness(project: YardProject, reseat = false): YardProject {
   const item = getCatalogItem(project.primaryMaterialId);
   const thick = item?.dims.thickness;
   if (!thick || Math.abs(thick - 0.75) < 0.02 || !project.panels.length) return project;
@@ -963,7 +964,9 @@ function stampStockThickness(project: YardProject): YardProject {
     return { ...panel, size: { ...size, [thin]: thick } };
   });
   if (!changed) return project;
-  return { ...project, panels: seatThickness(project.panels, panels) };
+  // Under 1/2" the thin-sheet path owns the switch: seating those faces would stand supports under a top that stays glue.
+  const seat = reseat && thick >= 0.4;
+  return { ...project, panels: seat ? seatThickness(project.panels, panels, false) : panels };
 }
 
 /**

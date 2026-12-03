@@ -498,9 +498,10 @@ function keepOuterFace(p: Panel, was: Panel, env: Record<PosAxis, number[]>): Pa
  * The thickness step the sheet carcase and a stock switch share. Outer faces stay put, and a part that
  * met a face that moved still meets it, so a joint between two kept parts is the same joint.
  */
-export function seatThickness(was: Panel[], now: Panel[]): Panel[] {
-  const outer = envelopeOf(was);
-  return refitInside(was, now.map((p, i) => keepOuterFace(p, was[i], outer)));
+export function seatThickness(was: Panel[], now: Panel[], holdOuter = true): Panel[] {
+  const outer = holdOuter ? envelopeOf(was) : null;
+  const seated = outer ? now.map((p, i) => keepOuterFace(p, was[i], outer)) : now;
+  return refitInside(was, seated);
 }
 
 /** Inside parts that met a face that moved still meet it: they grow to the face's new inner side. */
