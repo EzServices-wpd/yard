@@ -307,11 +307,11 @@ function PlanBody({
   const hasIssues = plan.feasibility.issues.length > 0;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 flex justify-end print:static print:bg-paper print:text-ink">
+    <aside aria-labelledby="yard-plan-title" className="pointer-events-none fixed inset-0 z-50 flex justify-end print:static print:bg-paper print:text-ink">
       <div className="pointer-events-auto flex h-full w-full max-w-md flex-col border-l border-border bg-surface shadow-2xl sm:max-w-xl print:max-w-none print:border-0 print:bg-paper">
         <div className="flex items-center justify-between border-b border-border px-5 py-4 print:hidden">
           <div>
-            <p className="font-display text-xl text-fg">Build plan</p>
+            <h2 id="yard-plan-title" className="font-display text-xl text-fg">Build plan</h2>
             <p className={`mt-0.5 text-xs ${tone}`}>{plan.feasibility.summary}</p>
             {plan.effort && (
               <p className="mt-1 text-[11px] text-faint">
@@ -365,7 +365,7 @@ function PlanBody({
               <table className="mt-3 w-full text-left text-xs">
                 <thead className="text-faint">
                   <tr>
-                    <th className="py-1 font-medium"> </th>
+                    <td className="py-1 font-medium"> </td>
                     <th className="py-1 font-medium">Qty</th>
                     <th className="py-1 font-medium">Part</th>
                     <th className="py-1 font-medium">Size</th>
@@ -696,6 +696,6 @@ function PlanBody({
         </div>
       </div>
       {exportOpen && <ExportDialog project={project} plan={plan} onClose={() => setExportOpen(false)} />}
-    </div>
+    </aside>
   );
 }
