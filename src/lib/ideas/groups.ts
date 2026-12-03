@@ -34,10 +34,15 @@ export const groupOf = (buildType: string): string | undefined => {
 /** Hand-picked (Chief 10-26): checked, drawn builds that show what Yard does. A missing or unchecked one is skipped. */
 export const FEATURED = ["eiffel-tower", "bathroom-pocket-vanity", "bridge", "abacus", "bunk-bed"];
 
-/** The stock a card names ("from popsicle sticks" → "Popsicle sticks"); null when its note is not a stock. */
+/** The stock a card names ("from popsicle sticks" → "Popsicle sticks"); null when its note is not a stock.
+ * A species plus member size ("from pine 2×4") chips as the species ("Pine"), one chip per species, not per board size.
+ */
 export function stockOf(c: Pick<IdeaCard, "stock">): string | null {
   const m = /^from (.+)$/.exec(c.stock ?? "");
-  return m ? m[1][0].toUpperCase() + m[1].slice(1) : null;
+  if (!m) return null;
+  const sized = /^([a-z][a-z-]*)(?:\s+\d+×(?:\d+| boards))?$/i.exec(m[1]);
+  if (sized) return sized[1][0].toUpperCase() + sized[1].slice(1);
+  return m[1][0].toUpperCase() + m[1].slice(1);
 }
 
 export type Group = { id: string; title: string; line: string; cards: IdeaCard[] };

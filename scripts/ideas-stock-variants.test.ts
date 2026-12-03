@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { curatedFeed, searchCards, searchPool, type DrawingRef, type IdeaCard } from "../src/lib/ideas/feed";
 import { TEST_CUTOFF, feedViolations, groupRows, liveFeed, publicRows, typeKey } from "../src/lib/ideas/liveFeed";
 import { stockOfText, stockOfRow, stockNote, variantPrompt, variantTitle, recipeStockNote } from "../src/lib/ideas/stockId";
-import { withStock } from "../src/lib/ideas/groups";
+import { stockOf, withStock } from "../src/lib/ideas/groups";
 import { logKey, type IdeasSnapshot, type SnapshotRow } from "../src/lib/yard/ideaLog";
 import { recordFromPrompt } from "../src/lib/yard/ideaLog.server";
 import { generateFromPrompt } from "../src/lib/yard/promptMain";
@@ -30,8 +30,8 @@ test("pine toolbox is its own card beside toolbox; typeKey still folds the stock
   const f = feedOf([row("toolbox", "builtin:toolbo", 5), row("pine toolbox", "builtin:pine-toolbo", 2)]);
   const [plain, pine] = cardsOf(f, "toolbox");
   assert.deepEqual([plain.stockId, plain.variant, plain.count], [undefined, undefined, 5]);
-  assert.deepEqual([pine.stockId, pine.variant, pine.count, pine.title, pine.stock, pine.slug, pine.drawing], ["pine", true, 2, "Pine toolbox", "from pine 1× boards", "toolbox-pine", null]);
-  assert.match(pine.examplePrompt, /from pine 1× boards$/);
+  assert.deepEqual([pine.stockId, pine.variant, pine.count, pine.title, pine.stock, pine.slug, pine.drawing], ["pine", true, 2, "Pine toolbox", "from pine 1×6", "toolbox-pine", null]);
+  assert.match(pine.examplePrompt, /from pine 1×6$/);
   assert.deepEqual(feedViolations(f), []);
   // Variants are rows (All ideas, search, See all), never a picture section card.
   assert.ok(!f.sections.some((s) => s.cards.some((c) => c.variant)));
@@ -46,7 +46,7 @@ test("plywood, pine and PVC bookcase: the plain card holds plywood; pine and PVC
   const cards = cardsOf(feedOf(rows), "bookcase");
   assert.deepEqual(cards.map((c) => [c.stockId ?? null, c.count]), [[null, 11], ["pine", 4], ["pvc", 1]]);
   assert.deepEqual(cards.slice(1).map((c) => c.title), ["Pine bookcase", "PVC bookcase"]);
-  assert.deepEqual(cards.slice(1).map((c) => c.stock), ["from pine 1× boards", "from ¾″ PVC"]);
+  assert.deepEqual(cards.slice(1).map((c) => c.stock), ["from pine 1×4", "from ¾″ PVC"]);
   assert.equal(new Set(cards.map((c) => c.slug)).size, 3);
 });
 
@@ -76,9 +76,9 @@ test("near-miss: no stock without a named one; a bare board size, the legs, a pa
 test("a curated or recipe card's own stock is its type's plain card; another stock is a variant of it", () => {
   const goal = (f: ReturnType<typeof feedOf>) => cardsOf(f, "soccer-goal");
   const f = feedOf([row("goal", "recipe:pvc-soccer-goal", 6), row("pvc soccer goal", "recipe:pvc-soccer-goal", 2), row("soccer goal from pine boards", "builtin:pine-soccer-goal", 1)]);
-  assert.deepEqual(goal(f).map((c) => [c.stockId ?? null, c.stock ?? null, c.count, c.variant ?? false]), [["pvc", "from ¾″ PVC", 8, false], ["pine", "from pine 1× boards", 1, true]]);
+  assert.deepEqual(goal(f).map((c) => [c.stockId ?? null, c.stock ?? null, c.count, c.variant ?? false]), [["pvc", "from ¾″ PVC", 8, false], ["pine", "from pine", 1, true]]);
   assert.ok(withStock(f.all!, "¾″ PVC").some((c) => c.buildType === "soccer-goal" && !c.variant), "PVC Soccer Goal is under the PVC chip");
-  assert.equal(withStock(f.all!, "Pine 1× boards").length, 1);
+  assert.equal(withStock(f.all!, "Pine").length, 1);
   // Only pine rows for a curated popsicle card: the curated card stays the type's card, pine is its variant.
   const eiffel = cardsOf(feedOf([row("pine eiffel tower", "builtin:pine-eiffel-tower", 3)]), "eiffel-tower");
   assert.deepEqual(eiffel.map((c) => [c.stockId, c.variant ?? false, c.count]), [["pine", true, 3], ["popsicle", false, 0]]);
@@ -146,3 +146,88 @@ test("the log: stockId is written and keyed only when a stock is named, so every
   assert.equal(variantTitle("PVC soccer goal", "pvc"), "PVC soccer goal");
   assert.equal(variantTitle("Soccer goal", "pine"), "Pine soccer goal");
 });
+
+test("stockNote follows the build's catalog stock, never a fixed 1× suffix", () => {
+  assert.equal(stockNote("pine", "lumber-2x4-8"), "from pine 2×4");
+  assert.equal(stockNote("oak", "lumber-2x4-8"), "from oak 2×4");
+  assert.equal(stockNote("cedar", "lumber-1x6-8"), "from cedar 1×6");
+  assert.equal(stockNote("walnut", "lumber-2x6-8"), "from walnut 2×6");
+  assert.equal(stockNote("pine"), "from pine");
+  assert.equal(stockNote("walnut"), "from walnut");
+  assert.equal(stockNote("pvc"), "from ¾″ PVC");
+  assert.equal(stockNote("pvc", "lumber-2x4-8"), "from ¾″ PVC");
+  assert.equal(stockNote("plywood"), "from ¾″ plywood");
+  assert.equal(stockNote("popsicle"), "from popsicle sticks");
+  assert.equal(stockOfText("sawhorse from pine 2×4"), "pine");
+  assert.equal(stockOfText(variantPrompt("sawhorse", "pine", "lumber-2x4-8")), "pine");
+  // Near-miss: a bare size still is not a named stock; the old 1× boards suffix is gone.
+  assert.equal(stockOfText("sawhorse from 2x4"), null);
+  assert.equal(stockNote("pine"), "from pine");
+  assert.notEqual(stockNote("pine"), "from pine 1× boards");
+});
+
+test("stock chips: one chip per species, whatever member size the note names", () => {
+  assert.equal(stockOf({ stock: "from pine 2×4" }), "Pine");
+  assert.equal(stockOf({ stock: "from pine 1×6" }), "Pine");
+  assert.equal(stockOf({ stock: "from cedar 1×4" }), "Cedar");
+  assert.equal(stockOf({ stock: "from pine" }), "Pine");
+  assert.equal(stockOf({ stock: "from 2×4" }), "2×4");
+  assert.equal(stockOf({ stock: "from 1×6" }), "1×6");
+  assert.equal(stockOf({ stock: "from popsicle sticks" }), "Popsicle sticks");
+  assert.equal(stockOf({ stock: "from ¾″ PVC" }), "¾″ PVC");
+  assert.equal(stockOf({ stock: "for a 36 × 48 double-hung" }), null);
+  const f = feedOf([
+    row("sawhorse", "builtin:sawhorse"), row("pine sawhorse", "builtin:pine-sawhorse"),
+    row("birdhouse", "builtin:birdhouse"), row("pine birdhouse", "builtin:pine-birdhouse"),
+  ]);
+  assert.ok(withStock(f.all!, "Pine").some((c) => c.slug === "sawhorse-pine"));
+  assert.ok(withStock(f.all!, "Pine").some((c) => c.slug === "birdhouse-pine"));
+  assert.equal(withStock(f.all!, "Pine 1× boards").length, 0);
+  assert.equal(withStock(f.all!, "Pine 2×4").length, 0);
+});
+
+test("a pine sawhorse card names 2×4, the stock the tap actually builds", () => {
+  const f = feedOf([row("sawhorse", "builtin:sawhorse"), row("pine sawhorse", "builtin:pine-sawhorse")]);
+  const pine = cardsOf(f, "sawhorse").find((c) => c.variant);
+  assert.equal(pine?.stock, "from pine 2×4");
+  assert.match(pine!.examplePrompt, /from pine 2×4$/);
+  assert.equal(offline(() => generateFromPrompt(pine!.examplePrompt).primaryMaterialId), "lumber-2x4-8");
+  const cedar = cardsOf(feedOf([row("birdhouse", "builtin:birdhouse"), row("cedar birdhouse", "builtin:cedar-birdhouse")]), "birdhouse").find((c) => c.variant);
+  assert.equal(cedar?.stock, "from cedar 1×4");
+  assert.equal(offline(() => generateFromPrompt(cedar!.examplePrompt).primaryMaterialId), "lumber-1x4-8");
+});
+
+test("every stock-labelled Ideas card's note matches the tap's primary stock", () => {
+  const f = feedOf([
+    row("sawhorse", "builtin:sawhorse"), row("pine sawhorse", "builtin:pine-sawhorse"),
+    row("birdhouse", "builtin:birdhouse"), row("pine birdhouse", "builtin:pine-birdhouse"), row("cedar birdhouse", "builtin:cedar-birdhouse"),
+    row("nightstand", "builtin:nightstand"), row("pine nightstand", "builtin:pine-nightstand"),
+    row("picture frame", "builtin:picture-frame"), row("pine picture frame", "builtin:pine-picture-frame"),
+    row("toolbox", "builtin:toolbo"), row("pine toolbox", "builtin:pine-toolbo"),
+    row("bookcase", "builtin:bookcase"), row("oak bookcase", "builtin:oak-bookcase"), row("walnut bookcase", "builtin:walnut-bookcase"),
+    row("goal", "recipe:pvc-soccer-goal"),
+    row("bridge", "builtin:bridge"),
+  ]);
+  const cards = f.all ?? [];
+  const labelled = cards.filter((c) => c.stockId);
+  assert.ok(labelled.length >= 8, `${labelled.length} stock-labelled cards`);
+  const oldNote = (id: string) => {
+    const mat: Record<string, string> = { plywood: "from ¾″ plywood", pvc: "from ¾″ PVC", jumbo: "from jumbo craft sticks", popsicle: "from popsicle sticks", straws: "from drinking straws", skewers: "from bamboo skewers", dowel: "from dowels", cardboard: "from cardboard" };
+    return mat[id] ?? `from ${id} 1× boards`;
+  };
+  const changed: string[] = [];
+  for (const c of labelled) {
+    const built = offline(() => generateFromPrompt(c.examplePrompt).primaryMaterialId);
+    const want = stockNote(c.stockId!, built);
+    assert.equal(c.stock, want, `${c.slug}: note "${c.stock}" vs ${built}`);
+    const before = oldNote(c.stockId!);
+    if (c.stock !== before) changed.push(`${c.slug}: "${before}" → "${c.stock}" because the tap builds ${built}`);
+  }
+  assert.ok(changed.some((l) => l.startsWith("sawhorse-pine:")), changed.join("\n"));
+  // Novel species on a bookcase: oak and walnut notes follow their 1×4 primary, not a 1× boards suffix.
+  const oak = cardsOf(f, "bookcase").find((c) => c.stockId === "oak");
+  const walnut = cardsOf(f, "bookcase").find((c) => c.stockId === "walnut");
+  assert.equal(oak?.stock, "from oak 1×4");
+  assert.equal(walnut?.stock, "from walnut 1×4");
+});
+

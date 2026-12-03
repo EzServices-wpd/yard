@@ -18,6 +18,7 @@ const MATERIALS = [
   { id: "cardboard", word: "Cardboard", note: "from cardboard", re: /\bcardboard\b/i },
 ];
 const species = (id: string) => NAMED_LUMBER_SPECIES.find((s) => s.id === id);
+export const isMaterialStock = (id: string) => MATERIALS.some((m) => m.id === id);
 
 /** A named lumber species leading a result key is the stock, not the object: "pine-toolbo" is a toolbox in pine. */
 export const SPECIES_LEAD = new RegExp(`^(?:${NAMED_LUMBER_SPECIES.map((s) => s.id).join("|")})-(?=[a-z])`);
@@ -35,13 +36,23 @@ export function stockOfRow(r: { stockId?: string; resultKey: string; prompt?: st
   return r.stockId ?? SPECIES_LEAD.exec(r.resultKey.replace(/^[a-z]+:/, ""))?.[0].slice(0, -1) ?? stockOfText(r.prompt ?? "");
 }
 
-/** "from pine 1× boards", "from ¾″ PVC". */
-export const stockNote = (id: string): string => MATERIALS.find((m) => m.id === id)?.note ?? `from ${(species(id)?.display ?? id).toLowerCase()} 1× boards`;
+/** "from pine 2×4", "from ¾″ PVC". A species note uses the build's catalog stock, never a fixed "1× boards". */
+const lumberSize = (catalogId?: string): string | null => {
+  const m = /^lumber-(\d)x(\d+)-/.exec(catalogId ?? "");
+  return m ? `${m[1]}×${m[2]}` : null;
+};
+export const stockNote = (id: string, catalogId?: string): string => {
+  const mat = MATERIALS.find((m) => m.id === id);
+  if (mat) return mat.note;
+  const name = (species(id)?.display ?? id).toLowerCase();
+  const size = lumberSize(catalogId);
+  return size ? `from ${name} ${size}` : `from ${name}`;
+};
 /** The stock a card's own "from ..." note names (a bare size or a window note names none). */
 export const idOfNote = (note?: string): string | null => MATERIALS.find((m) => m.note === note)?.id ?? null;
 
 /** Yard's own prompt with the stock named: any stock clause it already had is replaced, never stacked. */
-export const variantPrompt = (prompt: string, id: string): string => `${prompt.replace(/\s+(?:from|out of|made of)\s+.*$/i, "")} ${stockNote(id)}`;
+export const variantPrompt = (prompt: string, id: string, catalogId?: string): string => `${prompt.replace(/\s+(?:from|out of|made of)\s+.*$/i, "")} ${stockNote(id, catalogId)}`;
 
 /** "Pine bookcase", "PVC fort": the stock word, then the type's title in lower case (an acronym keeps its capitals). */
 export function variantTitle(title: string, id: string): string {
@@ -51,6 +62,6 @@ export function variantTitle(title: string, id: string): string {
 
 /** A recipe's catalog stock as the card's note: "lumber-1x6-8" → "from 1×6"; null for a stock Ideas names no chip for. */
 export function recipeStockNote(catalogId?: string): string | null {
-  const lumber = /^lumber-(\d)x(\d+)-/.exec(catalogId ?? "");
-  return lumber ? `from ${lumber[1]}×${lumber[2]}` : catalogId === "pvc-3-4-sch40" ? stockNote("pvc") : catalogId === "plywood-3-4-4x8" ? stockNote("plywood") : null;
+  const size = lumberSize(catalogId);
+  return size ? `from ${size}` : catalogId === "pvc-3-4-sch40" ? stockNote("pvc") : catalogId === "plywood-3-4-4x8" ? stockNote("plywood") : null;
 }
