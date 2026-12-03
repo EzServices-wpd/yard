@@ -11,6 +11,7 @@ import { useYard } from "@/lib/yard/store";
 import { buildIdOf } from "@/lib/feedback/buildId";
 import { sendEvent } from "@/lib/feedback/sendEvent";
 import { STORES } from "@/lib/feedback/events";
+import { typicalPrice } from "./typical-price";
 
 // ── "Also at" store links: part of the Buy list (they render only on its rows) ──
 /**
@@ -183,6 +184,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
       <ul className="mt-3 space-y-3">
         {plan.bom.map((b, i) => {
           const c = inCart.get(i);
+          const typical = typicalPrice(b.offers);
           return (
             <li key={i} className="border-b border-rule/60 pb-3 last:border-0">
               <div className="flex items-start justify-between gap-3">
@@ -205,7 +207,31 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                   <p className="shrink-0 font-mono text-xs text-muted">{usd(b.estimatedCost)}</p>
                 )}
               </div>
-              {b.offers && b.offers.length > 0 ? (
+              {typical && b.offers ? (
+                <div className="mt-2" data-yard-typical-price="1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-fg">Typical price</span>
+                    <span className="shrink-0 font-mono text-xs text-muted">{`${typical.packsNeeded} × ${usd(typical.packPrice)} · ${usd(typical.unitPrice)}/ea`}</span>
+                  </div>
+                  <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted">
+                    <span className="text-faint">Search</span>
+                    {b.offers.map((o) => (
+                      <a
+                        key={o.href}
+                        href={outboundHref(o.href, undefined, BUY_SUB_ID)}
+                        target={OUTBOUND_TARGET}
+                        rel={OUTBOUND_REL}
+                        className="inline-flex min-h-11 items-center px-2 underline-offset-2 hover:text-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg/30"
+                        data-yard-shop={o.retailer}
+                        data-yard-affiliate={outboundIsAffiliate(o.href) ? "1" : "0"}
+                        data-yard-best="0"
+                      >
+                        {o.label}
+                      </a>
+                    ))}
+                  </p>
+                </div>
+              ) : b.offers && b.offers.length > 0 ? (
                 <ul className="mt-2 space-y-1">
                   {b.offers.map((o) => (
                     <li key={o.href} className="flex items-baseline justify-between gap-2">
