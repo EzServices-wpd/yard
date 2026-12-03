@@ -49,10 +49,6 @@ export function BenchTools({
   bare?: boolean;
 }) {
   const project = useYard((s) => s.project);
-  const explode = useYard((s) => s.explode);
-  const setExplode = useYard((s) => s.setExplode);
-  const facesOpen = useYard((s) => s.facesOpen);
-  const setFacesOpen = useYard((s) => s.setFacesOpen);
   const camera = useYard((s) => s.camera);
   const setCamera = useYard((s) => s.setCamera);
   const orbited = useYard((s) => s.orbited);
@@ -60,15 +56,13 @@ export function BenchTools({
   const { label: stockLabel, wire, offersStock } = useStockLabel();
   const [shown, setShown] = useBenchToolsShown();
 
-  const faceKinds = operateFaceKinds(project.panels);
-  const hasFaces = hasOperableFaces(faceKinds);
-  const operateLabel = operateFacesLabel(facesOpen, faceKinds);
-  const doorsOnly = faceKinds.doors > 0 && faceKinds.drawers === 0 && faceKinds.lids === 0;
   const camIdx = Math.max(0, CAMERA_ORDER.indexOf(camera));
   const nextCam = CAMERA_ORDER[(camIdx + 1) % CAMERA_ORDER.length];
   const built = project.panels.length > 0 || project.instances.length > 0;
   const pocketish = Boolean(project.pocket ?? project.recastFrom?.pocket);
   const sizeLabel = pocketish ? "The hole" : built ? "Size" : "Measure";
+  // See inside / Open doors ride in the compact card (StageChips), so the tray only keeps them for a shown-only build.
+  const stageInCard = !project.displayOnly;
 
   if (!shown) {
     return (
@@ -113,29 +107,7 @@ export function BenchTools({
           tool="stock"
         />
         )}
-        <ToolBtn
-          icon={<Eye className="size-4" aria-hidden />}
-          label="See inside"
-          on={explode}
-          pressed={explode}
-          onClick={() => setExplode(!explode)}
-          tool="inside"
-        />
-        {hasFaces && (
-          <ToolBtn
-            icon={
-              doorsOnly ? (
-                facesOpen ? <DoorClosed className="size-4" aria-hidden /> : <DoorOpen className="size-4" aria-hidden />
-              ) : (
-                <PanelTopOpen className="size-4" aria-hidden />
-              )
-            }
-            label={operateLabel}
-            on={facesOpen}
-            onClick={() => setFacesOpen(!facesOpen)}
-            tool="operate"
-          />
-        )}
+        {!stageInCard && <StageButtons />}
         <ToolBtn
           icon={<Ruler className="size-4" aria-hidden />}
           label={sizeLabel}
@@ -181,6 +153,58 @@ export function BenchTools({
   );
 }
 
+/** The two tools that reframe the model (See inside, Open doors/drawers/lids): the same buttons wherever they sit. */
+function StageButtons({ compact = false }: { compact?: boolean }) {
+  const panels = useYard((s) => s.project.panels);
+  const explode = useYard((s) => s.explode);
+  const setExplode = useYard((s) => s.setExplode);
+  const facesOpen = useYard((s) => s.facesOpen);
+  const setFacesOpen = useYard((s) => s.setFacesOpen);
+  const faceKinds = operateFaceKinds(panels);
+  const doorsOnly = faceKinds.doors > 0 && faceKinds.drawers === 0 && faceKinds.lids === 0;
+  return (
+    <>
+      <ToolBtn
+        icon={<Eye className="size-4" aria-hidden />}
+        label="See inside"
+        on={explode}
+        pressed={explode}
+        onClick={() => setExplode(!explode)}
+        tool="inside"
+        compact={compact}
+      />
+      {hasOperableFaces(faceKinds) && (
+        <ToolBtn
+          icon={
+            doorsOnly ? (
+              facesOpen ? <DoorClosed className="size-4" aria-hidden /> : <DoorOpen className="size-4" aria-hidden />
+            ) : (
+              <PanelTopOpen className="size-4" aria-hidden />
+            )
+          }
+          label={operateFacesLabel(facesOpen, faceKinds)}
+          on={facesOpen}
+          onClick={() => setFacesOpen(!facesOpen)}
+          tool="operate"
+          compact={compact}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * See inside / Open doors on the compact card, never in the tray: a tool that reframes the model folds the tray
+ * (shell.tsx), so its own switch must stay reachable without it. Icon only: a phone's card row has no room for labels.
+ */
+export function StageChips() {
+  return (
+    <div className="flex shrink-0 items-center gap-0.5">
+      <StageButtons compact />
+    </div>
+  );
+}
+
 function ToolBtn({
   icon,
   label,
@@ -191,6 +215,7 @@ function ToolBtn({
   accent,
   onClick,
   tool,
+  compact = false,
 }: {
   icon: ReactNode;
   label: string;
@@ -201,6 +226,8 @@ function ToolBtn({
   accent?: boolean;
   onClick: () => void;
   tool: string;
+  /** Icon only (the label stays for screen readers and as the tooltip). */
+  compact?: boolean;
 }) {
   return (
     <button
@@ -209,13 +236,13 @@ function ToolBtn({
       onClick={onClick}
       aria-pressed={pressed}
       aria-label={ariaLabel}
-      title={title}
-      className={`flex min-h-11 min-w-[3.25rem] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-[10px] leading-tight sm:min-w-0 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs ${
+      title={title ?? (compact ? label : undefined)}
+      className={`flex min-h-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] leading-tight sm:flex-row sm:gap-1.5 sm:text-xs ${compact ? "min-w-11 px-0" : "min-w-[3.25rem] px-1.5 sm:min-w-0 sm:px-3"} ${
         on ? "bg-elevated text-fg ring-1 ring-fg/25" : accent ? "text-accent hover:bg-elevated" : "text-muted hover:bg-elevated hover:text-fg"
       }`}
     >
       {icon}
-      <span className="whitespace-nowrap">{label}</span>
+      <span className={`whitespace-nowrap ${compact ? "sr-only" : ""}`}>{label}</span>
     </button>
   );
 }
