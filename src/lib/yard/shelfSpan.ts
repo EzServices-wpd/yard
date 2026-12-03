@@ -115,24 +115,54 @@ function flatShelf(panel: Panel): boolean {
   return t >= 0.4 && t <= 2 && Math.abs(panel.size.height - t) < 0.08;
 }
 
-/** Both ends of the plate meet an upright or bay divider, so this is a housed carcass shelf, not a tabletop. */
+const LEG_NAME = /\b(?:leg|post)s?\b/i;
+
+/** One end of the plate lands on this upright's face. */
+function endMeets(plate: Panel, q: Panel, edge: number, side: 0 | 1): boolean {
+  const { y, z } = plate.position;
+  const { height: h, depth: d } = plate.size;
+  const face = side === 0 ? q.position.x + q.size.width : q.position.x;
+  if (Math.abs(face - edge) > 0.45) return false;
+  const oy = overlap(y, y + h, q.position.y, q.position.y + q.size.height);
+  const oz = overlap(z, z + d, q.position.z, q.position.z + q.size.depth);
+  if (oz < d * 0.4) return false;
+  if (oy >= h - 0.08) return true;
+  // A fixed shelf's inner end is carried by the divider that stands on it and runs up to the top.
+  return isFixedSpanShelf(plate) && Math.abs(q.position.y - (y + h)) <= 0.35 && q.size.height >= h - 0.02;
+}
+
+/**
+ * Both ends of the plate meet an upright or bay divider, so this is a housed carcass shelf, not a tabletop.
+ * A shelf whose ends meet the legs of a leg frame is housed the same way: the span rule is the carcass rule.
+ */
 function housed(plate: Panel, panels: Panel[]): boolean {
-  const { x, y, z } = plate.position;
-  const { width: w, height: h, depth: d } = plate.size;
-  const members = panels.filter((q) => (q.type === "upright" || q.type === "divider") && !/\b(?:leg|post)s?\b/i.test(q.name));
-  if (members.filter((q) => q.type === "upright").length < 2) return false;
-  const meet = (edge: number, side: 0 | 1) =>
-    members.some((q) => {
-      const face = side === 0 ? q.position.x + q.size.width : q.position.x;
-      if (Math.abs(face - edge) > 0.45) return false;
-      const oy = overlap(y, y + h, q.position.y, q.position.y + q.size.height);
-      const oz = overlap(z, z + d, q.position.z, q.position.z + q.size.depth);
-      if (oz < d * 0.4) return false;
-      if (oy >= h - 0.08) return true;
-      // A fixed shelf's inner end is carried by the divider that stands on it and runs up to the top.
-      return isFixedSpanShelf(plate) && Math.abs(q.position.y - (y + h)) <= 0.35 && q.size.height >= h - 0.02;
-    });
-  return meet(x, 0) && meet(x + w, 1);
+  const { x } = plate.position;
+  const w = plate.size.width;
+  const members = panels.filter((q) => (q.type === "upright" || q.type === "divider") && !LEG_NAME.test(q.name));
+  const meet = (list: Panel[], edge: number, side: 0 | 1) => list.some((q) => endMeets(plate, q, edge, side));
+  return members.filter((q) => q.type === "upright").length >= 2 && meet(members, x, 0) && meet(members, x + w, 1);
+}
+
+/**
+ * A shelf carried by corner legs, not by carcass sides. The legs are posts, so they meet the shelf
+ * at its ends and the shelf sits in the clear between the front and back pair.
+ */
+function shelfOnLegs(plate: Panel, panels: Panel[]): boolean {
+  if (plate.type !== "shelf" || plate.outline) return false;
+  const { x, z } = plate.position;
+  const { width: w, depth: d } = plate.size;
+  const sides = panels.filter((q) => q.type === "upright" && !LEG_NAME.test(q.name));
+  if (sides.some((q) => endMeets(plate, q, x, 0)) && sides.some((q) => endMeets(plate, q, x + w, 1))) return false;
+  const legs = panels.filter((q) => q.type === "upright" && LEG_NAME.test(q.name));
+  if (legs.length < 4 || w < 4 || d < 4) return false;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+  if (!legs.some((q) => near(q.position.x + q.size.width, x)) || !legs.some((q) => near(q.position.x, x + w))) return false;
+  const backs = legs.filter((q) => q.position.z + q.size.depth <= z + d * 0.5);
+  const fronts = legs.filter((q) => q.position.z >= z + d * 0.5);
+  if (!backs.length || !fronts.length) return false;
+  const innerBack = Math.max(...backs.map((q) => q.position.z + q.size.depth));
+  const innerFront = Math.min(...fronts.map((q) => q.position.z));
+  return z >= innerBack - 1 && z + d <= innerFront + 1;
 }
 
 /** Vertical faces that already carry this plate. Pieces at one station add their depth together. */
@@ -220,7 +250,7 @@ export function shelfSpanViolations(project: YardProject): ShelfSpanHit[] {
   if (solidTopIsland(project)) return [];
   const out: ShelfSpanHit[] = [];
   for (const plate of project.panels) {
-    if (plate.type !== "shelf" || !flatShelf(plate) || !housed(plate, project.panels)) continue;
+    if (plate.type !== "shelf" || !flatShelf(plate) || !(housed(plate, project.panels) || shelfOnLegs(plate, project.panels))) continue;
     if (lightShelf(plate)) continue;
     const thick = thickOf(plate);
     const limit = shelfSpanLimit(plate.materialId, thick);
@@ -330,9 +360,13 @@ function plateBelow(panels: Panel[], plate: Panel, x: number): number | null {
 function depthBox(plate: Panel, panels: Panel[], x: number, y0: number, y1: number): { z: number; d: number } | null {
   let z0 = plate.position.z;
   let z1 = z0 + plate.size.depth;
+  const legShelf = shelfOnLegs(plate, panels);
   for (const q of panels) {
-    if (q.type !== "back" && q.type !== "door" && q.type !== "kick" && q.type !== "glass_panel" && q.type !== "mirror") continue;
-    if (overlap(x - 0.4, x + 0.4, q.position.x, q.position.x + q.size.width) <= 0) continue;
+    const skin = q.type === "back" || q.type === "door" || q.type === "kick" || q.type === "glass_panel" || q.type === "mirror";
+    // A long apron or shelf rail runs across the shelf. Keep the divider in the clear between them.
+    const rail = legShelf && q.type === "rail" && q.size.width > q.size.depth + 0.5 && overlap(plate.position.x, plate.position.x + plate.size.width, q.position.x, q.position.x + q.size.width) > plate.size.width * 0.5;
+    if (!skin && !rail) continue;
+    if (!rail && overlap(x - 0.4, x + 0.4, q.position.x, q.position.x + q.size.width) <= 0) continue;
     if (overlap(y0, y1, q.position.y, q.position.y + q.size.height) <= 0) continue;
     const q0 = q.position.z;
     const q1 = q0 + q.size.depth;
@@ -564,8 +598,8 @@ function spanCap(plate: Panel, cap?: SpanCap): number {
   return cap ? cap(plate) : shelfSpanLimit(plate.materialId, thickOf(plate));
 }
 
-function overSpan(plate: Panel, panels: Panel[], cap?: SpanCap): boolean {
-  if (!flatShelf(plate) || !housed(plate, panels) || lightShelf(plate)) return false;
+function overSpan(plate: Panel, panels: Panel[], cap?: SpanCap, legs = false): boolean {
+  if (!flatShelf(plate) || lightShelf(plate) || !(legs ? shelfOnLegs(plate, panels) : housed(plate, panels))) return false;
   const limit = spanCap(plate, cap);
   return clearGaps(plate, panels).some(([a, b]) => b - a > limit + EPS);
 }
@@ -581,13 +615,20 @@ function columnEnds(panels: Panel[], x: number, plate: Panel): { y0: number; y1:
     if (overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) <= 0) continue;
     if (!bottom || top > y0) { y0 = top; bottom = true; }
   }
-  if (!bottom && !panels.some((q) => q.type === "upright" && overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) > 0)) return null;
+  // A leg-frame shelf has no side panel at mid-span. The same divider still stands, from the floor up through the shelf.
+  if (!bottom && !panels.some((q) => q.type === "upright" && overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) > 0) && !shelfOnLegs(plate, panels)) return null;
   let y1: number | null = null;
   for (const q of panels) {
     if ((q.type !== "top" && q.type !== "counter" && q.type !== "bottom") || q.position.y < y0 + 0.4) continue;
     if (q.type === "bottom" && q.position.y + q.size.height <= plate.position.y + 0.05) continue;
     if (overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) <= 0) continue;
     if (y1 == null || q.position.y < y1) y1 = q.position.y;
+  }
+  // No case top over a leg-frame shelf: the divider still runs up through the shelf it carries.
+  if ((y1 == null || y1 - y0 < 2) && shelfOnLegs(plate, panels)) {
+    const stacked = panels.filter((p) => p.type === "shelf" && overlap(x - 0.5, x + 0.5, p.position.x, p.position.x + p.size.width) > 0);
+    const yShelf = Math.max(0, ...stacked.map((p) => p.position.y + p.size.height));
+    if (yShelf - y0 >= 2) y1 = yShelf;
   }
   if (y1 == null || y1 - y0 < 2) return null;
   // A hanging rod owns its bay when the shelf above it is already inside the span check.
@@ -609,10 +650,10 @@ function columnEnds(panels: Panel[], x: number, plate: Panel): { y0: number; y1:
 }
 
 /** One fixed divider per station, housed in the top and the bottom, wherever a taken shelf is past its stock limit. */
-function placeBayDividers(panels: Panel[], added: Panel[], take: (plate: Panel) => boolean, cap?: SpanCap) {
+function placeBayDividers(panels: Panel[], added: Panel[], take: (plate: Panel) => boolean, cap?: SpanCap, legs = false) {
   const stations = new Map<number, number>();
   for (const plate of panels) {
-    if (plate.type !== "shelf" || lightShelf(plate) || !overSpan(plate, panels, cap) || !take(plate)) continue;
+    if (plate.type !== "shelf" || lightShelf(plate) || !overSpan(plate, panels, cap, legs) || !take(plate)) continue;
     const limit = spanCap(plate, cap);
     const t = plate.size.height;
     if (!Number.isFinite(limit)) continue;
@@ -876,7 +917,7 @@ function recountAdjustable(notes: string[] | undefined, panels: Panel[]): string
 }
 
 /** Each hanging bay gets one fixed shelf on a back cleat. A fixed shelf still past its limit gets a front rail when the sag passes. */
-function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[], cap?: SpanCap) {
+function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[], cap?: SpanCap, legs = false) {
   if (dividers.length) {
     const rods = panels.filter(isHangingRod);
     for (const shelf of panels.filter((p) => p.type === "shelf" && !p.outline)) {
@@ -892,21 +933,131 @@ function hatAndStiff(panels: Panel[], dividers: Panel[], extra: Panel[], cap?: S
     }
   }
   for (const shelf of panels) {
-    if (shelf.type !== "shelf" || !isFixedSpanShelf(shelf) || lightShelf(shelf) || !overSpan(shelf, panels, cap)) continue;
+    if (shelf.type !== "shelf" || !isFixedSpanShelf(shelf) || lightShelf(shelf) || !overSpan(shelf, panels, cap, legs)) continue;
     edgeRail(panels, extra, shelf);
   }
 }
 
 /**
+ * A rectangular leg frame that already has aprons or stretchers on one axis gets the other axis too.
+ * Carcasses are braced by their side panels; this is that rule for a frame of legs. A frame that
+ * already has both axes is left alone.
+ */
+export function withLegFrameBraces(project: YardProject): YardProject {
+  if (!project.panels.length || project.pocket || project.windowPkg || project.refused) return project;
+  const legs = project.panels.filter((p) => p.type === "upright" && LEG_NAME.test(p.name) && p.position.y <= 0.5);
+  if (legs.length < 4) return project;
+  const cx = (p: Panel) => p.position.x + p.size.width / 2;
+  const cz = (p: Panel) => p.position.z + p.size.depth / 2;
+  const minX = Math.min(...legs.map(cx));
+  const maxX = Math.max(...legs.map(cx));
+  const minZ = Math.min(...legs.map(cz));
+  const maxZ = Math.max(...legs.map(cz));
+  if (maxX - minX < 8 || maxZ - minZ < 8) return project;
+  const corner = (x: number, z: number) => legs.some((p) => Math.abs(cx(p) - x) < 2 && Math.abs(cz(p) - z) < 2);
+  if (!corner(minX, minZ) || !corner(minX, maxZ) || !corner(maxX, minZ) || !corner(maxX, maxZ)) return project;
+  const rails = project.panels.filter((p) => p.type === "rail" && /apron|stretcher/i.test(p.name) && Math.abs(p.yaw ?? 0) < 0.2);
+  const alongX = (p: Panel) => p.size.width >= p.size.depth + 0.5 && p.size.width >= (maxX - minX) * 0.4;
+  const alongZ = (p: Panel) => p.size.depth >= p.size.width + 0.5 && p.size.depth >= (maxZ - minZ) * 0.4;
+  const xs = rails.filter(alongX);
+  const zs = rails.filter(alongZ);
+  if (xs.length > 0 === zs.length > 0) return project;
+  const haveX = xs.length > 0;
+  const donors = haveX ? xs : zs;
+  const donor = donors.reduce((a, b) => (a.position.y >= b.position.y ? a : b));
+  // A long apron that no longer meets its posts (the posts got thinner) is slid back onto them
+  // before the short side is filled, so the frame still stands on the legs.
+  const panels = project.panels.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
+  const seat = (apron: Panel, axis: "x" | "z") => {
+    const sizeK = axis === "z" ? "depth" : "width";
+    const a0 = apron.position[axis];
+    const span = apron.size[sizeK];
+    const overlaps = legs.some((q) => {
+      const b0 = q.position[axis];
+      return Math.min(a0 + span, b0 + q.size[sizeK]) - Math.max(a0, b0) > 0.25;
+    });
+    if (overlaps) return;
+    const mid = a0 + span / 2;
+    const target = legs.reduce((best, q) => {
+      const c = q.position[axis] + q.size[sizeK] / 2;
+      return Math.abs(c - mid) < Math.abs(best.c - mid) ? { c, at: q.position[axis], len: q.size[sizeK] } : best;
+    }, { c: Infinity, at: 0, len: 0 });
+    const inner = target.c < mid ? target.at + target.len - span : target.at;
+    const next = Math.max(target.at, Math.min(inner, target.at + target.len - span));
+    const moved = { ...apron, position: { ...apron.position, [axis]: next } };
+    if ([...panels].filter((q) => q !== apron).some((q) => solidsOverlap(moved, q))) return;
+    apron.position = moved.position;
+  };
+  for (const apron of (haveX ? xs : zs)) {
+    if (Math.abs(apron.position.y - donor.position.y) > 1) continue;
+    const live = panels.find((p) => p.id === apron.id);
+    if (live) seat(live, haveX ? "z" : "x");
+  }
+  const liveRails = () => panels.filter((p) => p.type === "rail" && /apron|stretcher/i.test(p.name) && Math.abs(p.yaw ?? 0) < 0.2);
+  const xsNow = liveRails().filter(alongX);
+  const zsNow = liveRails().filter(alongZ);
+  const thick = haveX ? donor.size.depth : donor.size.width;
+  const height = donor.size.height;
+  const y = donor.position.y;
+  const leftInner = Math.max(...legs.filter((p) => Math.abs(cx(p) - minX) < 2).map((p) => p.position.x + p.size.width));
+  const rightInner = Math.min(...legs.filter((p) => Math.abs(cx(p) - maxX) < 2).map((p) => p.position.x));
+  const backInner = Math.max(...legs.filter((p) => Math.abs(cz(p) - minZ) < 2).map((p) => p.position.z + p.size.depth));
+  const frontInner = Math.min(...legs.filter((p) => Math.abs(cz(p) - maxZ) < 2).map((p) => p.position.z));
+  const added: Panel[] = [];
+  const taken = new Set(project.panels.map((p) => p.name));
+  const push = (name: string, x: number, z: number, w: number, d: number) => {
+    if (taken.has(name) || w < 0.5 || d < 4 || height < 0.5) return;
+    const piece: Panel = { id: createId("ra"), type: "rail", name, position: { x, y, z }, size: { width: w, height, depth: d }, materialId: donor.materialId };
+    if ([...panels, ...added].some((q) => solidsOverlap(piece, q))) return;
+    taken.add(name);
+    added.push(piece);
+  };
+  if (haveX) {
+    let z0 = backInner;
+    let z1 = frontInner;
+    const mid = (z0 + z1) / 2;
+    for (const r of xsNow) {
+      if (Math.abs(r.position.y - y) > 1) continue;
+      const a = r.position.z;
+      const b = a + r.size.depth;
+      if (b <= mid) z0 = Math.max(z0, b);
+      else if (a >= mid) z1 = Math.min(z1, a);
+    }
+    const depth = z1 - z0;
+    const stretcher = /stretcher/i.test(donor.name);
+    push(stretcher ? "Left stretcher" : "Left end apron", leftInner, z0, thick, depth);
+    push(stretcher ? "Right stretcher" : "Right end apron", rightInner - thick, z0, thick, depth);
+  } else {
+    let x0 = leftInner;
+    let x1 = rightInner;
+    const mid = (x0 + x1) / 2;
+    for (const r of zsNow) {
+      if (Math.abs(r.position.y - y) > 1) continue;
+      const a = r.position.x;
+      const b = a + r.size.width;
+      if (b <= mid) x0 = Math.max(x0, b);
+      else if (a >= mid) x1 = Math.min(x1, a);
+    }
+    const width = x1 - x0;
+    const stretcher = /stretcher/i.test(donor.name);
+    push(stretcher ? "Front stretcher" : "Front apron", x0, frontInner - thick, width, thick);
+    push(stretcher ? "Back stretcher" : "Back apron", x0, backInner, width, thick);
+  }
+  if (!added.length) return project;
+  return { ...project, panels: [...panels, ...added] };
+}
+
+/**
  * One rule for every carcass: a housed shelf (and the case top over it) whose clear span
  * exceeds its stock gets a center divider in each opening. Same panels the rest of the plan reads.
+ * A shelf housed on the legs of a frame uses this same rule.
  */
 /**
  * `held` is the stock the form was chosen in, on a material switch. Dividers follow that stock's span,
  * so a switch recuts the same bays. The face's own stock still decides when it was not that face
  * (a board already recast, a sheet thinner than 1/2").
  */
-export function withShelfSpanSupports(project: YardProject, prompt = "", held?: { id: string; thick: number }): YardProject {
+export function withShelfSpanSupports(project: YardProject, prompt = "", held?: { id: string; thick: number }, legs = false): YardProject {
   if (!project.panels.length || project.pocket || project.windowPkg || wantsOpenSpan(prompt) || solidTopIsland(project, prompt)) return project;
   let carried = false;
   const cap: SpanCap | undefined = held
@@ -921,11 +1072,11 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
         return asForm;
       }
     : undefined;
-  if (!project.panels.some((p) => p.type === "shelf" && overSpan(p, project.panels, cap))) return project;
+  if (!project.panels.some((p) => p.type === "shelf" && overSpan(p, project.panels, cap, legs))) return project;
   const panels = project.panels.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
   clearRodHats(panels);
   for (const p of panels) if (p.type === "shelf" || p.type === "top" || p.type === "bottom") seatToSides(p, panels);
-  const plates = panels.filter((p) => flatShelf(p) && housed(p, panels));
+  const plates = panels.filter((p) => flatShelf(p) && (legs ? shelfOnLegs(p, panels) : housed(p, panels)));
   const added: Panel[] = [];
   let before = 0;
   let thick = 0.75;
@@ -942,23 +1093,23 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
     }
   }
   const glued = wantsFixedGlueShelves(project);
-  placeBayDividers(panels, added, (p) => !glued && !isFixedSpanShelf(p), cap);
+  placeBayDividers(panels, added, (p) => !glued && !isFixedSpanShelf(p), cap, legs);
   splitCrossed(panels, added);
   splitWide(panels, added, cap);
   const extra: Panel[] = [];
-  hatAndStiff(panels, added, extra, cap);
+  hatAndStiff(panels, added, extra, cap, legs);
   // A glued shelf (wine grid, media bay) stays one piece when a 1×3 or 1×4 on edge passes the sag.
   if (glued) {
     for (const shelf of panels) {
-      if (shelf.type !== "shelf" || lightShelf(shelf) || isFixedSpanShelf(shelf) || !overSpan(shelf, panels, cap)) continue;
+      if (shelf.type !== "shelf" || lightShelf(shelf) || isFixedSpanShelf(shelf) || !overSpan(shelf, panels, cap, legs)) continue;
       if (!edgeRail(panels, extra, shelf)) continue;
       shelf.cutNote = "Screwed fixed shelf. Screw it to both uprights of the bay.";
     }
   }
   const railed = (shelf: Panel) =>
     extra.some((q) => /^Front rail\b/.test(q.name) && Math.abs(q.position.y + q.size.height - shelf.position.y) <= 0.12 && overlap(shelf.position.x, shelf.position.x + shelf.size.width, q.position.x, q.position.x + q.size.width) > shelf.size.width * 0.8);
-  if (panels.some((p) => p.type === "shelf" && (glued || isFixedSpanShelf(p)) && overSpan(p, panels, cap) && !railed(p))) {
-    placeBayDividers(panels, added, (p) => (glued || isFixedSpanShelf(p)) && !railed(p), cap);
+  if (panels.some((p) => p.type === "shelf" && (glued || isFixedSpanShelf(p)) && overSpan(p, panels, cap, legs) && !railed(p))) {
+    placeBayDividers(panels, added, (p) => (glued || isFixedSpanShelf(p)) && !railed(p), cap, legs);
     splitCrossed(panels, added);
     splitWide(panels, added, cap);
   }
@@ -975,7 +1126,9 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
   if (!wantsFixedGlueShelves(project)) for (const d of added) d.cutNote = PIN_NOTE;
   clearOverlaps(panels);
   if (!added.length || carried) return { ...seated, panels, ...(told ? { notes: told } : {}) };
-  const after = Math.max(0, ...panels.filter((p) => p.type === "shelf" && housed(p, panels)).flatMap((p) => clearGaps(p, panels).map(([a, b]) => b - a)));
+  const touched = (p: Panel) => added.some((d) => overlap(p.position.x, p.position.x + p.size.width, d.position.x - 0.2, d.position.x + d.size.width + 0.2) > 0 && overlap(p.position.y, p.position.y + p.size.height, d.position.y, d.position.y + d.size.height) > 0);
+  const afterShelves = panels.filter((p) => p.type === "shelf" && flatShelf(p) && !lightShelf(p) && (legs ? touched(p) || shelfOnLegs(p, panels) : housed(p, panels)));
+  const after = Math.max(0, ...afterShelves.flatMap((p) => clearGaps(p, panels).map(([a, b]) => b - a)));
   const word = stations.length === 1 ? "a divider stands in the middle" : `${stations.length} dividers stand across the span`;
   const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (books want about ${inchFrac(limit)}" between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;
   return { ...seated, panels, notes: [...(told ?? []), note] };

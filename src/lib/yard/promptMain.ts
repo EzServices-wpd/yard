@@ -38,7 +38,7 @@ import { createId } from "@/lib/utils";
 import { FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { inchFrac, parseInch } from "./inchText";
 import { autoSupportSpans, supportClearSpans } from "./spanCheck";
-import { separateSpanSupports, withShelfSpanSupports } from "./shelfSpan";
+import { separateSpanSupports, withLegFrameBraces, withShelfSpanSupports } from "./shelfSpan";
 import { fixedProfile, isWholeStock, toPrimitive } from "./geometry";
 import { graphToInstances, rotationForDirection, type StructureGraph } from "./structureGraph";
 import { buildLatticeTowerGraph } from "./structures/latticeTower";
@@ -658,7 +658,9 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   const fittedBoards = fitSheetPartsOntoBoughtBoards(members);
   // Before the assumed-size notes, so an untyped depth that was deepened is the depth those notes name.
   const recipe = findRecipe(prompt);
-  const stood = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
+  const stood0 = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
+  const stoodHeld = args[1] && stood0.fitted ? formSpanStock(prompt, args[1]) : null;
+  const stood = withShelfSpanSupports(withLegFrameBraces(stood0), prompt, stoodHeld ?? undefined, true);
   const done = withAxisOrderNote(
     withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(stood, args), prompt), prompt), prompt),
     args,
