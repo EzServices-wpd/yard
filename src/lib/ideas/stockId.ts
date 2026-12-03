@@ -23,17 +23,36 @@ export const isMaterialStock = (id: string) => MATERIALS.some((m) => m.id === id
 /** A named lumber species leading a result key is the stock, not the object: "pine-toolbo" is a toolbox in pine. */
 export const SPECIES_LEAD = new RegExp(`^(?:${NAMED_LUMBER_SPECIES.map((s) => s.id).join("|")})-(?=[a-z])`);
 
+/**
+ * A stock word that is not the build's stock: PVC as a part or adhesive, pine as a street or a tree or a name,
+ * ash as a tray, cherry as the fruit, maple as syrup. These stay in Ideas only (the engine's species pack is untouched).
+ */
+const NOT_STOCK = [
+  /\bpvc\s+(?:doors?|trims?|cements?|glues?|adhesives?|feet|foot|caps?|fittings?|flanges?|primers?)\b/gi,
+  /\bpine\s+(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|lane|ln\.?|drive|dr\.?|court|ct\.?|way|place|pl\.?|highway|hwy\.?)\b/gi,
+  /\bpine\s+(?:trees?|cones?|needles?|nuts?|forests?|groves?)\b/gi,
+  /\b(?:dog|cat|horse|pet|named|called)\s+pine\b/gi,
+  /\bash\s?(?:trays?|buckets?|cans?|pans?|pits?)\b/gi,
+  /\bcherry\s+(?:tomato(?:es)?|pies?|blossoms?)\b/gi,
+  /\bmaple\s+(?:syrups?|sugars?|leaves|leaf|cand(?:y|ies))\b/gi,
+];
+const withoutFalseStock = (text: string) => NOT_STOCK.reduce((s, re) => s.replace(new RegExp(re.source, "gi"), " "), text);
+
 /** The stock a sentence names, or null. An oak plywood is plywood; a plywood part ("plywood top") is not the stock. */
 export function stockOfText(text: string): string | null {
-  if (speciesBesideSheet(text)) return "plywood";
+  const t = withoutFalseStock(text);
+  if (speciesBesideSheet(t)) return "plywood";
   // A species typed only for the legs ("table with walnut legs") is not the build's stock.
-  const leg = spokenLegSpecies(text)?.phrase;
-  return MATERIALS.find((m) => m.re.test(text))?.id ?? namedLumberFromPrompt(leg ? text.toLowerCase().replace(leg, " ") : text)?.id ?? null;
+  const leg = spokenLegSpecies(t)?.phrase;
+  return MATERIALS.find((m) => m.re.test(t))?.id ?? namedLumberFromPrompt(leg ? t.toLowerCase().replace(leg, " ") : t)?.id ?? null;
 }
 
-/** A log row's stock: what the write stored, else the species its result key leads with, else what its own prompt names (server only). */
+/** A log row's stock: what the write stored, else what its own prompt names, else the species its result key leads with (prompt-stripped rows). */
 export function stockOfRow(r: { stockId?: string; resultKey: string; prompt?: string }): string | null {
-  return r.stockId ?? SPECIES_LEAD.exec(r.resultKey.replace(/^[a-z]+:/, ""))?.[0].slice(0, -1) ?? stockOfText(r.prompt ?? "");
+  if (r.stockId) return r.stockId;
+  // The prompt wins: a species-leading key can be the engine reading a street or a fruit as stock ("Pine Street", "cherry tomato").
+  if (r.prompt) return stockOfText(r.prompt);
+  return SPECIES_LEAD.exec(r.resultKey.replace(/^[a-z]+:/, ""))?.[0].slice(0, -1) ?? null;
 }
 
 /** "from pine 2×4", "from ¾″ PVC". A species note uses the build's catalog stock, never a fixed "1× boards". */
