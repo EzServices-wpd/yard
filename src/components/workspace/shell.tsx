@@ -54,6 +54,7 @@ import { runYardPrompt } from "@/components/workspace/run-prompt";
 import { loadIssues } from "@/lib/yard/function";
 import { withSupports } from "@/lib/yard/spanCheck";
 import { holdWalkKey } from "@/components/workspace/walk-rig";
+import { isLearning, workspacePending } from "@/components/workspace/learning-state";
 
 /** (b) A build still pending after this long stops the lamp and offers builds that always work. */
 export const STALL_MS = 45_000;
@@ -103,7 +104,13 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
   const setActiveStep = useYard((s) => s.setActiveStep);
   const setMeasureOpen = useYard((s) => s.setMeasureOpen);
   const setMeasure = useYard((s) => s.setMeasure);
-  const pending = building || grokBusy || (Boolean(initialPrompt?.trim()) && !ready);
+  // The learner wait (grey block, "Yard is learning") is its own state: no lamp, pill or 0-parts dock, and a ?q= run
+  // is ready the moment the block is up, not after the lookup (up to 155 s).
+  const learning = isLearning(project);
+  const pending = workspacePending({ building, grokBusy, initialPrompt, ready, learning });
+  useEffect(() => {
+    if (learning) setReady(true);
+  }, [learning]);
   // From the press (yard-build-start) until the build is under way, the old title must not show for
   // the new build: the solve runs in the same task, so `building` alone paints a beat too late.
   const [starting, setStarting] = useState(false);
@@ -362,8 +369,10 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           <Link to="/ideas" className="hidden px-2 text-sm text-muted hover:text-fg sm:inline">
             Ideas
           </Link>
+          {/* While Yard is learning these words, the main button stays busy: a "Build" press (or Enter) on the same words
+              would restart the learner wait and spend another lookup. New words in the bar make it "Build" again. */}
           <MorphButton
-            pending={pending}
+            pending={pending || (learning && !promptDirty)}
             built={pieceCount > 0}
             dirty={promptDirty}
             onPlan={() => {
@@ -563,8 +572,8 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
             </p>
           )}
           {ready && project.displayOnly && (
-            <p data-yard-not-learned={/^Yard is learning/.test(project.notes?.[0] ?? "") ? "learning" : "1"} className="pointer-events-none absolute left-1/2 top-3 z-10 max-w-md -translate-x-1/2 rounded-xl border border-border bg-surface/90 px-4 py-2 text-center text-sm text-fg backdrop-blur">
-              {/^Yard is learning/.test(project.notes?.[0] ?? "")
+            <p data-yard-not-learned={learning ? "learning" : "1"} className="pointer-events-none absolute left-1/2 top-3 z-10 max-w-md -translate-x-1/2 rounded-xl border border-border bg-surface/90 px-4 py-2 text-center text-sm text-fg backdrop-blur">
+              {learning
                 ? `Yard is learning the ${project.name.toLowerCase()}. The real parts appear here in a minute or two; keep this page open.`
                 : `Yard couldn't learn the ${project.name.toLowerCase()} yet. The grey block is a placeholder: no parts, price or stock.`}
             </p>

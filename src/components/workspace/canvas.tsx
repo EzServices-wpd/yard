@@ -34,6 +34,7 @@ import { measureBoxStrokes } from "@/components/workspace/measure-box";
 import { refusedEmpty, stageBox } from "@/components/workspace/refusedStage";
 import { clipCentre, shareState, subscribeShare } from "@/components/workspace/share-clip";
 import { sheetGapOpen, subscribeSheetGap } from "@/components/workspace/measure-sheet-gap";
+import { isLearning } from "@/components/workspace/learning-state";
 
 const HULL = STAGE.ghost;
 const BENCH_BG = SHOP_GROUND.bg;
@@ -213,7 +214,7 @@ export function WorkspaceCanvas() {
   const grokBusy = useYard((s) => s.grokBusy);
   const detail = useYard((s) => s.detail);
   const viewNonce = useYard((s) => s.viewNonce);
-  const pending = building || grokBusy;
+  const pending = (building || grokBusy) && !isLearning(project);
   const scrubbing = useSyncExternalStore(subscribeScrub, () => scrubState().open, () => false);
   const sharing = useSyncExternalStore(subscribeShare, () => shareState().open, () => false);
   // The phone Measure sheet's card (measure-sheet-gap.tsx): a refit on open and close; closed, the key is release's.
