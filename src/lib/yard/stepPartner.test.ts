@@ -95,13 +95,13 @@ describe("a fastener tip follows the screws that step drives", () => {
     assert.match(back?.description ?? "", /with 18 × #8/);
   });
 
-  it("a stick step that closes no screw drops the Buy-list screw claim", () => {
+  it("a braced 2x2 workbench apron closes the screws its joints take", () => {
     const { plan, closed } = planOf("workbench 60 wide 24 deep 36 tall from 2x2");
     const back = plan.instructions.find((s) => s.title === "Fasten the Back apron");
     assert.ok(back);
-    assert.equal(closed?.[plan.instructions.indexOf(back)], 0);
-    assert.doesNotMatch(back.description, /#8/);
-    assert.match(back.description, /Fasten the Back apron to the Back left leg/);
+    assert.equal(closed?.[plan.instructions.indexOf(back)], 4);
+    assert.match(back.description, /with 2 × #8 × 2 1\/2" screws per end/);
+    assert.match(back.description, /Fasten the Back apron to both legs/);
     const front = plan.instructions.find((s) => s.title === "Fasten the Front apron");
     assert.match(front?.description ?? "", /with 2 × #8 × 2 1\/2" screws per end/);
     assert.equal(stepScrewCount(plan), buyScrews(plan));
