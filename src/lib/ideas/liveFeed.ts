@@ -22,7 +22,7 @@ import { isLoggedTest } from "./testTraffic";
 import TWINS from "./typeTwins.json";
 import LOG_PROMPTS from "./logPrompts.json";
 import CATALOG from "./catalog.json";
-import { SPECIES_LEAD, idOfNote, stockNote, stockOfRow, stockOfText, variantPrompt, variantTitle } from "./stockId";
+import { SPECIES_LEAD, idOfNote, isMaterialStock, stockNote, stockOfRow, stockOfText, variantPrompt, variantTitle } from "./stockId";
 
 /** #56 merged (2026-10-16 12:24 ET): from then the log records no offline, x-yard-test or preview traffic. */
 export const TEST_CUTOFF = "2026-10-16T16:24:56Z";
@@ -303,9 +303,13 @@ function cardFor(g: Group, curated: Map<string, IdeaCard>, graded: Set<string>, 
   // Another stock of a type that has a card: Yard's own prompt for the type with the stock named, never the visitor's words, no drawing of its own.
   if (g.variant) {
     const stock = g.stock!;
+    // The tap is "<prompt> from <species>": the note names the size that tap really builds. A typed "1×4" in the tap would
+    // read as a 1 ft × 4 ft size (a 48"-deep birdhouse, 8 boards), so the size stays in the note, never the prompt.
+    const examplePrompt = variantPrompt(logCardPrompt(g.type, logged), stock);
+    const built = generateFromPrompt(examplePrompt).primaryMaterialId;
     return {
-      slug: `${g.type}-${stock}`, buildType: g.type, title: variantTitle(named.title, stock), count: g.count, lastSeen: g.lastSeen, examplePrompt: variantPrompt(logCardPrompt(g.type, logged), stock),
-      recipeKey: null, dims: logged, ...sizeOf(drawing?.dims ?? logged), status: "new", stock: stockNote(stock), stockId: stock, variant: true, section: "Popular", drawing: null,
+      slug: `${g.type}-${stock}`, buildType: g.type, title: variantTitle(named.title, stock), count: g.count, lastSeen: g.lastSeen, examplePrompt,
+      recipeKey: null, dims: logged, ...sizeOf(drawing?.dims ?? logged), status: "new", stock: stockNote(stock, built), stockId: stock, variant: true, section: "Popular", drawing: null,
     };
   }
   // The size is the engine's: the drawing's own labels when there is a drawing, else the logged W×D×H.
@@ -446,11 +450,12 @@ export function catalogCards(draw: DrawType = drawingForType): IdeaCard[] {
     const stockId = stockOfText(c.prompt);
     // A borrowed picture is this card's only when it is the same size the example prompt builds.
     const drawing = own ?? (shared && dimsAgree(shared.dims, c.dims) ? shared : null);
+    const built = stockId && !isMaterialStock(stockId) ? generateFromPrompt(c.prompt).primaryMaterialId : undefined;
     for (const a of c.aliases ?? []) if (!(a in (TWINS as Record<string, string>))) rememberIdeaSlug(a, c.buildType);
     return {
       slug: c.buildType, buildType: c.buildType, title: c.title, ...(c.aliases?.length ? { aliases: c.aliases } : {}),
       count: 0, lastSeen: null, examplePrompt: c.prompt, recipeKey: c.recipe ? c.buildType : null,
-      dims: c.dims, ...sizeOf(drawing?.dims ?? c.dims), ...(stockId ? { stock: stockNote(stockId), stockId } : {}), status: "new" as const, section: "Catalog", drawing,
+      dims: c.dims, ...sizeOf(drawing?.dims ?? c.dims), ...(stockId ? { stock: stockNote(stockId, built), stockId } : {}), status: "new" as const, section: "Catalog", drawing,
     };
   });
 }
