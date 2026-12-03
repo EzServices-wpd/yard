@@ -67,6 +67,6 @@ test("home copy and meta descriptions name every stock (PR 3b)", () => {
   const desc = "Type what you want to build. Yard draws the real model and prices every part and cut, in plywood, popsicle sticks, PVC or cardboard. Free, no account.";
   assert.equal(root.split(`"${desc}"`).length - 1, 3, "description, twitter and og");
   assert.doesNotMatch(root, /One model\. Every cut, part and step\./);
-  assert.match(fs.readFileSync("src/lib/yard/plans.ts", "utf8"), /TAGLINE = "Measured from a real 3D model, not a picture\. Every cut checked\."/);
+  assert.match(fs.readFileSync("src/lib/yard/plans.ts", "utf8"), /TAGLINE = "Measured from a real 3D model, not a picture\. Every cut measured from the model\."/);
   assert.match(home, /\{TAGLINE\}/);
 });

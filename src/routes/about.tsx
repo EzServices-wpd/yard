@@ -58,7 +58,7 @@ function AboutPage() {
             through Impact, CJ, or similar partner programs when those links are live. A commission
             never changes the price, quantity, product, or order shown on the Buy list. Each item
             lists its offers cheapest first for the amount you need, whatever the store, and
-            &ldquo;Best&rdquo; is simply the cheapest checked listing. You pay the retailer&apos;s
+            &ldquo;Best&rdquo; is simply the Lowest estimate. You pay the retailer&apos;s
             normal price.
           </p>
           <p className="mt-3 text-sm text-ink-muted">
