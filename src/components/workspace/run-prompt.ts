@@ -26,6 +26,7 @@ import { chooseBuildPrompt } from "@/lib/yard/aiReader/rewrite";
 import { needsReader, READER_TIMEOUT_MS } from "@/lib/yard/aiReader/core";
 import { currentTestFlags } from "@/lib/ideas/testFlags";
 import { looksLikeFollowOn } from "@/lib/yard/promptHelpers";
+import { unreadablePrompt, UNREADABLE_NOTE } from "@/components/workspace/unreadable-prompt";
 
 const HOUSE_HINT =
   /closet|desk|vanity|table|prep\s*table|folding\s*table|butcher|cart|console|\btv\b|cabinet|bookcase|pantry|wardrobe|bench|media|storage|shelving|shelf|system|dresser|nightstand|bedside|sideboard|credenza|hutch|alcove|built-?in|linen|mudroom|island|drawer|rack|crate|headboard|shoe|coat|range\s*hood|\bhood\b|workbench|pegboard|tool\s*rail|lumber\s*rack|wall\s*panel|ironing|laundry\s*sorter|sorter|drying\s*rack|utility\s*shel|planter|outdoor\s*side\s*table|side\s*table/i;
@@ -479,6 +480,15 @@ async function runOnce(raw: string, opts: RunOpts, run: PromptRun) {
   const bare = learn0 ? RECIPES.recipes.find((r) => !r.learned && r.modifiers?.length && r.key.replace(/-/g, " ") === prompt.toLowerCase()) : undefined;
   if (bare) {
     generate(recipePrompt(bare), undefined, undefined, { fresh: opts.fresh });
+    makePlan();
+    revealBench();
+    return;
+  }
+  // Keyboard mash and "something cool" name nothing a learner lookup could build: say so now, not after a 30-155 s lookup.
+  const unreadable = learn0 ? unreadablePrompt(prompt) : null;
+  if (unreadable) {
+    const why = UNREADABLE_NOTE[unreadable];
+    useYard.getState().setProject({ ...next, name: typed.replace(/^\w/, (c) => c.toUpperCase()), kind: "custom", panels: [], instances: [], notes: [], refused: why, cardNote: why });
     makePlan();
     revealBench();
     return;
