@@ -46,6 +46,7 @@ import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldi
 import { honestWeekendPlan, namedStockDisplayName, namedStockFromPrompt } from "./weekendStockHonesty";
 import { CATALOG_LUMBER_BIND, namedLegLumberFromPrompt, namedLumberFromPrompt } from "./namedLumberSpecies";
 import { planSolidBoards } from "./solidStock";
+import { glueJointCount, realGlueSaid } from "./glueJoints";
 import { packLengths } from "./linearPack";
 import { panelJoints, screwTalk } from "./modelJoints";
 import { withOutdoorPackage } from "./outdoor";
@@ -1824,9 +1825,15 @@ function buildPlanBody(project: YardProject, shape: (p: YardProject, plan: Build
     return [];
   };
   const plan = withSaidHardware(project, { ...plan0, bom: [...plan0.bom, ...[...hw].flatMap(([name, n]) => named(name, n)), ...[...hw].filter(([name]) => !named(name, 1).length).map(([name, n]) => ({ name: `${name.replace(/^\w/, (c) => c.toUpperCase())}${n > 1 ? "s" : ""}`, quantity: n, unit: "pcs", searchQuery: `${name} hardware`, estimatedCost: Math.round(n * 3.49 * 100) / 100 }) as BuildPlan["bom"][number])] });
-  // Buy lists glue only when a step or the notes glue.
-  const glues = [...plan.instructions.map((s) => `${s.title} ${s.description}`), ...(project.notes ?? [])].some((t) => /\bglue/i.test(t));
+  // Buy lists glue when a step or a note glues, or the parts themselves are glued joints
+  // (edge-glued panels, laminated members). The line states that joint count when nothing else already did.
+  const joints = glueJointCount(project);
+  const glues = joints > 0 || [...plan.instructions.map((s) => `${s.title} ${s.description}`), ...(project.notes ?? [])].some((t) => /\bglue/i.test(t));
   const bom0 = glues ? plan.bom : plan.bom.filter((b) => !/\bglue\b/i.test(b.name));
+  if (joints > 0 && !realGlueSaid(project, plan.instructions)) {
+    const line = bom0.find((b) => b.catalogId === "glue" && /^wood glue$/i.test(b.name));
+    if (line && !line.notes) line.notes = `~${joints} glued joint${joints === 1 ? "" : "s"}.`;
+  }
   // One Buy line per stock: lines with the same name and stock merge into one count.
   const bom: BuildPlan["bom"] = [];
   for (const b of bom0) {
