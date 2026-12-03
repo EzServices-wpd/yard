@@ -129,7 +129,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
         · {usd(plan.totals.estCostUsd)} estimated{plan.bom.some((b) => b.estimatedCost == null || b.estimatedCost === 0) ? " · plus unpriced items" : ""} · cheapest first for the amount you need, any store, same size only
       </p>
       <p className="mt-1 text-[11px] text-faint">
-        Estimates, not a quote. Best is the cheapest checked listing; rows with search links only show an estimate.
+        Estimates, not a quote. Best is the Lowest estimate; rows with search links only show an estimate.
       </p>
 
       {cart.href && (
