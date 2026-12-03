@@ -4,6 +4,7 @@ import { uniqueTableSteps } from "./tableSteps";
 import { jobFurnitureSteps } from "./jobFurniture";
 import { placeEveryPart } from "./placeEveryPart";
 import { foldRepeats, withDrillStep, withLaminateStep, withLeafGlueUp } from "./face";
+import { withSlidingDoors } from "./hingedLeaf";
 import { classAnatomySteps } from "./classAnatomy";
 import { enclosureSteps } from "./petGear";
 import type { AssemblyStep, YardProject } from "./types";
@@ -23,7 +24,7 @@ export function uniqueSteps(project: YardProject): AssemblyStep[] {
     .map((s) => display && /^(Sit on it|Load it|Stand on it)$/i.test(s.title)
       ? { ...s, title: "Set it on display", description: "This is a display piece. Set it on a shelf where it can be seen and enjoyed." }
       : s);
-  return withLaminateStep(project, withDrillStep(project, foldRepeats(project, placeEveryPart(project, withLeafGlueUp(project, withHardwareStep(project, withFrameStack(project, steps)))))));
+  return withLaminateStep(project, withDrillStep(project, foldRepeats(project, placeEveryPart(project, withLeafGlueUp(project, withSlidingDoors(project, withHardwareStep(project, withFrameStack(project, steps))))))));
 }
 
 /**
