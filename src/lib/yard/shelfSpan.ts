@@ -1124,11 +1124,16 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
   }
   if (!wantsFixedGlueShelves(project)) for (const d of added) d.cutNote = PIN_NOTE;
   clearOverlaps(panels);
-  if (!added.length || carried) return { ...seated, panels, ...(told ? { notes: told } : {}) };
+  // A switch that kept the form's tighter span still says so when this stock is over its own limit.
+  // The sentence is the one a fresh build writes, naming the stock on the shelf.
+  const ownLimit = shelfSpanLimit(materialId, thick);
+  const sayLimit = carried ? ownLimit : limit;
+  const applies = before > sayLimit + EPS;
+  if (!added.length || (carried && !applies)) return { ...seated, panels, ...(told ? { notes: told } : {}) };
   const touched = (p: Panel) => added.some((d) => overlap(p.position.x, p.position.x + p.size.width, d.position.x - 0.2, d.position.x + d.size.width + 0.2) > 0 && overlap(p.position.y, p.position.y + p.size.height, d.position.y, d.position.y + d.size.height) > 0);
   const afterShelves = panels.filter((p) => p.type === "shelf" && flatShelf(p) && !lightShelf(p) && (legs ? touched(p) || shelfOnLegs(p, panels) : housed(p, panels)));
   const after = Math.max(0, ...afterShelves.flatMap((p) => clearGaps(p, panels).map(([a, b]) => b - a)));
   const word = stations.length === 1 ? "a divider stands in the middle" : `${stations.length} dividers stand across the span`;
-  const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (books want about ${inchFrac(limit)}" between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;
+  const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (books want about ${inchFrac(sayLimit)}" between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;
   return { ...seated, panels, notes: [...(told ?? []), note] };
 }

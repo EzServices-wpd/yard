@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateFromPrompt } from "./promptMain.ts";
 import { buildPlan } from "./report.ts";
+import { panelJoints } from "./modelJoints.ts";
+import { spanFindings } from "./spanCheck.ts";
+import CATALOG from "../ideas/catalog.json";
 
 const names = (q: string, stock?: string) => generateFromPrompt(q, stock).panels.map((p) => p.name);
 
@@ -76,5 +79,70 @@ describe("a stock switch keeps the form's parts", () => {
     assert.equal(thin.panels.some((p) => p.type === "shelf"), false);
     assert.ok(thin.panels.length < full.panels.length);
     assert.match(thin.notes.join("\n"), /Solid main box/);
+  });
+});
+
+const STOCKS = ["plywood-3-4-4x8", "plywood-1-2-4x8", "plywood-1-4-4x8", "lumber-1x4-8", "lumber-2x4-8", "cardboard-corrugated-sheet"];
+const SPAN_NOTE = /long span|long reach|no middle support|wants that thickness held/i;
+
+function jointBetween(project: ReturnType<typeof generateFromPrompt>, a: string, b: string) {
+  const names = new Map(project.panels.map((p) => [p.id, p.name]));
+  return panelJoints(project.panels).find((j) => {
+    const pair = [names.get(j.a), names.get(j.b)];
+    return pair.includes(a) && pair.includes(b);
+  });
+}
+
+describe("a stock switch keeps joints and span warnings", () => {
+  it("a bookcase switched to 1/2 plywood keeps the back joint on the left upright", () => {
+    const before = generateFromPrompt("bookcase");
+    const after = generateFromPrompt("bookcase", "plywood-1-2-4x8");
+    const was = jointBetween(before, "Left upright", "Back");
+    const now = jointBetween(after, "Left upright", "Back");
+    assert.equal(was?.kind, "back");
+    assert.equal(now?.kind, "back");
+    assert.equal(now?.screws, was?.screws);
+  });
+
+  it("synonym: a bookshelf switched to 1/2 plywood keeps that same back joint", () => {
+    const before = generateFromPrompt("bookshelf");
+    const after = generateFromPrompt("bookshelf", "plywood-1-2-4x8");
+    const was = jointBetween(before, "Left upright", "Back");
+    const now = jointBetween(after, "Left upright", "Back");
+    assert.ok(was);
+    assert.equal(now?.kind, was?.kind);
+    assert.equal(now?.screws, was?.screws);
+  });
+
+  it("an oak bookcase whose span still exceeds plywood keeps the span sentence", () => {
+    const before = generateFromPrompt("oak bookcase 48 wide");
+    const after = generateFromPrompt("oak bookcase 48 wide", "plywood-3-4-4x8");
+    assert.match(before.notes.join("\n"), /long span for 3\/4" solid wood/);
+    assert.match(after.notes.join("\n"), /long span for 3\/4" plywood/);
+    assert.match(after.notes.join("\n"), /books want about 30"/);
+  });
+
+  it("near-miss: a 28 inch oak span does not exceed 3/4 plywood, so that warning is not carried", () => {
+    const after = generateFromPrompt("oak bookcase 30 wide", "plywood-3-4-4x8");
+    assert.equal(spanFindings(after).length, 0);
+    assert.doesNotMatch(after.notes.join("\n"), /long span/);
+  });
+
+  it("Ideas cards crossed with the stock catalog (534) keep a back joint and an open span warning", () => {
+    const cards = (CATALOG as { cards: { title: string; prompt: string }[] }).cards;
+    assert.equal(cards.length * STOCKS.length, 534);
+    const missed: string[] = [];
+    for (const card of cards) {
+      const before = generateFromPrompt(card.prompt);
+      for (const stock of STOCKS) {
+        const after = generateFromPrompt(card.prompt, stock);
+        if (spanFindings(after).length && !SPAN_NOTE.test(after.notes.join("\n"))) missed.push(`${card.title} → ${stock}: span warning dropped`);
+        if (!before.fitted || stock !== "plywood-1-2-4x8") continue;
+        if (!jointBetween(before, "Left upright", "Back")) continue;
+        if (!after.panels.some((p) => p.name === "Left upright") || !after.panels.some((p) => p.name === "Back")) continue;
+        if (!jointBetween(after, "Left upright", "Back")) missed.push(`${card.title} → ${stock}: back joint dropped`);
+      }
+    }
+    assert.deepEqual(missed, []);
   });
 });

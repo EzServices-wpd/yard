@@ -278,18 +278,25 @@ export function spanFindings(project: YardProject): SpanFinding[] {
   return out;
 }
 
+/** The span sentence the banner and a build's notes share. Null when nothing is over its limit. */
+export function spanWarningNote(project: YardProject): string | null {
+  const findings = spanFindings(project);
+  if (!findings.length) return null;
+  const extra = findings.length > 1 ? ` ${findings.length - 1} more span${findings.length > 2 ? "s are" : " is"} over the limit.` : "";
+  return findings[0].message + extra;
+}
+
 export function stampSpanOffer(project: YardProject): YardProject {
   if (project.supportOffer?.included) return project;
-  const findings = spanFindings(project);
-  if (!findings.length) return project;
-  const extra = findings.length > 1 ? ` ${findings.length - 1} more span${findings.length > 2 ? "s are" : " is"} over the limit.` : "";
+  const reason = spanWarningNote(project);
+  if (!reason) return project;
   return {
     ...project,
     supportOffer: {
       needed: true,
       included: false,
       kind: "span",
-      reason: findings[0].message + extra,
+      reason,
     },
   };
 }
