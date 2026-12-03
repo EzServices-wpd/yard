@@ -37,7 +37,7 @@ import { solveModel } from "./solve";
 import { createId } from "@/lib/utils";
 import { FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { inchFrac, parseInch } from "./inchText";
-import { autoSupportSpans, supportClearSpans } from "./spanCheck";
+import { autoSupportSpans, spanWarningNote, supportClearSpans } from "./spanCheck";
 import { separateSpanSupports, withShelfSpanSupports } from "./shelfSpan";
 import { fixedProfile, isWholeStock, toPrimitive } from "./geometry";
 import { graphToInstances, rotationForDirection, type StructureGraph } from "./structureGraph";
@@ -53,7 +53,7 @@ import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
-import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { pickWindow, buildWindowProject, looksLikeDoorFrame, buildDoorProject } from "./windows";
 import { withHome } from "./assembly";
 import { detectForm, engineOwnsForm, isLockedForm, landmarkAspect, subjectFromPrompt, withAspect, type FormRecipe } from "./form";
@@ -899,7 +899,11 @@ function engineCore(...args: Parameters<typeof generateRaw>): YardProject {
   // thickness into the new stock. A fresh build still stamps first, so a typed 1/2" sheet
   // takes the supports its own thickness needs.
   const body = pipeHouse(craftDisplay(stamped, args[0]), args[0]);
-  const ordered = spanned(stampStockThickness(body));
+  const spannedBody = spanned(stampStockThickness(body, !!args[1]));
+  // A switch that leaves a span over this stock's limit keeps the same warning a fresh build shows.
+  const openSpan = args[1] ? spanWarningNote(spannedBody) : null;
+  const hasSpanNote = (spannedBody.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
+  const ordered = openSpan && !hasSpanNote ? { ...spannedBody, notes: [...(spannedBody.notes ?? []), openSpan] } : spannedBody;
   return settleOnFloor(hooksShowInModel(framedFronts(withPairedLeafReveals(withOutdoorNotes(ordered)))));
 }
 
@@ -941,19 +945,28 @@ function settleOnFloor(project: YardProject): YardProject {
   };
 }
 
-/** Sheet faces take the picked stock thickness. A 1/2" sheet is not still cut at 3/4". Backer keeps its own stock. */
-function stampStockThickness(project: YardProject): YardProject {
+/**
+ * Sheet faces take the picked stock thickness. A 1/2" sheet is not still cut at 3/4". Backer keeps its own stock.
+ * The far face still thins in place (the drawing stays 1/4" under a typed width, row 298). On a switch, a part
+ * that met a face that moved is seated back against it, so the joint survives.
+ */
+function stampStockThickness(project: YardProject, reseat = false): YardProject {
   const item = getCatalogItem(project.primaryMaterialId);
   const thick = item?.dims.thickness;
   if (!thick || Math.abs(thick - 0.75) < 0.02 || !project.panels.length) return project;
+  let changed = false;
   const panels = project.panels.map((panel) => {
     if (panel.materialId !== project.primaryMaterialId) return panel;
     const size = panel.size;
     const thin = (["width", "height", "depth"] as const).reduce((a, b) => (size[a] <= size[b] ? a : b));
-    if (Math.abs(size[thin] - 0.75) > 0.05) return panel;
+    if (Math.abs(size[thin] - 0.75) > 0.05 || Math.abs(size[thin] - thick) < 0.02) return panel;
+    changed = true;
     return { ...panel, size: { ...size, [thin]: thick } };
   });
-  return { ...project, panels };
+  if (!changed) return project;
+  // Under 1/2" the thin-sheet path owns the switch: seating those faces would stand supports under a top that stays glue.
+  const seat = reseat && thick >= 0.4;
+  return { ...project, panels: seat ? seatThickness(project.panels, panels, false) : panels };
 }
 
 /**
