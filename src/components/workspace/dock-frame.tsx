@@ -60,7 +60,7 @@ export function DockFrame({ className, children }: { className: string; children
             onPointerMove={move}
             onPointerUp={up}
             onPointerCancel={up}
-            aria-label="Drag to move the panel"
+            aria-hidden="true"
             className="flex h-5 flex-1 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
           >
             <span className="h-1 w-10 rounded-full bg-border" />

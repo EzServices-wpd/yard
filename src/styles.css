@@ -499,7 +499,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .yard-delta { animation: yard-delta 2.4s ease-out both; }
   .yard-tray { animation: yard-tray 180ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-  .yard-morph-label { transition: opacity 160ms ease, transform 160ms ease; }
+  .yard-morph-label { transition: opacity 160ms ease, transform 160ms ease, visibility 160ms; } /* an idle label leaves the page text, not only the eye */
 }
 @keyframes yard-delta { 0% { opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes yard-tray { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -589,3 +589,9 @@
 .yard-head::after { content: ""; position: absolute; inset: auto 0 0 0; height: 1px; background: var(--color-rule); opacity: 0; transition: opacity 150ms ease-out; pointer-events: none; }
 .yard-head[data-scrolled]::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .yard-head::after { transition: none; } }
+
+/* Workspace keyboard: one visible focus ring on the dark ground (3:1 or better, not the browser default, which
+   some engines draw dark-on-dark), and the skip link that shows only while it has focus. No motion. */
+.yard-ws :focus-visible:not(.yard-sheet-piece) { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.yard-skip { position: absolute; left: 0.5rem; top: 0.5rem; z-index: 60; transform: translateY(-300%); border-radius: 9999px; background: var(--color-accent); padding: 0.5rem 1rem; font-size: 0.875rem; color: var(--color-accent-fg); }
+.yard-skip:focus { transform: none; }

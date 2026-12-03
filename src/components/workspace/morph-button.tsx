@@ -33,7 +33,7 @@ export function MorphButton({ pending, built, dirty, onPlan }: { pending: boolea
     <span
       aria-hidden={phase !== p}
       className="yard-morph-label col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5"
-      style={{ opacity: phase === p ? 1 : 0, transform: phase === p ? "none" : "translateY(4px)" }}
+      style={{ opacity: phase === p ? 1 : 0, transform: phase === p ? "none" : "translateY(4px)", visibility: phase === p ? "visible" : "hidden" }}
     >
       {text}
       {arrow && <ArrowRight className="size-4" aria-hidden />}
