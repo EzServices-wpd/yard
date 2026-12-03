@@ -592,6 +592,8 @@
 
 /* Workspace keyboard: one visible focus ring on the dark ground (3:1 or better, not the browser default, which
    some engines draw dark-on-dark), and the skip link that shows only while it has focus. No motion. */
-.yard-ws :focus-visible:not(.yard-sheet-piece) { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.yard-ws :focus-visible:not(.yard-sheet-piece, main) { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .yard-skip { position: absolute; left: 0.5rem; top: 0.5rem; z-index: 60; transform: translateY(-300%); border-radius: 9999px; background: var(--color-accent); padding: 0.5rem 1rem; font-size: 0.875rem; color: var(--color-accent-fg); }
 .yard-skip:focus { transform: none; }
+/* The export dialog is a light sheet: its ring is the ink colour. */
+.yard-ws .bg-paper :focus-visible { outline-color: var(--color-ink); }
