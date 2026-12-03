@@ -501,11 +501,27 @@ function keepOuterFace(p: Panel, was: Panel, env: Record<PosAxis, number[]>): Pa
 export function seatThickness(was: Panel[], now: Panel[], holdOuter = true): Panel[] {
   const outer = holdOuter ? envelopeOf(was) : null;
   const seated = outer ? now.map((p, i) => keepOuterFace(p, was[i], outer)) : now;
-  return refitInside(was, seated);
+  return refitInside(was, seated, !holdOuter);
 }
 
 /** Inside parts that met a face that moved still meet it: they grow to the face's new inner side. */
-function refitInside(was: Panel[], now: Panel[]): Panel[] {
+function refitInside(was: Panel[], now: Panel[], clear = false): Panel[] {
+  const grown = refitGrow(was, now);
+  if (!clear) return grown;
+  // A switch reseats a part only into space no other part fills: it does not run into a leg or a post it was clear of.
+  return grown.map((p, i) => (p === now[i] || !newlyOverlaps(p, i, grown, was) ? p : now[i]));
+}
+
+function boxesOverlap(a: Panel, b: Panel) {
+  const p = panelBox(a), q = panelBox(b);
+  return Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0) > 0.02 && Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0) > 0.02 && Math.min(p.z1, q.z1) - Math.max(p.z0, q.z0) > 0.02;
+}
+
+function newlyOverlaps(p: Panel, i: number, all: Panel[], was: Panel[]) {
+  return all.some((q, j) => j !== i && !q.yaw && !q.polygon && boxesOverlap(p, q) && !boxesOverlap(was[i], was[j]));
+}
+
+function refitGrow(was: Panel[], now: Panel[]): Panel[] {
   return now.map((p, i) => {
     if (p.yaw || p.polygon) return p;
     const pos = { ...p.position };
