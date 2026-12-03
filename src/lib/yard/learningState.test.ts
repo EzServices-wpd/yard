@@ -90,6 +90,9 @@ describe("shell wiring", () => {
     assert.match(shell, /const pending = workspacePending\(\{ building, grokBusy, initialPrompt, ready, learning \}\);/);
     assert.match(shell, /if \(learning\) setReady\(true\);/);
   });
+  it("the main button stays busy while learning the same words: no Build press that restarts the lookup", () => {
+    assert.match(shell, /<MorphButton\s+pending=\{pending \|\| \(learning && !promptDirty\)\}/);
+  });
   it("the lamp rule is untouched, and the canvas reads the same learning flag", () => {
     assert.match(shell, /const lampOn = pending && !stalled && \(building \|\| !priced\);/);
     assert.match(fs.readFileSync("src/components/workspace/canvas.tsx", "utf8"), /const pending = \(building \|\| grokBusy\) && !isLearning\(project\);/);

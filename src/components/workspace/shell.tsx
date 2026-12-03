@@ -364,8 +364,10 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           <Link to="/ideas" className="hidden px-2 text-sm text-muted hover:text-fg sm:inline">
             Ideas
           </Link>
+          {/* While Yard is learning these words, the main button stays busy: a "Build" press (or Enter) on the same words
+              would restart the learner wait and spend another lookup. New words in the bar make it "Build" again. */}
           <MorphButton
-            pending={pending}
+            pending={pending || (learning && !promptDirty)}
             built={pieceCount > 0}
             dirty={promptDirty}
             onPlan={() => {
