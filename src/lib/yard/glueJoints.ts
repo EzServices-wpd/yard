@@ -8,7 +8,8 @@
 import { getCatalogItem } from "./catalog";
 import { usesHotGlue } from "./adhesive";
 import { namedStockDisplayName } from "./weekendStockHonesty";
-import { isBoughtHardwareName, isBoundingDrawerPanel, sheetCutDims } from "./shopPlural";
+import { isBoughtHardwareName, isBoundingDrawerPanel, isSquareLumberStick, sheetCutDims } from "./shopPlural";
+import { CATALOG_LUMBER_BIND } from "./namedLumberSpecies";
 import { glueUpTalk, planSolidBoards, stripsForWidth, type SolidPart } from "./solidStock";
 import type { AssemblyStep, Panel, YardProject } from "./types";
 
@@ -43,7 +44,7 @@ export function glueJointCount(project: YardProject): number {
     if (!dims) continue;
     const face = boardFace(p.materialId);
     if (face && stripsForWidth(dims.widthIn, face) > 1) n += stripsForWidth(dims.widthIn, face) - 1;
-    if (dims.thicknessIn > stockThick(p.materialId) + 0.05) n += Math.max(2, Math.round(dims.thicknessIn / stockThick(p.materialId))) - 1;
+    if (dims.thicknessIn > stockThick(p.materialId) + 0.05 && !cutAsSolidStick(p, dims)) n += Math.max(2, Math.round(dims.thicknessIn / stockThick(p.materialId))) - 1;
   }
   return n;
 }
@@ -60,6 +61,12 @@ function partDims(p: Panel): { lengthIn: number; widthIn: number; thicknessIn: n
   if (p.blank) return { lengthIn: p.blank.lengthIn, widthIn: p.blank.widthIn, thicknessIn: p.blank.thicknessIn };
   if (p.polygon || p.strut) return null;
   return sheetCutDims(p.size.width, p.size.height, p.size.depth);
+}
+
+/** The cut list buys a non-leg square stick on sheet or named-board stock as solid 2×2, not a lamination. */
+function cutAsSolidStick(p: Panel, dims: { lengthIn: number; widthIn: number; thicknessIn: number }): boolean {
+  const sheetOrBoard = /^plywood-/.test(p.materialId) || (p.materialId === CATALOG_LUMBER_BIND && !/\blegs?\b/i.test(p.name));
+  return sheetOrBoard && isSquareLumberStick(dims);
 }
 
 /** withLaminateStep already writes this stock's thick parts. 1×4 is the one it skips. */
@@ -96,7 +103,7 @@ function laminateLines(project: YardProject): string[] {
     if (skipPart(p) || laminateStepCovers(p.materialId)) continue;
     const dims = partDims(p);
     const stock = stockThick(p.materialId);
-    if (!dims || !(dims.thicknessIn > stock + 0.05)) continue;
+    if (!dims || !(dims.thicknessIn > stock + 0.05) || cutAsSolidStick(p, dims)) continue;
     const layers = Math.max(2, Math.round(dims.thicknessIn / stock));
     const label = namedStockDisplayName(project.prompt ?? "", getCatalogItem(p.materialId));
     const line = `${familyName(p.name)}: ${layers} layers of ${label}`;
@@ -118,21 +125,18 @@ export function realGlueSaid(project: YardProject, steps: AssemblyStep[]): boole
   return /\bglue/i.test(texts.join("\n").replace(/\bedge-glued\b/gi, "").replace(/\bface-glue[d]?\b/gi, ""));
 }
 
-const ASSEMBLY = /glue and screw every joint|glued and screwed|glue every joint/i;
+const PREP = /^(?:Confirm|Cut|Read|Measure|Check|Mark|Before|Glue|Print|Count|Lay out)/i;
 
-function stepsMentionGlue(steps: AssemblyStep[]): boolean {
-  return steps.some((s) => /\bglue/i.test(`${s.title} ${s.description}`));
-}
-
-const PREP = /^(?:Confirm|Cut|Read|Measure|Check|Mark|Before|Drill the holes|Glue|Print|Count|Lay out)/i;
-
+/** Right after the first cut (the blanks exist), before any step that drills, shapes or joins the glued parts. */
 function insertBeforeAssembly(steps: AssemblyStep[], step: AssemblyStep): AssemblyStep[] {
-  const at = steps.findIndex((s) => !PREP.test(s.title));
+  const cut = steps.findIndex((s) => /^Cut\b/i.test(s.title));
+  const lead = steps.findIndex((s) => !PREP.test(s.title));
+  const at = cut >= 0 ? cut + 1 : lead;
   const i = at < 0 ? steps.length : at;
   return [...steps.slice(0, i), step, ...steps.slice(i)].map((s, k) => ({ ...s, step: k + 1 }));
 }
 
-/** The glue-up (edge, lamination) and, when the notes glue every joint, the clamp step before assembly. */
+/** The glue-up (edge, lamination) right after the cut, before the glued parts are drilled, shaped or joined. */
 export function withGlueUpStep(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
   const blob = steps.map((s) => `${s.title} ${s.description}`).join("\n");
   const bits: string[] = [];
@@ -146,27 +150,14 @@ export function withGlueUpStep(project: YardProject, steps: AssemblyStep[]): Ass
     const lams = laminateLines(project);
     if (lams.length) bits.push(`${lams.join("; ")}. Spread glue on each face, stack the layers with the edges flush, clamp them flat and let them cure before shaping or drilling.`);
   }
-  let out = steps;
-  if (bits.length) {
-    out = insertBeforeAssembly(out, {
-      step: 0,
-      title: "Glue up first",
-      description: bits.join(" "),
-      // Empty on purpose: a glue-up makes the blanks. Naming them here would count as installing them.
-      partsUsed: [],
-    });
-  }
-  const said = stepsMentionGlue(out);
-  const wood = /^lumber-|^plywood-/.test(project.primaryMaterialId ?? "");
-  if (wood && !said && ASSEMBLY.test((project.notes ?? []).join("\n"))) {
-    out = insertBeforeAssembly(out, {
-      step: 0,
-      title: "Glue the joints",
-      description: 'Glue the mating edges. Glue and clamp every 12", let it cure overnight.',
-      partsUsed: [],
-    });
-  }
-  return out;
+  if (!bits.length) return steps;
+  return insertBeforeAssembly(steps, {
+    step: 0,
+    title: "Glue up first",
+    description: bits.join(" "),
+    // Empty on purpose: a glue-up makes the blanks. Naming them here would count as installing them.
+    partsUsed: [],
+  });
 }
 
 function nameBlob(project: YardProject): string {

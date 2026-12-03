@@ -41,18 +41,36 @@ describe("glued joints", () => {
     assert.doesNotMatch(text(plan), /back uprights/i);
   });
 
-  it("step stool with 2 steps: clamp step from its own treads, no brace it does not have", () => {
+  it("step stool with 2 steps: no pre-assembly glue step on screwed joints, no brace it does not have", () => {
     const { plan } = build("step stool with 2 steps");
     assert.equal(plan.totals.estCostUsd, 60.87);
     assert.ok(woodGlue(plan));
     const titles = plan.instructions.map((s) => s.title);
-    const glueAt = titles.findIndex((t) => t === "Glue the joints");
-    const stand = titles.findIndex((t) => /^Stand the legs$/i.test(t));
-    assert.ok(glueAt >= 0 && stand > glueAt, titles.join(" | "));
-    assert.match(text(plan), /clamp every 12"/i);
+    assert.equal(titles.includes("Glue the joints"), false, titles.join(" | "));
+    assert.doesNotMatch(text(plan), /cure overnight/i);
     assert.match(text(plan), /2 human steps \(each /);
     assert.doesNotMatch(text(plan), /\bbraces?\b/i);
     assert.doesNotMatch(text(plan), /one climb step/i);
+  });
+
+  it("glue-up comes before any step that drills or shapes the glued parts (abacus, water wheel, corner shelf)", () => {
+    for (const q of ["abacus from 2x2", "water wheel from 2x2", "corner bookshelf, 24 inches along each wall, 60 tall, five shelves from 2x2"]) {
+      const titles = build(q).plan.instructions.map((s) => s.title);
+      const glueAt = titles.indexOf("Glue up first");
+      assert.ok(glueAt > 0, `${q}: ${titles.join(" | ")}`);
+      const firstCut = titles.findIndex((t) => /^Cut\b/.test(t));
+      assert.equal(glueAt, firstCut + 1, `${q}: ${titles.join(" | ")}`);
+      assert.ok(titles.slice(0, glueAt).every((t) => !/^Drill/.test(t)), `${q}: ${titles.join(" | ")}`);
+    }
+  });
+
+  it("near-miss: a walnut step stool's floor rails are cut as solid 2×2, so the glue-up does not laminate them", () => {
+    const { plan } = build("walnut step stool");
+    const glue = plan.instructions.find((s) => s.title === "Glue up first");
+    assert.ok(glue);
+    assert.doesNotMatch(glue!.description, /Floor rail[^;.]*layers/i);
+    assert.match(glue!.description, /Leg back left: 2 layers of Walnut 1×4/);
+    assert.match(plan.cutList.find((c) => /^Floor rail/.test(c.name))?.material ?? "", /2×2/);
   });
 
   it("near-miss: a sawhorse has no glued joint, so it gains no glue and keeps its steps", () => {
