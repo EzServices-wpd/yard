@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateFromPrompt } from "./promptMain.ts";
 import { buildPlan } from "./report.ts";
-import { shelfSpanLimit, shelfSpanViolations } from "./shelfSpan.ts";
+import { shelfSpanViolations } from "./shelfSpan.ts";
 import { spanFindings } from "./spanCheck.ts";
 import { checkBuild } from "./invariants.ts";
 
@@ -46,10 +46,7 @@ describe("a shelf in a leg frame uses the carcass span rule", () => {
     const prompt = "workbench 72 wide 24 deep 36 tall with a lower shelf";
     const project = generateFromPrompt(prompt);
     const shelves = project.panels.filter((p) => p.name.startsWith("Lower shelf"));
-    assert.ok(shelves.length >= 2);
-    for (const shelf of shelves) {
-      assert.ok(shelf.size.width <= shelfSpanLimit(shelf.materialId, shelf.size.height) + 1 / 32, `${shelf.name} ${shelf.size.width}`);
-    }
+    assert.equal(shelves.length, 1);
     assert.ok(project.panels.some((p) => /^Center divider\b/.test(p.name)));
     assert.deepEqual(shelfSpanViolations(project), []);
     assert.deepEqual(spanFindings(project).filter((f) => /shelf/i.test(f.name)), []);
@@ -65,8 +62,7 @@ describe("a shelf in a leg frame uses the carcass span rule", () => {
 
   it("a long table shelf, a different leg frame, gets the same support", () => {
     const project = generateFromPrompt("table 72 wide 30 deep 30 tall with a lower shelf");
-    const shelves = project.panels.filter((p) => p.type === "shelf");
-    assert.ok(shelves.length >= 2);
+    assert.equal(project.panels.filter((p) => p.type === "shelf").length, 1);
     assert.ok(project.panels.some((p) => /^Center divider\b/.test(p.name)));
     assert.deepEqual(shelfSpanViolations(project), []);
   });

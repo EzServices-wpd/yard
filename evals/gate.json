@@ -2,10 +2,10 @@
  "note": "Eval gate (scripts/eval-gate.ts): engine-direct, no xAI. grade: fail = no build, head noun not honored, or a floats/miscount/missing-hardware/outdoor-ply invariant (I1/I3/I9/I13); partial = any other invariant or a typed word not honored; pass = clean. points = 2·pass + partial. Canaries are a hard fail, outside the totals.",
  "totals": {
   "prompts": 511,
-  "pass": 382,
-  "partial": 40,
+  "pass": 383,
+  "partial": 39,
   "fail": 89,
-  "points": 804,
+  "points": 805,
   "maxPoints": 1022,
   "honored": 932,
   "checkable": 981,
@@ -27432,14 +27432,12 @@
    "ids": [
     "10-16:n07"
    ],
-   "grade": "partial",
-   "classes": [
-    "F1"
-   ],
+   "grade": "pass",
+   "classes": [],
    "header": "Workbench · 48\" W × 24\" D × 72\" H (W, D assumed)",
    "overall": "48W × 24D × 72H",
-   "pieces": 9,
-   "usd": 76.58,
+   "pieces": 12,
+   "usd": 72.63,
    "honor": {
     "honored": 3,
     "checkable": 3,
@@ -27465,15 +27463,7 @@
      }
     ]
    },
-   "invariants": [
-    {
-     "id": "I7",
-     "cls": "F1",
-     "msg": "Lower shelf spans 45\" (limit 33\")",
-     "known": false,
-     "scored": true
-    }
-   ]
+   "invariants": []
   },
   {
    "prompt": "zip tie",

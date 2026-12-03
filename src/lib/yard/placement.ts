@@ -351,21 +351,29 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
 
 function dividerTalk(ctx: Ctx, p: Panel, out: StepPlacement) {
   const b = ctx.box.get(p.id)!;
-  const near = (dir: -1 | 1) => {
+  const near = (dir: -1 | 1, legs: boolean) => {
     let best: { q: Panel; d: number } | null = null;
     for (const q of ctx.panels) {
       // Measure to the walls a divider stands between (sides, other dividers) — not kick strips or rails.
-      if (q.id === p.id || !isVertical(q) || !(q.type === "upright" || q.type === "divider")) continue;
+      // A leg frame has no sides. The same mark is the gap to the legs, even when a corner post
+      // does not share the divider's depth.
+      const leg = /\b(?:leg|post)s?\b/i.test(q.name);
+      if (q.id === p.id || !isVertical(q) || legs !== leg || !(q.type === "upright" || q.type === "divider" || leg)) continue;
       const c = ctx.box.get(q.id)!;
-      if (ov(b.min.y, b.max.y, c.min.y, c.max.y) <= EPS || ov(b.min.z, b.max.z, c.min.z, c.max.z) <= EPS) continue;
+      if (ov(b.min.y, b.max.y, c.min.y, c.max.y) <= EPS) continue;
+      if (!leg && ov(b.min.z, b.max.z, c.min.z, c.max.z) <= EPS) continue;
       const d = dir < 0 ? b.min.x - c.max.x : c.min.x - b.max.x;
       if (d < -EPS) continue;
       if (!best || d < best.d) best = { q, d };
     }
     return best;
   };
-  const l = near(-1);
-  const r = near(1);
+  let l = near(-1, false);
+  let r = near(1, false);
+  if (!l && !r) {
+    l = near(-1, true);
+    r = near(1, true);
+  }
   const who = nameOf(ctx, p);
   if (l) out.measures.push({ kind: "across", id: p.id, neighborId: l.q.id, side: "left", value: l.d });
   if (r) out.measures.push({ kind: "across", id: p.id, neighborId: r.q.id, side: "right", value: r.d });

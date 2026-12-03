@@ -153,10 +153,6 @@
    "class": "F30",
    "msg": "Front apron runs into Cubby divider 1 with no joint cut for it"
   },
-  "I26|daybed 75 wide 22 high 39 deep": {
-   "class": "F30",
-   "msg": "Front apron runs into Center support 1 with no joint cut for it"
-  },
   "I26|laundry fold-down 48 wide 36 high 6 deep": {
    "class": "F30",
    "msg": "Fold-down board runs into Center support 1 with no joint cut for it"

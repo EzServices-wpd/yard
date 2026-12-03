@@ -615,7 +615,7 @@ function columnEnds(panels: Panel[], x: number, plate: Panel): { y0: number; y1:
     if (overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) <= 0) continue;
     if (!bottom || top > y0) { y0 = top; bottom = true; }
   }
-  // A leg-frame shelf has no side panel at mid-span. The same divider still stands, from the floor up through the shelf.
+  // A leg-frame shelf has no side panel at mid-span. The divider still stands under it.
   if (!bottom && !panels.some((q) => q.type === "upright" && overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) > 0) && !shelfOnLegs(plate, panels)) return null;
   let y1: number | null = null;
   for (const q of panels) {
@@ -624,12 +624,8 @@ function columnEnds(panels: Panel[], x: number, plate: Panel): { y0: number; y1:
     if (overlap(x - 0.5, x + 0.5, q.position.x, q.position.x + q.size.width) <= 0) continue;
     if (y1 == null || q.position.y < y1) y1 = q.position.y;
   }
-  // No case top over a leg-frame shelf: the divider still runs up through the shelf it carries.
-  if ((y1 == null || y1 - y0 < 2) && shelfOnLegs(plate, panels)) {
-    const stacked = panels.filter((p) => p.type === "shelf" && overlap(x - 0.5, x + 0.5, p.position.x, p.position.x + p.size.width) > 0);
-    const yShelf = Math.max(0, ...stacked.map((p) => p.position.y + p.size.height));
-    if (yShelf - y0 >= 2) y1 = yShelf;
-  }
+  // The shelf stays one board. The divider stops at its underside, so one asked shelf is not cut into extra shelves.
+  if (shelfOnLegs(plate, panels) && plate.position.y - y0 >= 2) y1 = plate.position.y;
   if (y1 == null || y1 - y0 < 2) return null;
   // A hanging rod owns its bay when the shelf above it is already inside the span check.
   // The divider stands on that shelf and the rod stays one piece. A wider hat is cut with
