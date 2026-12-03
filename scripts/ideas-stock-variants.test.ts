@@ -12,6 +12,7 @@ import { stockOf, withStock } from "../src/lib/ideas/groups";
 import { logKey, type IdeasSnapshot, type SnapshotRow } from "../src/lib/yard/ideaLog";
 import { recordFromPrompt } from "../src/lib/yard/ideaLog.server";
 import { generateFromPrompt } from "../src/lib/yard/promptMain";
+import { buildPlan } from "../src/lib/yard/report";
 import { offline } from "./eval-gate-lib";
 import RECIPES from "../src/lib/ideas/recipes.json";
 import YARD_RECIPES from "../src/lib/yard/recipes.json";
@@ -31,7 +32,7 @@ test("pine toolbox is its own card beside toolbox; typeKey still folds the stock
   const [plain, pine] = cardsOf(f, "toolbox");
   assert.deepEqual([plain.stockId, plain.variant, plain.count], [undefined, undefined, 5]);
   assert.deepEqual([pine.stockId, pine.variant, pine.count, pine.title, pine.stock, pine.slug, pine.drawing], ["pine", true, 2, "Pine toolbox", "from pine 1×6", "toolbox-pine", null]);
-  assert.match(pine.examplePrompt, /from pine 1×6$/);
+  assert.match(pine.examplePrompt, / from pine$/);
   assert.deepEqual(feedViolations(f), []);
   // Variants are rows (All ideas, search, See all), never a picture section card.
   assert.ok(!f.sections.some((s) => s.cards.some((c) => c.variant)));
@@ -159,7 +160,8 @@ test("stockNote follows the build's catalog stock, never a fixed 1× suffix", ()
   assert.equal(stockNote("plywood"), "from ¾″ plywood");
   assert.equal(stockNote("popsicle"), "from popsicle sticks");
   assert.equal(stockOfText("sawhorse from pine 2×4"), "pine");
-  assert.equal(stockOfText(variantPrompt("sawhorse", "pine", "lumber-2x4-8")), "pine");
+  assert.equal(stockOfText(variantPrompt("sawhorse", "pine")), "pine");
+  assert.equal(variantPrompt("sawhorse 21 wide from pine 1× boards", "pine"), "sawhorse 21 wide from pine");
   // Near-miss: a bare size still is not a named stock; the old 1× boards suffix is gone.
   assert.equal(stockOfText("sawhorse from 2x4"), null);
   assert.equal(stockNote("pine"), "from pine");
@@ -190,11 +192,20 @@ test("a pine sawhorse card names 2×4, the stock the tap actually builds", () =>
   const f = feedOf([row("sawhorse", "builtin:sawhorse"), row("pine sawhorse", "builtin:pine-sawhorse")]);
   const pine = cardsOf(f, "sawhorse").find((c) => c.variant);
   assert.equal(pine?.stock, "from pine 2×4");
-  assert.match(pine!.examplePrompt, /from pine 2×4$/);
+  assert.match(pine!.examplePrompt, / from pine$/);
   assert.equal(offline(() => generateFromPrompt(pine!.examplePrompt).primaryMaterialId), "lumber-2x4-8");
   const cedar = cardsOf(feedOf([row("birdhouse", "builtin:birdhouse"), row("cedar birdhouse", "builtin:cedar-birdhouse")]), "birdhouse").find((c) => c.variant);
   assert.equal(cedar?.stock, "from cedar 1×4");
   assert.equal(offline(() => generateFromPrompt(cedar!.examplePrompt).primaryMaterialId), "lumber-1x4-8");
+  // Split-X #474: the tap never types the size. "birdhouse from cedar 1×4" read 1×4 as 1 ft × 4 ft: a 48"-deep
+  // birdhouse with 8 boards ($136.94) where the card's own build is 2 boards ($64.94).
+  for (const c of [cedar!, pine!]) assert.doesNotMatch(c.examplePrompt, /\d\s*[×x]\s*\d/, c.examplePrompt);
+  const pineBird = cardsOf(feedOf([row("birdhouse", "builtin:birdhouse"), row("pine birdhouse", "builtin:pine-birdhouse")]), "birdhouse").find((c) => c.variant)!;
+  for (const [card, typed] of [[cedar!, "cedar birdhouse"], [pineBird, "pine birdhouse"]] as const) {
+    const [tap, own] = offline(() => [buildPlan(generateFromPrompt(card.examplePrompt)), buildPlan(generateFromPrompt(typed))]);
+    assert.deepEqual(tap.bom.map((b) => [b.catalogId, b.quantity]), own.bom.map((b) => [b.catalogId, b.quantity]), card.examplePrompt);
+    assert.equal(tap.totals.estCostUsd, own.totals.estCostUsd, card.examplePrompt);
+  }
 });
 
 test("every stock-labelled Ideas card's note matches the tap's primary stock", () => {

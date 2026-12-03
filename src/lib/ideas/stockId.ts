@@ -51,8 +51,9 @@ export const stockNote = (id: string, catalogId?: string): string => {
 /** The stock a card's own "from ..." note names (a bare size or a window note names none). */
 export const idOfNote = (note?: string): string | null => MATERIALS.find((m) => m.note === note)?.id ?? null;
 
-/** Yard's own prompt with the stock named: any stock clause it already had is replaced, never stacked. */
-export const variantPrompt = (prompt: string, id: string, catalogId?: string): string => `${prompt.replace(/\s+(?:from|out of|made of)\s+.*$/i, "")} ${stockNote(id, catalogId)}`;
+/** Yard's own prompt with the stock named: any stock clause it already had is replaced, never stacked. Never a board size:
+ * the engine reads a typed "1×4" as a 1 ft × 4 ft size, so the size the build uses is only in the card's note. */
+export const variantPrompt = (prompt: string, id: string): string => `${prompt.replace(/\s+(?:from|out of|made of)\s+.*$/i, "")} ${stockNote(id)}`;
 
 /** "Pine bookcase", "PVC fort": the stock word, then the type's title in lower case (an acronym keeps its capitals). */
 export function variantTitle(title: string, id: string): string {

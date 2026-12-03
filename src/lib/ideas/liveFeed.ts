@@ -303,9 +303,10 @@ function cardFor(g: Group, curated: Map<string, IdeaCard>, graded: Set<string>, 
   // Another stock of a type that has a card: Yard's own prompt for the type with the stock named, never the visitor's words, no drawing of its own.
   if (g.variant) {
     const stock = g.stock!;
-    const base = logCardPrompt(g.type, logged);
-    const built = generateFromPrompt(variantPrompt(base, stock)).primaryMaterialId;
-    const examplePrompt = variantPrompt(base, stock, built);
+    // The tap is "<prompt> from <species>": the note names the size that tap really builds. A typed "1×4" in the tap would
+    // read as a 1 ft × 4 ft size (a 48"-deep birdhouse, 8 boards), so the size stays in the note, never the prompt.
+    const examplePrompt = variantPrompt(logCardPrompt(g.type, logged), stock);
+    const built = generateFromPrompt(examplePrompt).primaryMaterialId;
     return {
       slug: `${g.type}-${stock}`, buildType: g.type, title: variantTitle(named.title, stock), count: g.count, lastSeen: g.lastSeen, examplePrompt,
       recipeKey: null, dims: logged, ...sizeOf(drawing?.dims ?? logged), status: "new", stock: stockNote(stock, built), stockId: stock, variant: true, section: "Popular", drawing: null,
