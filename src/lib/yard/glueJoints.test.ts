@@ -33,7 +33,8 @@ describe("glued joints", () => {
     const glue = woodGlue(plan);
     assert.ok(glue, "wood glue on Buy");
     assert.equal(plan.cutList.find((c) => c.name === "Seat")?.edgeStrips, 5);
-    assert.match(glue!.notes ?? "", /~4 glued joints\./);
+    // 4 laminated legs (2 layers each) + the 5-strip seat: the cut list still glues the legs.
+    assert.match(glue!.notes ?? "", /~8 glued joints\./);
     const titles = plan.instructions.map((s) => s.title);
     const glueAt = titles.findIndex((t) => t === "Glue up first");
     const stand = titles.findIndex((t) => /stand the 4 legs/i.test(t));
@@ -70,6 +71,8 @@ describe("glued joints", () => {
     const glue = plan.instructions.find((s) => s.title === "Glue up first");
     assert.ok(glue);
     assert.doesNotMatch(glue!.description, /Floor rail|Leg:/i);
+    // The 1 1/2" legs are cut from 3/4" walnut: the glue-up still laminates them.
+    assert.match(glue!.description, /Leg back left: 2 layers of Walnut 1×4/);
     assert.match(plan.cutList.find((c) => /^Floor rail/.test(c.name))?.material ?? "", /2×2/);
     assert.equal(plan.cutList.find((c) => c.name === "Leg")?.edgeStrips, undefined);
   });
@@ -93,11 +96,12 @@ describe("glued joints", () => {
     assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Seat \(5 boards, 19" long\)/);
   });
 
-  it("pine footstool: the cut step already glues the pine, so no second glue-up step", () => {
+  it("pine footstool: the cut step only edge-glues, so the lamination glue-up stays", () => {
     const { plan } = build("pine footstool");
     const titles = plan.instructions.map((s) => s.title);
     assert.ok(titles.some((t) => t === "Glue up and cut the Pine 1×4"));
-    assert.equal(titles.includes("Glue up first"), false, titles.join(" | "));
+    const lam = plan.instructions.find((s) => s.title === "Glue up first");
+    assert.match(lam?.description ?? "", /Front left leg: 2 layers of Pine 1×4/, titles.join(" | "));
     assert.equal(plan.totals.estCostUsd, 65.45);
   });
 

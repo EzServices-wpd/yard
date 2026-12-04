@@ -18,9 +18,11 @@ export function glueJointCount(project: YardProject, cuts: CutLine[] = closetCut
   if (usesHotGlue(getCatalogItem(project.primaryMaterialId))) return 0;
   let n = 0;
   for (const c of cuts) {
-    const layers = Number(/Glue up (\d+) layers/.exec(c.notes ?? "")?.[1] ?? 0);
-    const plies = layers > 1 ? layers : 1;
+    const noted = Number(/Glue up (\d+) layers/.exec(c.notes ?? "")?.[1] ?? 0);
+    const plies = noted > 1 ? noted : 1;
     const copies = c.quantity / plies;
+    // A row cut thicker than its own stock is a lamination even when the row carries no note.
+    const layers = noted > 1 ? noted : rowLayers(c);
     if (layers > 1) n += copies * (layers - 1);
     // edgeStrips is boards across the finished part, once, not once per layer.
     if (c.edgeStrips && c.edgeStrips > 1) n += copies * (c.edgeStrips - 1);
@@ -32,6 +34,14 @@ function stockThick(id: string): number {
   const d = getCatalogItem(id)?.dims;
   if (/^lumber-/.test(id) && d?.width && d?.height) return Math.min(d.width, d.height);
   return d?.thickness ?? 0.75;
+}
+
+/** Layers a cut row is face-glued from: its thickness over its own stock's thickness (1 when it is solid). */
+function rowLayers(c: CutLine): number {
+  const id = (c.id ?? "").split("|")[0];
+  if (!/^lumber-|^plywood-/.test(id) || !getCatalogItem(id)) return 1;
+  const stock = stockThick(id);
+  return c.thicknessIn > stock + 0.05 ? Math.max(2, Math.round(c.thicknessIn / stock)) : 1;
 }
 
 function boardFace(id: string): number | null {
@@ -91,7 +101,7 @@ function edgeGroups(project: YardProject, cuts: CutLine[]): EdgeGroup[] {
 }
 
 function laminateLines(project: YardProject, cuts: CutLine[]): string[] {
-  const noted = new Set(cuts.filter((c) => /Glue up \d+ layers/.test(c.notes ?? "")).map((c) => c.name.toLowerCase()));
+  const noted = new Set(cuts.filter((c) => /Glue up \d+ layers/.test(c.notes ?? "") || rowLayers(c) > 1).map((c) => c.name.toLowerCase()));
   const seen = new Set<string>();
   const out: string[] = [];
   for (const p of project.panels) {
@@ -100,7 +110,8 @@ function laminateLines(project: YardProject, cuts: CutLine[]): string[] {
     const stock = stockThick(p.materialId);
     if (!dims || !(dims.thicknessIn > stock + 0.05) || cutAsSolidStick(p, dims)) continue;
     const name = familyName(p.name);
-    if (!noted.has(name.toLowerCase()) && ![...noted].some((n) => name.toLowerCase().endsWith(` ${n}`) || name.toLowerCase() === n)) continue;
+    const low = name.toLowerCase();
+    if (![...noted].some((n) => low === n || low.endsWith(` ${n}`) || low.startsWith(`${n} `))) continue;
     const layers = Math.max(2, Math.round(dims.thicknessIn / stock));
     const label = namedStockDisplayName(project.prompt ?? "", getCatalogItem(p.materialId));
     const line = `${name}: ${layers} layers of ${label}`;
@@ -142,7 +153,8 @@ function alreadyGlued(steps: AssemblyStep[], name: string): boolean {
   const re = words.length > 1 ? new RegExp(`\\b(?:${esc(name)}|${esc(tail)})s?\\b`, "i") : new RegExp(`\\b${esc(name)}s?\\b`, "i");
   return steps.some((s) => {
     const blob = `${s.title} ${s.description}`;
-    const glueUp = /^Glue up\b/i.test(s.title) || /Glue-up first|Glue up \d+ layers|stack the layers/i.test(blob);
+    // Only face-gluing counts: an edge glue-up ("Glue-up first: ... side by side") does not laminate the part.
+    const glueUp = /Glue up \d+ layers|stack the layers|face[- ]to[- ]face|\blaminat/i.test(blob);
     return glueUp && re.test(blob);
   });
 }
