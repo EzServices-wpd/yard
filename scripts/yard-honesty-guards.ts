@@ -5468,7 +5468,9 @@ console.log("SOFT-TRUST OK", {
       failVoice("parts-plate cut list missing stable letters", cedarPlan2.cutList.map((c) => c.label));
     }
     const cedarBlob = cedarPlan2.instructions.map((s) => `${s.title} ${s.description}`).join("\n");
-    if (!/One join: attach [A-Z] /i.test(cedarBlob)) {
+    // The join names a real part. Its cut-list letter is optional: step words drop the letter where the name alone is unambiguous.
+    const cedarNames = [...new Set(cedar2.panels.map((p) => p.name))].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (!new RegExp(`One join: attach (?:[A-Z]{1,2} )?(?:${cedarNames.join("|")})\\b`).test(cedarBlob)) {
       failVoice("one-join densify missing Attach lettered parts", cedarBlob.slice(0, 400));
     }
     if (!/with 4 × #8/i.test(cedarBlob) && !/with 1 piano hinge/i.test(cedarBlob)) {
@@ -8050,8 +8052,8 @@ console.log("STRANGER PLAN OK", {
   const pv = buildPlan(generateFromPrompt("pocket vanity"));
   // Letter-agnostic: the upper bottom's letter follows the cut-list order (it was G before the interference solve).
   // The bottom join may be the "Stand the main box" step (the thin back goes on last), so read title and words.
-  const gStep = pv.instructions.find((s) => /Attach [A-Z]{1,2} Bottom/i.test(`${s.title} ${s.description}`));
-  if (!gStep || !/Top of [A-Z]{1,2} Bottom sits 54 3\/4" up from the floor/.test(gStep.description)) failHonesty("placement: pocket vanity G step lost its height", gStep?.description);
+  const gStep = pv.instructions.find((s) => /[Aa]ttach (?:[A-Z]{1,2} )?Bottom\b/.test(`${s.title} ${s.description}`));
+  if (!gStep || !/Top of (?:[A-Z]{1,2} )?Bottom sits 54 3\/4" up from the floor/.test(gStep.description)) failHonesty("placement: pocket vanity G step lost its height", gStep?.description);
   const pinStep = pv.instructions.find((s) => /adjustable shelves/i.test(s.title));
   if (!pinStep || !/11 1\/2" apart, measured top to top/.test(pinStep.description) || !/Adjustable: /.test(pinStep.description)) {
     failHonesty("placement: pocket vanity shelves need spacing + adjustable range", pinStep?.description);

@@ -85,7 +85,7 @@ describe("span canaries stay the release build", () => {
       assert.equal(plan.instructions.length, 9, prompt);
       assert.equal(plan.totals.estCostUsd, 180.70, prompt);
       const hash = createHash("sha256").update(plan.instructions.map((s) => `${s.step}|${s.title}|${s.description}`).join("\n")).digest("hex").slice(0, 16);
-      assert.equal(hash, "5cd4b414bca8bb8b", prompt);
+      assert.equal(hash, "f277a7936d5a6d17", prompt);
     }
   });
 
@@ -106,7 +106,7 @@ describe("span canaries stay the release build", () => {
     const andersen = buildPlan(generateFromPrompt("Andersen 36x48"));
     const hash = (plan: ReturnType<typeof buildPlan>) =>
       createHash("sha256").update(plan.instructions.map((s) => `${s.step}|${s.title}|${s.description}`).join("\n")).digest("hex").slice(0, 16);
-    assert.equal(hash(andersen), "897052ca411715ec");
+    assert.equal(hash(andersen), "1526f41e28724137");
     assert.equal(hash(eiffel), "313e45c392b40b22");
   });
 });

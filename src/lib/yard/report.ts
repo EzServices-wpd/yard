@@ -1714,7 +1714,7 @@ function foodContact(_project: YardProject, plan: BuildPlan): BuildPlan {
 
 export function buildPlan(project: YardProject): BuildPlan {
   // Then shop wording: step titles, descriptions and tips, after the screw pass has counted.
-  return plainPlanTalk(buildPlanUnworded(project));
+  return plainPlanTalk(buildPlanUnworded(project), project);
 }
 
 /** The plan before shop wording: gates that read engine markers (a fallback step's tip) read this one. */

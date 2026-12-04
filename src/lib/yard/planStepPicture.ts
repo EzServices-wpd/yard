@@ -4,7 +4,7 @@
  */
 import { leafSvgAttrs } from "./hingedLeaf";
 import type { jsPDF } from "jspdf";
-import { planStepParts } from "./stepParts";
+import { planStepParts, plateText } from "./stepParts";
 import { stepPlacements } from "./placement";
 import { partLetters, renderProject, type Frame, type Tone } from "./pdfDraw";
 import { drawPartsPlate } from "./pdf";
@@ -103,7 +103,7 @@ export function stepTones(
   const owned = [...owner].filter(([, at]) => at === stepIndex).map(([id]) => id);
   let hot = level.length ? level : explicitParts(project, s) ? owned : sp.fresh;
   if (!sp.said && !hot.length) {
-    const t = clean(s.title).toLowerCase();
+    const t = clean(plateText(s).title).toLowerCase();
     hot = sp.ids.filter((id) => {
       const p = project.panels.find((q) => q.id === id);
       if (!p) return false;
