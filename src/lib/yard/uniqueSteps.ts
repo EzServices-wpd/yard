@@ -5,7 +5,7 @@ import { jobFurnitureSteps } from "./jobFurniture";
 import { placeEveryPart } from "./placeEveryPart";
 import { foldRepeats, withDrillStep, withLaminateStep, withLeafGlueUp } from "./face";
 import { sentencesFromOwnParts, withGlueUpStep } from "./glueJoints";
-import { withSlidingDoors } from "./hingedLeaf";
+import { keepGlassGlueBeforeHang, withSlidingDoors } from "./hingedLeaf";
 import { classAnatomySteps } from "./classAnatomy";
 import { enclosureSteps } from "./petGear";
 import type { AssemblyStep, YardProject } from "./types";
@@ -26,7 +26,7 @@ export function uniqueSteps(project: YardProject): AssemblyStep[] {
       ? { ...s, title: "Set it on display", description: "This is a display piece. Set it on a shelf where it can be seen and enjoyed." }
       : s);
   const built = withLaminateStep(project, withDrillStep(project, foldRepeats(project, placeEveryPart(project, withLeafGlueUp(project, withSlidingDoors(project, withHardwareStep(project, withFrameStack(project, steps))))))));
-  return withGlueUpStep(project, sentencesFromOwnParts(project, built));
+  return keepGlassGlueBeforeHang(withGlueUpStep(project, sentencesFromOwnParts(project, built)));
 }
 
 /**
