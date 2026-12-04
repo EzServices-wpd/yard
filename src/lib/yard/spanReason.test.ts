@@ -56,4 +56,13 @@ describe("span reason follows the build class and the part", () => {
       assert.doesNotMatch(found, /books want about|shelf of books/i, q);
     }
   });
+
+  it("a shelf the user called a cookbook, textbook, or book shelf keeps books; a coop floor is not a shelf", () => {
+    for (const q of ["cookbook shelf 60 wide", "textbook shelf 60 wide", "novel shelf 72 wide", "desk with a bookshelf 72 wide", "pantry for cookbooks 48 wide"]) {
+      assert.match(divider(q) ?? "", /books want about 30"/, q);
+    }
+    const floor = warnings("chicken coop 96 wide").find((m) => m.startsWith("Floor:")) ?? "";
+    assert.match(floor, /The floor wants that thickness held about every/);
+    assert.doesNotMatch(floor, /shelf|book/i);
+  });
 });

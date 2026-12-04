@@ -263,21 +263,27 @@ function sizedFor(project: YardProject): string | null {
 }
 
 /**
- * Bookcases and shelves the build was sized for books keep the book load.
- * Every other class (a closet, a cabinet, a record shelf stamped as a bookcase) does not.
- * The class and the purpose note decide this. The prompt is not read again here.
+ * The user's own book words: books, cookbook, textbook, bookcase, bookshelf, novels, paperbacks, manga.
+ * "notebook" is a laptop, "bookend" and "bookmark" are not stored books.
+ */
+const BOOK_TALK = /\b(?:(?!note)\w*book(?:s|cases?|shel(?:f|ves))?|novels?|paperbacks?|manga)\b/i;
+
+/**
+ * A build carries books when it was sized for books, or (with no purpose note) is a bookcase or the
+ * user said books for it (cookbook shelf, desk with a bookshelf). A build sized for another stored
+ * thing (records, shoes, towels) does not. Every other class gets the plain load reason.
  */
 function buildCarriesBooks(project: YardProject): boolean {
   const held = sizedFor(project);
   if (held) return /\bbooks?\b/i.test(held);
-  return project.fitted?.program === "bookcase";
+  return project.fitted?.program === "bookcase" || BOOK_TALK.test(project.prompt ?? "");
 }
 
 /** Open shelf, the top, or a drawer-bay plate — the role already on the part. */
 function spanPlateRole(panel: Panel): "open-shelf" | "top" | "drawer-bay" {
   if (/drawer\s*bay/i.test(panel.name)) return "drawer-bay";
   if ((panel.type === "top" || panel.type === "counter") && !/\bshelf\b/i.test(panel.name)) return "top";
-  if (panel.type === "shelf" || panel.type === "bottom" || /\bshelf\b/i.test(panel.name)) return "open-shelf";
+  if (panel.type === "shelf" || /\bshelf\b/i.test(panel.name)) return "open-shelf";
   return "top";
 }
 
