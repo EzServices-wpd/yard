@@ -56,7 +56,7 @@ function assertGlassDoor(q: string) {
   assert.ok(glue >= 0 && hang >= 0 && glue < hang, `${q}: glue the frame before hanging`);
   assert.ok(!plan.instructions.some((s) => /set the glass/i.test(s.title)), `${q}: no separate stile or rail step`);
   assert.ok(!plan.instructions.some((s) => /on the floor, square to the marks|on the bench, square to the marks|goes on the wall once it is built/.test(s.description)), q);
-  const buy = plan.bom.find((b) => b.catalogId === "frame-glass");
+  const buy = plan.bom.find((b) => b.catalogId === "frame-glass" || b.name === "Clear glass, cut to size");
   assert.ok(buy, q);
   assert.equal(buy!.quantity, panes.length, `${q}: one sheet per door`);
   assert.match(buy!.notes ?? "", /Buy glass cut to/);

@@ -282,6 +282,21 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
     const panes = project.panels.filter((p) => p.name === "Glass pane" && p.materialId === id);
     const item = getCatalogItem(id);
     if (!panes.length || !item || new RegExp(item.name, "i").test(have())) continue;
+    // A pane bigger than the catalog sheet is cut glass, not a frame sheet: priced by its area at the sheet's own rate.
+    const sheetArea = (item.dims.length ?? 0) * (item.dims.width ?? 0);
+    const fitsSheet = (p: Panel) => Math.max(p.size.width, p.size.height) <= Math.max(item.dims.length ?? 0, item.dims.width ?? 0) + 0.01 && Math.min(p.size.width, p.size.height) <= Math.min(item.dims.length ?? 0, item.dims.width ?? 0) + 0.01;
+    if (id === "frame-glass" && sheetArea > 0 && !panes.every(fitsSheet)) {
+      const cost = panes.reduce((t, p) => t + Math.max(1, (p.size.width * p.size.height) / sheetArea) * (item.unitCostUsd ?? 0), 0);
+      extra.push({
+        name: "Clear glass, cut to size",
+        quantity: panes.length,
+        unit: panes.length === 1 ? "pc" : "pcs",
+        searchQuery: "clear glass cut to size",
+        estimatedCost: Math.round(cost * 100) / 100,
+        notes: `${glassPaneNote(panes)} Priced by its area.`,
+      });
+      continue;
+    }
     extra.push({
       name: item.name,
       quantity: panes.length,
