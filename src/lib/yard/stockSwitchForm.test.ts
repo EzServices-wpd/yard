@@ -146,3 +146,205 @@ describe("a stock switch keeps joints and span warnings", () => {
     assert.deepEqual(missed, []);
   });
 });
+
+function withoutRunId<T extends { id: string }>(project: T): Omit<T, "id"> {
+  const { id: _id, ...rest } = project;
+  return rest;
+}
+
+/** Part-count changes with no span note that already existed before same-stock became a no-op. A new one fails. */
+const ALREADY_SILENT = new Set(
+  `
+Abacus → plywood-3-4-4x8
+Abacus → plywood-1-2-4x8
+Abacus → plywood-1-4-4x8
+Abacus → lumber-1x4-8
+Adirondack chair → plywood-3-4-4x8
+Adirondack chair → cardboard-corrugated-sheet
+Art easel → cardboard-corrugated-sheet
+Bathroom pocket vanity → lumber-2x4-8
+Bathroom pocket vanity → cardboard-corrugated-sheet
+Big Ben → plywood-3-4-4x8
+Big Ben → plywood-1-2-4x8
+Big Ben → plywood-1-4-4x8
+Big Ben → lumber-1x4-8
+Big Ben → lumber-2x4-8
+Big Ben → cardboard-corrugated-sheet
+Bookcase → cardboard-corrugated-sheet
+Bridge → plywood-3-4-4x8
+Bridge → plywood-1-2-4x8
+Bridge → plywood-1-4-4x8
+Bridge → lumber-1x4-8
+Bridge → lumber-2x4-8
+Bridge → cardboard-corrugated-sheet
+Cabinet → cardboard-corrugated-sheet
+Castle → lumber-1x4-8
+Castle → lumber-2x4-8
+Cat tree → lumber-1x4-8
+Cat tree → lumber-2x4-8
+Chest → cardboard-corrugated-sheet
+Closet → cardboard-corrugated-sheet
+Craft cabinet → cardboard-corrugated-sheet
+Desk → plywood-1-2-4x8
+Desk → lumber-2x4-8
+Desk → cardboard-corrugated-sheet
+Dresser → cardboard-corrugated-sheet
+Drying rack → plywood-3-4-4x8
+Drying rack → plywood-1-2-4x8
+Drying rack → plywood-1-4-4x8
+Drying rack → lumber-1x4-8
+Drying rack → lumber-2x4-8
+Drying rack → cardboard-corrugated-sheet
+Dutch windmill → plywood-3-4-4x8
+Dutch windmill → plywood-1-2-4x8
+Dutch windmill → plywood-1-4-4x8
+Dutch windmill → lumber-1x4-8
+Dutch windmill → lumber-2x4-8
+Dutch windmill → cardboard-corrugated-sheet
+Empire State Building → plywood-3-4-4x8
+Empire State Building → plywood-1-2-4x8
+Empire State Building → plywood-1-4-4x8
+Empire State Building → lumber-1x4-8
+Empire State Building → lumber-2x4-8
+Empire State Building → cardboard-corrugated-sheet
+Farm stand → cardboard-corrugated-sheet
+File cabinet → cardboard-corrugated-sheet
+Firewood rack → cardboard-corrugated-sheet
+Fort → plywood-3-4-4x8
+Fort → plywood-1-2-4x8
+Fort → plywood-1-4-4x8
+Fort → lumber-1x4-8
+Fort → lumber-2x4-8
+Fort → cardboard-corrugated-sheet
+Kitchen cart → cardboard-corrugated-sheet
+Kitchen island → lumber-1x4-8
+Kitchen island → lumber-2x4-8
+Kitchen island → cardboard-corrugated-sheet
+Leaning Tower of Pisa → plywood-3-4-4x8
+Leaning Tower of Pisa → plywood-1-2-4x8
+Leaning Tower of Pisa → plywood-1-4-4x8
+Leaning Tower of Pisa → lumber-1x4-8
+Leaning Tower of Pisa → lumber-2x4-8
+Leaning Tower of Pisa → cardboard-corrugated-sheet
+Lemonade stand → cardboard-corrugated-sheet
+Lighthouse → plywood-3-4-4x8
+Lighthouse → plywood-1-2-4x8
+Lighthouse → plywood-1-4-4x8
+Lighthouse → lumber-1x4-8
+Lighthouse → lumber-2x4-8
+Lighthouse → cardboard-corrugated-sheet
+Linen closet → cardboard-corrugated-sheet
+Media console → lumber-1x4-8
+Media console → lumber-2x4-8
+Media console → cardboard-corrugated-sheet
+Ottoman → plywood-1-2-4x8
+Ottoman → lumber-2x4-8
+Ottoman → cardboard-corrugated-sheet
+Potting bench → plywood-3-4-4x8
+Potting bench → plywood-1-2-4x8
+Potting bench → plywood-1-4-4x8
+Potting bench → lumber-1x4-8
+Potting bench → lumber-2x4-8
+Potting bench → cardboard-corrugated-sheet
+Garden bed → cardboard-corrugated-sheet
+Sawhorse → cardboard-corrugated-sheet
+Sideboard → lumber-1x4-8
+Sideboard → lumber-2x4-8
+Sideboard → cardboard-corrugated-sheet
+Sloped-ceiling bookcase → plywood-1-2-4x8
+Snack stand → cardboard-corrugated-sheet
+Space Needle → plywood-3-4-4x8
+Space Needle → plywood-1-2-4x8
+Space Needle → plywood-1-4-4x8
+Space Needle → lumber-1x4-8
+Space Needle → lumber-2x4-8
+Space Needle → cardboard-corrugated-sheet
+Stool seat → cardboard-corrugated-sheet
+Submarine → plywood-3-4-4x8
+Submarine → plywood-1-2-4x8
+Submarine → plywood-1-4-4x8
+Submarine → lumber-1x4-8
+Submarine → lumber-2x4-8
+Submarine → cardboard-corrugated-sheet
+Tool cabinet → cardboard-corrugated-sheet
+Towel ladder → cardboard-corrugated-sheet
+Train engine → plywood-3-4-4x8
+Train engine → plywood-1-2-4x8
+Train engine → plywood-1-4-4x8
+Train engine → lumber-1x4-8
+Train engine → lumber-2x4-8
+Train engine → cardboard-corrugated-sheet
+TV console → lumber-1x4-8
+TV console → lumber-2x4-8
+TV console → cardboard-corrugated-sheet
+TV stand → lumber-1x4-8
+TV stand → lumber-2x4-8
+TV stand → cardboard-corrugated-sheet
+Under-stairs shelves → lumber-1x4-8
+Under-stairs shelves → lumber-2x4-8
+Vanity → plywood-1-2-4x8
+Vanity → lumber-2x4-8
+Vanity → cardboard-corrugated-sheet
+Wall-mounted mail organizer → plywood-3-4-4x8
+Wall-mounted mail organizer → plywood-1-2-4x8
+Wall-mounted mail organizer → plywood-1-4-4x8
+Water wheel → plywood-3-4-4x8
+Water wheel → plywood-1-2-4x8
+Water wheel → plywood-1-4-4x8
+Windmill → plywood-3-4-4x8
+Windmill → plywood-1-2-4x8
+Windmill → plywood-1-4-4x8
+Windmill → lumber-1x4-8
+Windmill → lumber-2x4-8
+Windmill → cardboard-corrugated-sheet
+Wine cabinet → cardboard-corrugated-sheet
+Wine rack → plywood-1-2-4x8
+Workbench → plywood-3-4-4x8
+Workbench → plywood-1-2-4x8
+Workbench → plywood-1-4-4x8
+Workbench → lumber-1x4-8
+Workbench → lumber-2x4-8
+Workbench → cardboard-corrugated-sheet
+`.trim().split("\n"),
+);
+
+describe("the stock a build already has is not a switch", () => {
+  it("a 2×4 bench, bunk, loft, workbench and potting bench stay themselves when that stock is picked", () => {
+    for (const [q, n] of [
+      ["bench 48 wide", 13],
+      ["bunk bed", 50],
+      ["loft bed", 34],
+      ["workbench", 10],
+      ["potting bench", 10],
+    ] as const) {
+      const before = generateFromPrompt(q);
+      const after = generateFromPrompt(q, "lumber-2x4-8");
+      assert.equal(before.primaryMaterialId, "lumber-2x4-8", q);
+      assert.equal(buildPlan(before).totals.pieces, n, q);
+      assert.deepEqual(withoutRunId(after), withoutRunId(before), q);
+    }
+  });
+
+  it("Ideas cards crossed with the stock catalog (534): default stock matches the default build, and no new silent part-count drift", () => {
+    const cards = (CATALOG as { cards: { title: string; prompt: string }[] }).cards;
+    assert.equal(cards.length * STOCKS.length, 534);
+    const fresh: string[] = [];
+    for (const card of cards) {
+      const before = generateFromPrompt(card.prompt);
+      const beforePieces = buildPlan(before).totals.pieces;
+      for (const stock of STOCKS) {
+        const after = generateFromPrompt(card.prompt, stock);
+        if (stock === before.primaryMaterialId) {
+          assert.deepEqual(withoutRunId(after), withoutRunId(before), `${card.title} @ ${stock}`);
+          continue;
+        }
+        const pieces = buildPlan(after).totals.pieces;
+        if (pieces !== beforePieces && !SPAN_NOTE.test((after.notes ?? []).join("\n"))) {
+          const key = `${card.title} → ${stock}`;
+          if (!ALREADY_SILENT.has(key)) fresh.push(`${key}: ${beforePieces}->${pieces}`);
+        }
+      }
+    }
+    assert.deepEqual(fresh, []);
+  });
+});
