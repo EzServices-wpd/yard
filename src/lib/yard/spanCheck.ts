@@ -250,10 +250,65 @@ function restsOnAprons(panel: Panel, panels: Panel[]): boolean {
   });
 }
 
-function say(project: YardProject, name: string, span: number, thick: number, allow: number, load: SpanLoad): Pick<SpanFinding, "message" | "suggestion"> {
-  const who = load === "person" ? "A person" : load === "shelf" ? "A shelf of books" : load === "surface" ? surfaceUse(project) ?? "Everyday use on the top" : "A light load";
+/**
+ * The purpose the builder already wrote onto the build ("Sized for books", "Made for LP records",
+ * "— sized for comics"). Null when this build was not sized for a stored thing.
+ */
+function sizedFor(project: YardProject): string | null {
+  for (const n of project.notes ?? []) {
+    const m = n.match(/(?:^Sized for |^Made for |— sized for )([^:.,\n]+)/i);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+/**
+ * The user's own book words: books, cookbook, textbook, bookcase, bookshelf, novels, paperbacks, manga.
+ * "notebook" is a laptop, "bookend" and "bookmark" are not stored books.
+ */
+const BOOK_TALK = /\b(?:(?!note)\w*book(?:s|cases?|shel(?:f|ves))?|novels?|paperbacks?|manga)\b/i;
+
+/**
+ * A build carries books when it was sized for books, or (with no purpose note) is a bookcase or the
+ * user said books for it (cookbook shelf, desk with a bookshelf). A build sized for another stored
+ * thing (records, shoes, towels) does not. Every other class gets the plain load reason.
+ */
+function buildCarriesBooks(project: YardProject): boolean {
+  const held = sizedFor(project);
+  if (held) return /\bbooks?\b/i.test(held);
+  return project.fitted?.program === "bookcase" || BOOK_TALK.test(project.prompt ?? "");
+}
+
+/** Open shelf, the top, or a drawer-bay plate — the role already on the part. */
+function spanPlateRole(panel: Panel): "open-shelf" | "top" | "drawer-bay" {
+  if (/drawer\s*bay/i.test(panel.name)) return "drawer-bay";
+  if ((panel.type === "top" || panel.type === "counter") && !/\bshelf\b/i.test(panel.name)) return "top";
+  if (panel.type === "shelf" || /\bshelf\b/i.test(panel.name)) return "open-shelf";
+  return "top";
+}
+
+/** Parenthetical in the center-divider span note. Book builds keep the books wording. */
+export function dividerSpanCause(project: YardProject, limit: string): string {
+  return buildCarriesBooks(project) ? `books want about ${limit}"` : `a loaded shelf wants about ${limit}"`;
+}
+
+/** A top or drawer-bay plate, in the part's own words. "Top" reads as "The top"; "Board 1" stays "Board 1". */
+function partItself(panel: Panel): string {
+  return /\d/.test(panel.name) ? panel.name : `The ${panel.name.toLowerCase()}`;
+}
+
+/** Who the span warning names. Numbers stay with the load; only this reason follows the part. */
+function shelfLoadWho(project: YardProject, panel: Panel): string {
+  if (buildCarriesBooks(project)) return "A shelf of books";
+  const role = spanPlateRole(panel);
+  if (role === "open-shelf") return "A shelf under load";
+  return partItself(panel);
+}
+
+function say(project: YardProject, panel: Panel, span: number, thick: number, allow: number, load: SpanLoad): Pick<SpanFinding, "message" | "suggestion"> {
+  const who = load === "person" ? "A person" : load === "shelf" ? shelfLoadWho(project, panel) : load === "surface" ? surfaceUse(project) ?? "Everyday use on the top" : "A light load";
   return {
-    message: `${name} spans ${Math.round(span)}″ on ${thickLabel(thick)} stock. ${who} wants that thickness held about every ${Math.round(allow)}″.`,
+    message: `${panel.name} spans ${Math.round(span)}″ on ${thickLabel(thick)} stock. ${who} wants that thickness held about every ${Math.round(allow)}″.`,
     suggestion: "Add support. It stays under the surface and out of the space you use. Shop rule of thumb — not an engineer's stamp.",
   };
 }
@@ -271,7 +326,7 @@ export function spanFindings(project: YardProject): SpanFinding[] {
     const allow = allowSpanIn(thick, load);
     if (span <= allow * TOL || span < 12) continue;
     if (load === "surface" && restsOnAprons(panel, project.panels)) continue;
-    const text = say(project, panel.name, span, thick, allow, load);
+    const text = say(project, panel, span, thick, allow, load);
     out.push({ panelId: panel.id, name: panel.name, span, thick, allow, load, ...text });
   }
   out.sort((a, b) => b.span / b.allow - a.span / a.allow);
