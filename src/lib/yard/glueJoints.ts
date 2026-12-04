@@ -1,112 +1,56 @@
 /**
- * Glued work read off the parts, shared by Buy and the steps.
- * An edge-glued panel (wider than its board) and a laminated member (thicker than its stock)
- * are glued joints. A note that the joints themselves are glued is the same class.
- * Buy keeps a wood-glue line sized by that joint count, and a glue-up step with clamp
- * guidance is placed before the step that fastens those parts.
+ * Glued work read off the cut list, shared by Buy and the steps.
+ * An edge-glued row (strips wider than the board) and a laminated row (the "Glue up N layers" note)
+ * are the glued joints. Buy keeps a wood-glue line sized by that joint count, and a glue-up step
+ * with clamp guidance is placed before the step that fastens those parts.
  */
 import { getCatalogItem } from "./catalog";
 import { usesHotGlue } from "./adhesive";
-import { namedStockDisplayName } from "./weekendStockHonesty";
-import { isBoughtHardwareName, isBoundingDrawerPanel, isSquareLumberStick, sheetCutDims } from "./shopPlural";
-import { CATALOG_LUMBER_BIND } from "./namedLumberSpecies";
-import { glueUpTalk, planSolidBoards, stripsForWidth, type SolidPart } from "./solidStock";
-import type { AssemblyStep, Panel, YardProject } from "./types";
+import { GLUE_TRIM_IN, glueUpTalk } from "./solidStock";
+import { closetCuts } from "./report";
+import type { AssemblyStep, CutLine, YardProject } from "./types";
 
-/** Same thickness face.ts stockT uses: a board's smaller face, else the sheet thickness. */
-function stockThick(id: string): number {
-  const d = getCatalogItem(id)?.dims;
-  if (/^lumber-/.test(id) && d?.width && d?.height) return Math.min(d.width, d.height);
-  return d?.thickness ?? 0.75;
-}
-
-/** The wide face a board is edge-glued from. Sheets are nested, not strip-glued. */
-function boardFace(id: string): number | null {
-  const item = getCatalogItem(id);
-  if (!item || item.category !== "lumber" || item.formFactor !== "board") return null;
-  const face = item.dims.width ?? 0;
-  return face > 0 ? face : null;
-}
-
-function familyName(name: string): string {
-  return name.replace(/ \d+$/, "");
-}
-
-type EdgeGroup = { id: string; label: string; face: number; parts: Map<string, SolidPart> };
-
-/** Edge joints (strips minus one, per part) and laminations (layers minus one, per part). */
-export function glueJointCount(project: YardProject): number {
+/** Edge joints (strips minus one, per part) and laminations (layers minus one, per part), from the cut rows. */
+export function glueJointCount(project: YardProject, cuts: CutLine[] = closetCuts(project)): number {
   if (usesHotGlue(getCatalogItem(project.primaryMaterialId))) return 0;
   let n = 0;
-  for (const p of project.panels) {
-    if (skipPart(p)) continue;
-    const dims = partDims(p);
-    if (!dims) continue;
-    const face = boardFace(p.materialId);
-    if (face && stripsForWidth(dims.widthIn, face) > 1) n += stripsForWidth(dims.widthIn, face) - 1;
-    if (dims.thicknessIn > stockThick(p.materialId) + 0.05 && !cutAsSolidStick(p, dims)) n += Math.max(2, Math.round(dims.thicknessIn / stockThick(p.materialId))) - 1;
+  for (const c of cuts) {
+    const layers = Number(/Glue up (\d+) layers/.exec(c.notes ?? "")?.[1] ?? 0);
+    const plies = layers > 1 ? layers : 1;
+    const copies = c.quantity / plies;
+    if (layers > 1) n += copies * (layers - 1);
+    // edgeStrips is boards across the finished part, once, not once per layer.
+    if (c.edgeStrips && c.edgeStrips > 1) n += copies * (c.edgeStrips - 1);
   }
   return n;
 }
 
-function skipPart(p: Panel): boolean {
-  return p.materialId === "hardware" || isBoughtHardwareName(p.name) || isBoundingDrawerPanel(p.name, p.type) || p.type === "drawer" || !/^lumber-|^plywood-/.test(p.materialId);
-}
-
-/**
- * The board the saw cuts. A splayed leg's box is the space it leans through; its blank is the 2×4.
- * A shaped silhouette with no blank is not a rectangular glue-up.
- */
-function partDims(p: Panel): { lengthIn: number; widthIn: number; thicknessIn: number } | null {
-  if (p.blank) return { lengthIn: p.blank.lengthIn, widthIn: p.blank.widthIn, thicknessIn: p.blank.thicknessIn };
-  if (p.polygon || p.strut) return null;
-  return sheetCutDims(p.size.width, p.size.height, p.size.depth);
-}
-
-/** The cut list buys a non-leg square stick on sheet or named-board stock as solid 2×2, not a lamination. */
-function cutAsSolidStick(p: Panel, dims: { lengthIn: number; widthIn: number; thicknessIn: number }): boolean {
-  const sheetOrBoard = /^plywood-/.test(p.materialId) || (p.materialId === CATALOG_LUMBER_BIND && !/\blegs?\b/i.test(p.name));
-  return sheetOrBoard && isSquareLumberStick(dims);
-}
-
-/** withLaminateStep already writes this stock's thick parts. 1×4 is the one it skips. */
-function laminateStepCovers(id: string): boolean {
-  return /^plywood-/.test(id) || (/^lumber-/.test(id) && id !== "lumber-1x4-8");
-}
-
-function edgeGroups(project: YardProject): EdgeGroup[] {
-  const by = new Map<string, EdgeGroup>();
-  for (const p of project.panels) {
-    if (skipPart(p)) continue;
-    const face = boardFace(p.materialId);
-    const dims = partDims(p);
-    if (!face || !dims || stripsForWidth(dims.widthIn, face) <= 1) continue;
-    const item = getCatalogItem(p.materialId);
-    const label = namedStockDisplayName(project.prompt ?? "", item);
-    let g = by.get(p.materialId);
+function edgeTalks(cuts: CutLine[]): string[] {
+  const by = new Map<string, { label: string; face: number; ups: { name: string; qty: number; strips: number; blankLengthIn: number; widthIn: number }[] }>();
+  for (const c of cuts) {
+    if (!c.edgeStrips || c.edgeStrips <= 1) continue;
+    const id = (c.id ?? "").split("|")[0];
+    const face = getCatalogItem(id)?.dims.width ?? c.widthIn;
+    let g = by.get(c.material);
     if (!g) {
-      g = { id: p.materialId, label, face, parts: new Map() };
-      by.set(p.materialId, g);
+      g = { label: c.material, face, ups: [] };
+      by.set(c.material, g);
     }
-    const key = `${familyName(p.name)}|${dims.lengthIn}|${dims.widthIn}`;
-    const e = g.parts.get(key);
-    if (e) e.qty += 1;
-    else g.parts.set(key, { name: familyName(p.name), lengthIn: dims.lengthIn, widthIn: dims.widthIn, qty: 1 });
+    const layers = Number(/Glue up (\d+) layers/.exec(c.notes ?? "")?.[1] ?? 0);
+    const copies = layers > 1 ? c.quantity / layers : c.quantity;
+    const span = Math.max(c.lengthIn, c.widthIn);
+    g.ups.push({ name: c.name, qty: copies, strips: c.edgeStrips, blankLengthIn: span + GLUE_TRIM_IN, widthIn: Math.min(c.lengthIn, c.widthIn) });
   }
-  return [...by.values()];
+  return [...by.values()].map((g) => glueUpTalk({ boards: 1, glueUps: g.ups }, g.label, g.face)).filter(Boolean);
 }
 
-function laminateLines(project: YardProject): string[] {
+function laminateLines(cuts: CutLine[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const p of project.panels) {
-    if (skipPart(p) || laminateStepCovers(p.materialId)) continue;
-    const dims = partDims(p);
-    const stock = stockThick(p.materialId);
-    if (!dims || !(dims.thicknessIn > stock + 0.05) || cutAsSolidStick(p, dims)) continue;
-    const layers = Math.max(2, Math.round(dims.thicknessIn / stock));
-    const label = namedStockDisplayName(project.prompt ?? "", getCatalogItem(p.materialId));
-    const line = `${familyName(p.name)}: ${layers} layers of ${label}`;
+  for (const c of cuts) {
+    const layers = /Glue up (\d+) layers/.exec(c.notes ?? "")?.[1];
+    if (!layers) continue;
+    const line = `${c.name}: ${layers} layers of ${c.material}`;
     if (seen.has(line)) continue;
     seen.add(line);
     out.push(line);
@@ -136,18 +80,27 @@ function insertBeforeAssembly(steps: AssemblyStep[], step: AssemblyStep): Assemb
   return [...steps.slice(0, i), step, ...steps.slice(i)].map((s, k) => ({ ...s, step: k + 1 }));
 }
 
+/** An earlier step already glues this part (its glue-up is not added again). */
+function alreadyGlued(steps: AssemblyStep[], name: string): boolean {
+  const fam = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`\\b${fam}s?\\b`, "i");
+  return steps.some((s) => {
+    const blob = `${s.title} ${s.description}`;
+    const glueUp = /^Glue up\b/i.test(s.title) || /Glue-up first|Glue up \d+ layers|stack the layers/i.test(blob);
+    return glueUp && re.test(blob);
+  });
+}
+
 /** The glue-up (edge, lamination) right after the cut, before the glued parts are drilled, shaped or joined. */
 export function withGlueUpStep(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
+  const cuts = closetCuts(project);
   const blob = steps.map((s) => `${s.title} ${s.description}`).join("\n");
   const bits: string[] = [];
   if (!/Glue-up first|edge-glued from boards laid side by side/i.test(blob)) {
-    for (const g of edgeGroups(project)) {
-      const talk = glueUpTalk(planSolidBoards([...g.parts.values()], g.face), g.label, g.face);
-      if (talk) bits.push(talk);
-    }
+    for (const talk of edgeTalks(cuts)) if (talk) bits.push(talk);
   }
   if (!/Glue up the thick parts|stack the layers with the edges flush/i.test(blob)) {
-    const lams = laminateLines(project);
+    const lams = laminateLines(cuts).filter((line) => !alreadyGlued(steps, line.split(":")[0] ?? ""));
     if (lams.length) bits.push(`${lams.join("; ")}. Spread glue on each face, stack the layers with the edges flush, clamp them flat and let them cure before shaping or drilling.`);
   }
   if (!bits.length) return steps;
@@ -179,7 +132,6 @@ function hasUprightName(project: YardProject): boolean {
 function absentPartSentence(sentence: string, project: YardProject): boolean {
   if (/\balso gets\b/i.test(sentence) && /\buprights?\b/i.test(sentence) && !hasUprightName(project)) return true;
   if (/^Braces keep\b/i.test(sentence) && !hasBrace(project)) return true;
-  if (/\bbefore the braces\b/i.test(sentence) && !hasBrace(project)) return true;
   return false;
 }
 
@@ -188,6 +140,7 @@ function treadCount(project: YardProject): number {
 }
 
 function ownSentence(sentence: string, project: YardProject): string {
+  if (sentence === "Square the tread before the braces." && !hasBrace(project)) return "Square the tread.";
   if (absentPartSentence(sentence, project)) return "";
   const n = treadCount(project);
   if (n > 1 && /^One climb step at (.+)\.$/.test(sentence)) return `${n} human steps (each ${sentence.slice("One climb step at ".length, -1)}).`;

@@ -1,0 +1,13 @@
+{
+  "source": "glued-stools",
+  "note": "Glued stools and benches: the cut list's glued rows are the glue Buy line and the glue-up step.",
+  "prompts": [
+    { "id": "glued-stool-kids-pine-12", "prompt": "kids pine stool 12x12x12" },
+    { "id": "glued-stool-kids-oak", "prompt": "kids oak stool" },
+    { "id": "glued-stool-walnut-step", "prompt": "walnut step stool" },
+    { "id": "glued-stool-maple-step", "prompt": "maple step stool" },
+    { "id": "glued-stool-hickory-step", "prompt": "hickory step stool" },
+    { "id": "glued-stool-oak-bench", "prompt": "oak bench" },
+    { "id": "glued-stool-pine-footstool", "prompt": "pine footstool" }
+  ]
+}

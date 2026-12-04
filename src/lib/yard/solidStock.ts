@@ -9,7 +9,7 @@ export const BOARD_FACE_IN = 3.5;
 export const BOARD_LEN_IN = 96;
 const KERF_IN = 0.125;
 /** Extra length on a glued-up blank so the ends can be squared after glue-up. */
-const GLUE_TRIM_IN = 1;
+export const GLUE_TRIM_IN = 1;
 
 export type SolidPart = { name: string; lengthIn: number; widthIn: number; qty: number };
 
