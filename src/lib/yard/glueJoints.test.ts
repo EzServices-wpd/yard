@@ -28,10 +28,12 @@ describe("glued joints", () => {
     assert.doesNotMatch(text(plan), /back uprights/i);
   });
 
-  it("synonym: kids pine stool laminates the legs and edge-glues the seat", () => {
+  it("synonym: kids pine stool edge-glues the seat from the cut row", () => {
     const { plan } = build("kids pine stool");
     const glue = woodGlue(plan);
     assert.ok(glue, "wood glue on Buy");
+    assert.equal(plan.cutList.find((c) => c.name === "Seat")?.edgeStrips, 5);
+    // 4 laminated legs (2 layers each) + the 5-strip seat: the cut list still glues the legs.
     assert.match(glue!.notes ?? "", /~8 glued joints\./);
     const titles = plan.instructions.map((s) => s.title);
     const glueAt = titles.findIndex((t) => t === "Glue up first");
@@ -68,9 +70,46 @@ describe("glued joints", () => {
     const { plan } = build("walnut step stool");
     const glue = plan.instructions.find((s) => s.title === "Glue up first");
     assert.ok(glue);
-    assert.doesNotMatch(glue!.description, /Floor rail[^;.]*layers/i);
+    assert.doesNotMatch(glue!.description, /Floor rail|Leg:/i);
+    // The 1 1/2" legs are cut from 3/4" walnut: the glue-up still laminates them.
     assert.match(glue!.description, /Leg back left: 2 layers of Walnut 1×4/);
     assert.match(plan.cutList.find((c) => /^Floor rail/.test(c.name))?.material ?? "", /2×2/);
+    assert.equal(plan.cutList.find((c) => c.name === "Leg")?.edgeStrips, undefined);
+  });
+
+  it("headboard 60 wide from 2x2: the cut row's strips are the glue step, the cut step, and the Buy line", () => {
+    const { plan } = build("headboard 60 wide from 2x2");
+    const row = plan.cutList.find((c) => c.name === "Headboard");
+    assert.ok(row);
+    assert.equal(row!.edgeStrips, 33);
+    const glue = woodGlue(plan);
+    assert.ok(glue, "wood glue added when the cut list has joints and Buy had none");
+    assert.equal(glue!.estimatedCost, 4.98);
+    assert.match(glue!.notes ?? "", /~32 glued joints\./);
+    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Headboard \(33 boards, 61" long\)/);
+  });
+
+  it("kids pine stool: the glue-up lists the seat strips from the cut row", () => {
+    const { plan } = build("kids pine stool");
+    const seat = plan.cutList.find((c) => c.name === "Seat");
+    assert.equal(seat?.edgeStrips, 5);
+    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Seat \(5 boards, 19" long\)/);
+  });
+
+  it("pine footstool: the cut step only edge-glues, so the lamination glue-up stays", () => {
+    const { plan } = build("pine footstool");
+    const titles = plan.instructions.map((s) => s.title);
+    assert.ok(titles.some((t) => t === "Glue up and cut the Pine 1×4"));
+    const lam = plan.instructions.find((s) => s.title === "Glue up first");
+    assert.match(lam?.description ?? "", /Front left leg: 2 layers of Pine 1×4/, titles.join(" | "));
+    assert.equal(plan.totals.estCostUsd, 65.45);
+  });
+
+  it("a step with no braces keeps the squaring instruction", () => {
+    const { plan } = build("step stool with 2 steps");
+    const stand = plan.instructions.find((s) => s.title === "Stand the legs");
+    assert.equal(stand?.tips, "Square the tread.");
+    assert.doesNotMatch(text(plan), /\bbraces?\b/i);
   });
 
   it("near-miss: a sawhorse has no glued joint, so it gains no glue and keeps its steps", () => {
