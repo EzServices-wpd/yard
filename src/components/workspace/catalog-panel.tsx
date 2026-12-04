@@ -8,7 +8,6 @@ import { CATALOG_CATEGORIES, FORGE_CATALOG, getCatalogItem, searchCatalog } from
 import { listFoundStock, rememberCatalogItem } from "@/lib/yard/foundStock";
 import { JOIN_LABELS } from "@/lib/yard/joints";
 import { useYard } from "@/lib/yard/store";
-import { promptNamingStock, speakCatalogStock } from "@/lib/yard/promptHelpers";
 import { stockOffer } from "@/lib/yard/stockQuery";
 import { inches } from "@/lib/utils";
 import type { CatalogItem, JoinMethod } from "@/lib/yard/types";
@@ -65,13 +64,14 @@ export function CatalogPanel() {
       commit({ ...project, primaryMaterialId: item.id });
       return;
     }
-    const nextPrompt = promptNamingStock(project.prompt, speakCatalogStock(item));
+    // The words on the bench stay the words. The pick is the stock id, same as Measure.
+    // Rewriting the sentence ("oak bookcase 30 wide from 3/4 plywood") builds that sentence.
     const spine = project.supportOffer?.included;
     useYard.getState().beginBuild();
     window.setTimeout(() => {
       try {
         withStockChange(() => {
-          restockKeepingFaces(() => generate(nextPrompt, item.id, undefined, {
+          restockKeepingFaces(() => generate(project.prompt, item.id, undefined, {
             includeSpine: spine,
             fresh: true,
             keepView: true,
