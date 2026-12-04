@@ -581,9 +581,16 @@ function switchKeptMembers(bare: YardProject, legacy: YardProject, item: Catalog
 /** The same members, recut in the picked stock. The form is the one already built. */
 function restockMembers(bare: YardProject, item: CatalogItem): YardProject {
   const recut = carcaseKind(item) === "board" ? applyExplicitBoardCarcase(bare, item) : stampStockThickness(applyExplicitSheetCarcase(bare, item), true);
-  let next = { ...recut, panels: keepDrawerOuterFaces(bare.panels, recut.panels) };
+  // A span sentence the default wrote names the default's stock. The rules below write it again for the stock now cut.
+  const told = (recut.notes ?? []).filter((n) => !/^Center (?:divider under the shelves|support under the)\b/.test(n));
+  let next = { ...recut, notes: told, panels: keepDrawerOuterFaces(bare.panels, recut.panels) };
   const held = defaultFormStock(bare);
+  // Housed shelves (a carcase) and shelves on a leg frame both take the span rule in the recut stock.
+  next = withShelfSpanSupports(next, bare.prompt ?? "", held ?? undefined, false);
   next = withShelfSpanSupports(next, bare.prompt ?? "", held ?? undefined, true);
+  // A top or seat over the recut stock's reach gets the supports a fresh build stands under it (once: supports the
+  // default already stood are kept, not stood again).
+  if (!next.panels.some((p) => /^Center support\b/.test(p.name))) next = separateSpanSupports(supportClearSpans(autoSupportSpans(next, bare.prompt ?? ""), bare.prompt ?? ""));
   const open = spanWarningNote(next);
   const has = (next.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
   return open && !has ? { ...next, notes: [...(next.notes ?? []), open] } : next;
@@ -623,7 +630,11 @@ export function generateFromPrompt(...args: Parameters<typeof generateRaw>): Yar
     if (item && sheetCarcaseCanKeep(bare, item)) {
       const rebuilt = legacy();
       if (switchKeptMembers(bare, rebuilt, item)) return rebuilt;
-      return restockMembers(bare, item);
+      // Recutting the built members only holds at the same thickness: a thicker or thinner board or sheet moves
+      // every joint, so that switch stays the build the switch path makes (seated and joined for its stock).
+      const formT = getCatalogItem(bare.primaryMaterialId ?? "")?.dims.thickness ?? 0.75;
+      const pickT = item.dims.thickness ?? item.dims.height ?? 0;
+      return Math.abs(pickT - formT) < 0.05 ? restockMembers(bare, item) : rebuilt;
     }
     return legacy();
   }
