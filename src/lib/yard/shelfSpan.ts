@@ -17,7 +17,7 @@ import type { Panel, YardProject } from "./types";
 import { inchFrac } from "./inchText";
 import { wantsFixedGlueShelves } from "./honesty";
 import { solidsOverlap } from "./solids";
-import { allowSpanIn, bearsPlate, wantsOpenSpan } from "./spanCheck";
+import { allowSpanIn, bearsPlate, dividerSpanCause, wantsOpenSpan } from "./spanCheck";
 import { closetShelfClearIn } from "./shelfClear";
 
 export { closetShelfMinHeight, rodShelfMinHeight, typedRodDemand, typedShelfDemand } from "./shelfClear";
@@ -1135,6 +1135,6 @@ export function withShelfSpanSupports(project: YardProject, prompt = "", held?: 
   const afterShelves = panels.filter((p) => p.type === "shelf" && flatShelf(p) && !lightShelf(p) && (legs ? touched(p) || shelfOnLegs(p, panels) : housed(p, panels)));
   const after = Math.max(0, ...afterShelves.flatMap((p) => clearGaps(p, panels).map(([a, b]) => b - a)));
   const word = stations.length === 1 ? "a divider stands in the middle" : `${stations.length} dividers stand across the span`;
-  const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (books want about ${inchFrac(sayLimit)}" between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;
+  const note = `Center divider under the shelves: ${inchFrac(before)}" is a long span for ${inchFrac(thick)}" ${stockWord(materialId)} (${dividerSpanCause(project, inchFrac(sayLimit))} between supports), so ${word} and every shelf span is ${inchFrac(after)}" or less.`;
   return { ...seated, panels, notes: [...(told ?? []), note] };
 }
