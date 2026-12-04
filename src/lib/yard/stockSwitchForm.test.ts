@@ -412,7 +412,7 @@ describe("the stock a build already has is not a switch", () => {
   });
 });
 
-const SPAN_PART = /^(?:Center support|Front rail|Back rail)\b/;
+const SPAN_PART = /^(?:Center support|Center divider|Front rail|Back rail)\b/;
 
 function memberDelta(before: ReturnType<typeof generateFromPrompt>, after: ReturnType<typeof generateFromPrompt>): string | null {
   if (before.instances.length !== after.instances.length) return `instances ${before.instances.length}->${after.instances.length}`;
@@ -424,7 +424,9 @@ function memberDelta(before: ReturnType<typeof generateFromPrompt>, after: Retur
     else left.splice(i, 1);
   }
   if (left.length) return `dropped ${left.join(", ")}`;
-  if (extra.some((n) => !SPAN_PART.test(n))) return `added ${extra.join(", ")}`;
+  const had = new Set(before.panels.map((p) => p.name));
+  const added = extra.filter((n) => !SPAN_PART.test(n) && !had.has(n));
+  if (added.length) return `added ${added.join(", ")}`;
   return null;
 }
 

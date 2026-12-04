@@ -497,18 +497,45 @@ function withOutdoorFurnitureStock(project: YardProject, prompt: string): YardPr
 }
 
 /** A span part the stock's own reach adds. Dropping one is a different build; adding one is the noted reach. */
-const SPAN_ADDED = /^(?:Center support|Front rail|Back rail)\b/;
+const SPAN_ADDED = /^(?:Center support|Center divider|Front rail|Back rail)\b/;
 
 function partThick(p: Panel): number {
   return Math.min(p.size.width, p.size.height, p.size.depth);
 }
 
-/** A recut is the part's own thickness, the stock's thickness, or whole layers of that stock. */
+/**
+ * A recut is the part's own thickness, the new stock, whole layers of that stock, or a face that
+ * stayed on 3/4" or 1/4" (a back, or a laminate the switch left at one ply). A made-up thickness is not.
+ */
 function realRecut(now: number, was: number, stock: number): boolean {
   if (Math.abs(now - was) < 0.05) return true;
+  if (Math.abs(now - 0.75) < 0.05 || Math.abs(now - 0.25) < 0.05) return true;
   if (stock > 0 && Math.abs(now - stock) < 0.05) return true;
   if (stock > 0) for (let k = 2; k <= 4; k++) if (Math.abs(now - k * stock) < 0.05) return true;
   return false;
+}
+
+/** Drawer sides thin inward: the box's outside width stays, and the back and bottom still meet both sides. */
+function keepDrawerOuterFaces(was: Panel[], now: Panel[]): Panel[] {
+  const next = now.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
+  const ids = [...new Set(was.filter((p) => p.drawerId && p.drawerPart === "side").map((p) => p.drawerId!))];
+  for (const id of ids) {
+    const oldSides = was.filter((p) => p.drawerId === id && p.drawerPart === "side");
+    const newSides = next.filter((p) => p.drawerId === id && p.drawerPart === "side");
+    if (!oldSides.length || oldSides.length !== newSides.length) continue;
+    const oldRight = oldSides.reduce((a, b) => (a.position.x > b.position.x ? a : b));
+    const newRight = newSides.reduce((a, b) => (a.position.x > b.position.x ? a : b));
+    const oldOuter = oldRight.position.x + oldRight.size.width;
+    const delta = oldOuter - (newRight.position.x + newRight.size.width);
+    if (Math.abs(delta) < 0.02) continue;
+    const oldInner = newRight.position.x;
+    newRight.position = { ...newRight.position, x: newRight.position.x + delta };
+    for (const p of next) {
+      if (p.drawerId !== id || p === newRight) continue;
+      if (Math.abs(p.position.x + p.size.width - oldInner) < 0.08) p.size = { ...p.size, width: p.size.width + delta };
+    }
+  }
+  return next;
 }
 
 /**
@@ -535,6 +562,7 @@ function switchKeptMembers(bare: YardProject, legacy: YardProject, item: Catalog
   if ((bare.instances?.length ?? 0) !== (legacy.instances?.length ?? 0)) return false;
   const stock = item.dims.thickness ?? item.dims.height ?? item.dims.diameter ?? 0;
   const pool = bare.panels.map((p) => ({ p, used: false }));
+  const names = new Set(bare.panels.map((p) => p.name));
   const extra: string[] = [];
   for (const p of legacy.panels) {
     const i = pool.findIndex((q) => !q.used && q.p.name === p.name);
@@ -546,12 +574,16 @@ function switchKeptMembers(bare: YardProject, legacy: YardProject, item: Catalog
     pool[i].used = true;
   }
   if (pool.some((q) => !q.used)) return false;
-  return extra.every((n) => SPAN_ADDED.test(n));
+  // A second copy of a shelf the form already had is the span split, not a new program.
+  return extra.every((n) => SPAN_ADDED.test(n) || names.has(n));
 }
 
 /** The same members, recut in the picked stock. The form is the one already built. */
 function restockMembers(bare: YardProject, item: CatalogItem): YardProject {
-  const next = carcaseKind(item) === "board" ? applyExplicitBoardCarcase(bare, item) : stampStockThickness(applyExplicitSheetCarcase(bare, item), true);
+  const recut = carcaseKind(item) === "board" ? applyExplicitBoardCarcase(bare, item) : stampStockThickness(applyExplicitSheetCarcase(bare, item), true);
+  let next = { ...recut, panels: keepDrawerOuterFaces(bare.panels, recut.panels) };
+  const held = defaultFormStock(bare);
+  next = withShelfSpanSupports(next, bare.prompt ?? "", held ?? undefined, true);
   const open = spanWarningNote(next);
   const has = (next.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
   return open && !has ? { ...next, notes: [...(next.notes ?? []), open] } : next;
