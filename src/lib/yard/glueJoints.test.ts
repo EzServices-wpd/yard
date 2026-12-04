@@ -28,11 +28,12 @@ describe("glued joints", () => {
     assert.doesNotMatch(text(plan), /back uprights/i);
   });
 
-  it("synonym: kids pine stool laminates the legs and edge-glues the seat", () => {
+  it("synonym: kids pine stool edge-glues the seat from the cut row", () => {
     const { plan } = build("kids pine stool");
     const glue = woodGlue(plan);
     assert.ok(glue, "wood glue on Buy");
-    assert.match(glue!.notes ?? "", /~8 glued joints\./);
+    assert.equal(plan.cutList.find((c) => c.name === "Seat")?.edgeStrips, 5);
+    assert.match(glue!.notes ?? "", /~4 glued joints\./);
     const titles = plan.instructions.map((s) => s.title);
     const glueAt = titles.findIndex((t) => t === "Glue up first");
     const stand = titles.findIndex((t) => /stand the 4 legs/i.test(t));
@@ -68,11 +69,9 @@ describe("glued joints", () => {
     const { plan } = build("walnut step stool");
     const glue = plan.instructions.find((s) => s.title === "Glue up first");
     assert.ok(glue);
-    assert.doesNotMatch(glue!.description, /Floor rail/i);
-    assert.match(glue!.description, /Leg: 2 layers of Walnut 1×4/);
+    assert.doesNotMatch(glue!.description, /Floor rail|Leg:/i);
     assert.match(plan.cutList.find((c) => /^Floor rail/.test(c.name))?.material ?? "", /2×2/);
-    const leg = plan.cutList.find((c) => c.name === "Leg" && /Glue up 2 layers/.test(c.notes ?? ""));
-    assert.ok(leg, "leg layers are a cut-list row");
+    assert.equal(plan.cutList.find((c) => c.name === "Leg")?.edgeStrips, undefined);
   });
 
   it("headboard 60 wide from 2x2: the cut row's strips are the glue step, the cut step, and the Buy line", () => {
@@ -84,18 +83,14 @@ describe("glued joints", () => {
     assert.ok(glue, "wood glue added when the cut list has joints and Buy had none");
     assert.equal(glue!.estimatedCost, 4.98);
     assert.match(glue!.notes ?? "", /~32 glued joints\./);
-    const cut = plan.instructions.find((s) => /^Cut the /.test(s.title));
-    assert.match(cut?.description ?? "", /33 A Headboard 61 × 1 1\/2 × 1 1\/2"/);
     assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Headboard \(33 boards, 61" long\)/);
   });
 
-  it("kids pine stool: the cut step lists the seat strips, not the finished panel", () => {
+  it("kids pine stool: the glue-up lists the seat strips from the cut row", () => {
     const { plan } = build("kids pine stool");
     const seat = plan.cutList.find((c) => c.name === "Seat");
     assert.equal(seat?.edgeStrips, 5);
-    const cut = plan.instructions.find((s) => /^Cut the /.test(s.title));
-    assert.match(cut?.description ?? "", /5 A Seat 19 × 3 1\/2 × 3\/4"/);
-    assert.doesNotMatch(cut?.description ?? "", /1 A Seat 18 × 16/);
+    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Seat \(5 boards, 19" long\)/);
   });
 
   it("pine footstool: the cut step already glues the pine, so no second glue-up step", () => {

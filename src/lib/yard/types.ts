@@ -480,7 +480,7 @@ export type CutLine = {
   notes?: string;
   label?: string;
   whole?: boolean;
-  /** Boards edge-glued into each finished part this row covers. Quantity is copies × strips. */
+  /** Boards edge-glued into each finished part. Quantity stays the part count. */
   edgeStrips?: number;
   /** The 3D model part ids this row covers (Panel.id / instance id, the same as planOverviewSvg's data-part). */
   partIds?: string[];

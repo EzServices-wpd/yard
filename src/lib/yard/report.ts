@@ -45,7 +45,7 @@ import { honestPlan, wantsFixedGlueShelves, wantsRackAffordance } from "./honest
 import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldingTable, isIroningWallMount, isKeyMailShelf, isLaundrySorter, isLeashRail, isPegRail, isLumberRack, isOutdoorSideTable, isServingCart, isButcherCart, isDiningTable, isSlotRack, isPlateRack, isPegboard, isPlanterBox, isPlatformBed, isPorchSwingFrame, isPottingBench, isToolRail, isToyChest, isHingedLidChest, isLiftOffLidPrompt, isUtilityShelf, isWorkbench, sitBenchTitleStem, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, identityTitleStem } from "./family";
 import { honestWeekendPlan, namedStockDisplayName, namedStockFromPrompt } from "./weekendStockHonesty";
 import { CATALOG_LUMBER_BIND, namedLegLumberFromPrompt, namedLumberFromPrompt } from "./namedLumberSpecies";
-import { GLUE_TRIM_IN, planSolidBoards, stripsForWidth } from "./solidStock";
+import { planSolidBoards, stripsForWidth } from "./solidStock";
 import { glueJointCount, realGlueSaid } from "./glueJoints";
 import { packLengths } from "./linearPack";
 import { panelJoints, screwTalk } from "./modelJoints";
@@ -161,7 +161,7 @@ export function closetCuts(project: YardProject): CutLine[] {
     } else if (
       // Class pack: sheet goods thicker than stock are laminated plies (island/desk
       // 1½" counters), not a magic thick board the lumber aisle does not sell.
-      (((isPly || isSolidBoard) && dims.thicknessIn > STOCK_T + 0.05) ||
+      (((isPly || isSolidBoard) && dims.thicknessIn > STOCK_T + 0.05 && !/^leg$/i.test(family)) ||
         // A lumber part thicker than its board (a 3 5/8" post from 2x4) is boards glued face to face too.
         (!isSolidBoard && /^lumber-/.test(id ?? "") && dims.thicknessIn > lumberT(id) + 0.05))
       // Any part thicker than its stock is a real glue-up, even under 1.5x of it.
@@ -189,8 +189,8 @@ export function closetCuts(project: YardProject): CutLine[] {
       const longer = longerLumber(sold, dims.lengthIn);
       if (longer) { id = longer.id; matName = longer.name; }
     }
-    // The row keeps the finished size (later steps match it). edgeStrips is how many boards
-    // make that width; the glue step and the cut step read it, and Buy still packs from the size.
+    // The row keeps the finished size (the cut step and plate match read it). edgeStrips is
+    // how many boards make that width; the glue joint count and the glue-up step read it.
     let edgeStrips: number | undefined;
     const boardItem = getCatalogItem(id ?? "");
     const face = boardItem?.category === "lumber" && boardItem.formFactor === "board" ? (boardItem.dims.width ?? 0) : 0;
@@ -434,18 +434,8 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
   // Legs cut from plywood ride on the sheet nest with every other sheet part (Buy counts sheets once).
   const legCuts = allLegCuts.filter((c) => !namedLegCuts.includes(c) && !isSheetStockCut(c));
   const namedLegLabel = namedLegCuts[0]?.material ?? "";
-  // A cut row that already says "Glue up N layers" counts the strips. Divide back to legs for the note.
-  const legCopies = (c: CutLine) => {
-    const plies = Number(/Glue up (\d+) layers/.exec(c.notes ?? "")?.[1] ?? 1);
-    return plies > 1 ? c.quantity / plies : c.quantity;
-  };
-  const namedLegQty = namedLegCuts.reduce((s, c) => s + legCopies(c), 0);
-  const legStripParts = namedLegCuts.map((c) => ({
-    name: "Leg strip",
-    lengthIn: c.lengthIn + 1,
-    widthIn: 1.5,
-    qty: /Glue up \d+ layers/.test(c.notes ?? "") ? c.quantity : 2 * c.quantity,
-  }));
+  const namedLegQty = namedLegCuts.reduce((s, c) => s + c.quantity, 0);
+  const legStripParts = namedLegCuts.map((c) => ({ name: "Leg strip", lengthIn: c.lengthIn + 1, widthIn: 1.5, qty: 2 * c.quantity }));
   let legsMerged = false;
   // ¾" board stocks already bought on their own lines (mixed-board branch); the linear packer skips them.
   const boardsBought = new Set<string>();
@@ -1901,39 +1891,11 @@ function buildPlanBody(project: YardProject, shape: (p: YardProject, plan: Build
  * The cut step cuts the cut list. When its counted pieces differ from the list (spliced halves, layers counted
  * from the model instead of the list), its pieces are rewritten from the cut list, grouped by stock.
  */
-/** The saw line for an edge-glued row: the strips, not the finished panel. */
-function stripPiece(c: CutLine): string {
-  const face = getCatalogItem((c.id ?? "").split("|")[0])?.dims.width ?? Math.min(c.lengthIn, c.widthIn);
-  const blank = Math.max(c.lengthIn, c.widthIn) + GLUE_TRIM_IN;
-  return `${c.quantity * (c.edgeStrips ?? 1)} ${c.label ? c.label + " " : ""}${c.name} ${inchFrac(blank)} × ${inchFrac(face)} × ${inchFrac(c.thicknessIn)}"`;
-}
-
-/** Counts already match: only the glued rows' sentences change, so the cut title stays. */
-function stripSentences(plan: BuildPlan): BuildPlan {
-  const at = plan.instructions.findIndex((s) => /^Cut the\b|^Glue up and cut\b/.test(s.title));
-  if (at < 0) return plan;
-  let description = plan.instructions[at].description;
-  for (const c of plan.cutList) {
-    if (!c.edgeStrips || c.edgeStrips <= 1) continue;
-    const name = c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const label = c.label ? `${c.label} ` : "";
-    const re = new RegExp(`\\d+ ${label}${name} [^."]*?\\d[^."]*"`);
-    if (!re.test(description)) continue;
-    description = description.replace(re, stripPiece(c));
-  }
-  if (description === plan.instructions[at].description) return plan;
-  const instructions = plan.instructions.map((s, i) => (i === at ? { ...s, description } : s));
-  return { ...plan, instructions };
-}
-
 export function cutStepFromList(plan: BuildPlan): BuildPlan {
   const n = cutStepCount(plan);
   const total = plan.cutList.reduce((t, c) => t + c.quantity, 0);
-  if (n == null || !plan.cutList.length) return plan;
-  const strips = plan.cutList.some((c) => (c.edgeStrips ?? 0) > 1);
-  if (n === total) return strips ? stripSentences(plan) : plan;
+  if (n == null || n === total || !plan.cutList.length) return plan;
   const at = plan.instructions.findIndex((s) => /^Cut the\b/.test(s.title));
-  if (at < 0) return plan;
   const st = plan.instructions[at];
   // Only the piece sentences are rewritten: every other sentence (how to cut, an arc or bevel) stays where it was.
   const sentences = st.description.split(/(?<=[.:])\s+(?=From the |\d+ [A-Za-z]|[A-Z])/);
@@ -1943,9 +1905,7 @@ export function cutStepFromList(plan: BuildPlan): BuildPlan {
   const tail = sentences.slice(Math.max(0, firstPiece)).filter((t) => !isPiece(t)).join(" ");
   const mats = [...new Set(plan.cutList.map((c) => c.material))];
   const piece = (c: BuildPlan["cutList"][number]) =>
-    c.edgeStrips && c.edgeStrips > 1
-      ? `${stripPiece(c)}.`
-      : `${c.quantity} ${c.label ? c.label + " " : ""}${c.name} ${inchFrac(c.lengthIn)} × ${inchFrac(c.widthIn)} × ${inchFrac(c.thicknessIn)}".`;
+    `${c.quantity} ${c.label ? c.label + " " : ""}${c.name} ${inchFrac(c.lengthIn)} × ${inchFrac(c.widthIn)} × ${inchFrac(c.thicknessIn)}".`;
   const body = mats.map((m) => `${mats.length > 1 ? `From the ${m}: ` : ""}${plan.cutList.filter((c) => c.material === m).map(piece).join(" ")}`).join(" ");
   const title = `Cut the ${mats.join(" and ")}`;
   const instructions = plan.instructions.map((s, i) => (i === at ? { ...s, title, description: [lead, body, tail].filter(Boolean).join(" ") } : s));
