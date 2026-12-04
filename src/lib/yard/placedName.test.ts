@@ -39,15 +39,15 @@ function bareDrive(description: string): boolean {
 
 describe("a Drive N step keeps the fastening sentence for the screws it counts", () => {
   const kept: [string, RegExp, RegExp][] = [
-    ["shoe rack 36 wide", /Set cubby dividers/, /Screw through the D top and bottom into each divider\./],
-    ["2x2 shoe rack", /Set cubby dividers/, /Screw through the D top and bottom into each divider\./],
-    ["shoe rack 36 wide 24 high 12 deep", /Set cubby dividers/, /Screw through the D top and bottom into each divider\./],
-    ["rolling shoe rack", /Set cubby dividers/, /Screw through the D top and bottom into each divider\./],
-    ["pocket vanity", /Set remaining dividers/, /Screw through the nearest shelf or top\./],
+    ["shoe rack 36 wide", /Set cubby dividers/, /Screw through the top and bottom into each divider\./],
+    ["2x2 shoe rack", /Set cubby dividers/, /Screw through the top and bottom into each divider\./],
+    ["shoe rack 36 wide 24 high 12 deep", /Set cubby dividers/, /Screw through the top and bottom into each divider\./],
+    ["rolling shoe rack", /Set cubby dividers/, /Screw through the top and bottom into each divider\./],
+    ["pocket vanity", /Set remaining dividers/, /Screw through the nearest top\./],
     ["wardrobe 40x72", /Set remaining dividers/, /Screw through the nearest shelf or top\./],
     ["dresser 54.375 wide 36 tall 18.75 deep", /Set remaining dividers/, /Screw through the nearest shelf or top\./],
-    ["mudroom bench 48 wide 20 tall 16 deep", /Set cubby dividers/, /Screw through the C seat and shoe shelf into each divider\./],
-    ["window seat", /Set cubby dividers/, /Screw through the D seat and bottom shelf into each divider\./],
+    ["mudroom bench 48 wide 20 tall 16 deep", /Set cubby dividers/, /Screw through the seat and shoe shelf into each divider\./],
+    ["window seat", /Set cubby dividers/, /Screw through the seat and bottom shelf into each divider\./],
   ];
 
   for (const [prompt, title, sentence] of kept) {
@@ -123,7 +123,7 @@ describe("the back names a shoe shelf only when that shelf is already placed", (
       assert.ok(back >= 0 && shelf > back, `${prompt} shelf ${shelf} back ${back}`);
       const join = (steps[back].description ?? "").match(/One join: attach[^.]*\./)?.[0] ?? "";
       assert.doesNotMatch(join, /shoe shelf/i, prompt);
-      assert.match(steps[shelf].description ?? "", /through A Back into the shelf back edges/);
+      assert.match(steps[shelf].description ?? "", /through (?:the )?back into the shelf back edges/i);
     }
   });
 });
@@ -176,11 +176,11 @@ describe("canaries keep their model, buy, price, cuts, and step text", () => {
     assert.equal(plan.bom.length, 8);
     assert.equal(plan.instructions.length, 9);
     const hash = createHash("sha256").update(plan.instructions.map((s) => `${s.step}|${s.title}|${s.description}`).join("\n")).digest("hex").slice(0, 16);
-    assert.equal(hash, "5cd4b414bca8bb8b");
+    assert.equal(hash, "f277a7936d5a6d17");
   });
 
   it("Andersen 36x48, the popsicle Eiffel, pocket vanity, and the desk keep buy and cuts", () => {
-    const andersen = pin("Andersen 36x48", 439.26, 14, 8, 10, "897052ca411715ec");
+    const andersen = pin("Andersen 36x48", 439.26, 14, 8, 10, "1526f41e28724137");
     const eiffel = pin("3 foot Eiffel Tower from popsicle sticks", 19.96, 784, 2, 10, "313e45c392b40b22");
     const vanity = generateFromPrompt("pocket vanity");
     const vanityPlan = buildPlan(vanity);

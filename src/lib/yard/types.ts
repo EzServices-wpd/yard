@@ -529,6 +529,12 @@ export type AssemblyStep = {
   fastenersUsed?: FastenerUse[];
   tips?: string;
   imageDataUrl?: string;
+  /**
+   * The step's words before the published voice dropped the cut-list letters ("attach C Top to both D uprights").
+   * Never shown. The step pictures, the PDF and Watch it build read which parts a step installs from these words,
+   * exactly as they did when the letters were on the page.
+   */
+  plate?: { title: string; description: string };
 };
 
 export type BuildPlan = {

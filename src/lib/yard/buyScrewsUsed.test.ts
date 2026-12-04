@@ -32,8 +32,8 @@ test("I46 / row 199: a single-drawer bench goes through the same box and back st
   assert.deepEqual(box("bench with a drawer"), box("bench with drawers"));
   for (const q of ["bench with a drawer", "entry bench with a drawer", "bench with drawers", "entry bench with 3 drawers"]) {
     const p = generateFromPrompt(q);
-    assert.ok(titles(p).some((t) => /^Attach [A-Z]{1,2} Back to the back of the box$/.test(t)), `${q}: back step`);
-    assert.ok(titles(p).some((t) => /^Attach [A-Z]{1,2} Seat to both [A-Z]{1,2} uprights$/.test(t)), `${q}: seat step`);
+    assert.ok(titles(p).some((t) => /^Attach Back to the back of the box$/.test(t)), `${q}: back step`);
+    assert.ok(titles(p).some((t) => /^Attach Seat to both uprights$/.test(t)), `${q}: seat step`);
     assert.deepEqual(i46(p, plan(p)), [], q);
   }
   for (const q of ["entry bench 48 wide", "shoe bench"]) {
@@ -41,7 +41,7 @@ test("I46 / row 199: a single-drawer bench goes through the same box and back st
     assert.ok(r.project, q);
     const t = titles(r.project!);
     assert.ok(t.some((x) => /^Fit the drawer front/.test(x)), `${q} + add a drawer: fit step`);
-    assert.ok(t.some((x) => /^Attach [A-Z]{1,2} Back to the back of the box$/.test(x)), `${q} + add a drawer: back step`);
+    assert.ok(t.some((x) => /^Attach Back to the back of the box$/.test(x)), `${q} + add a drawer: back step`);
     assert.deepEqual(i46(r.project!, plan(r.project!)), [], `${q} + add a drawer`);
   }
 });

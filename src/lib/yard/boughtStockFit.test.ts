@@ -21,7 +21,7 @@ test("a carry box cuts its bottom from the boards already bought", () => {
     const boards = plan.bom.find((b) => b.catalogId === p.primaryMaterialId);
     assert.ok(boards && boards.quantity > 0, `${q} boards ${boards?.quantity}`);
     const setBottom = plan.instructions.find((s) => /^Set the Bottom/.test(s.title));
-    assert.ok(!setBottom || /Where: Top of B Bottom sits/.test(setBottom.description), `${q} bottom placement stays in its Set step`);
+    assert.ok(!setBottom || /Where: Top of Bottom sits/.test(setBottom.description), `${q} bottom placement stays in its Set step`);
     assert.deepEqual(checkBuild(p, q, plan).filter((v) => v.id === "I13" || v.id === "I28").map((v) => v.msg), [], q);
   }
 });

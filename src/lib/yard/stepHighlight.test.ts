@@ -27,6 +27,6 @@ test("F12 coop: frame step lights the legs and frame only; floor, walls, cleats 
 });
 
 test("F12 bookshelf: cumulative part lists still light only what each step adds", () => {
-  assert.deepEqual(hotNames("bookshelf", /^Attach .* Top/), ["Top"]);
-  assert.deepEqual(hotNames("bookshelf", /^Attach .* Back/), ["Back"]);
+  assert.deepEqual(hotNames("bookshelf", /^Attach Top/), ["Top"]);
+  assert.deepEqual(hotNames("bookshelf", /^Attach Back/), ["Back"]);
 });

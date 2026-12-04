@@ -27,9 +27,9 @@ describe("fastened placement does not reorder steps", () => {
       "Confirm the footprint before the first cut",
       "Cut the 3/4\" Plywood 4×8 and 1/4\" plywood (backer)",
       "Stand the main box",
-      "Attach C Top to both D uprights",
+      "Attach Top to both uprights",
       "Set cubby dividers",
-      "Attach A Back to the back of the box",
+      "Attach Back to the back of the box",
       "Level it",
     ]],
     ["planter box", [
@@ -37,7 +37,7 @@ describe("fastened placement does not reorder steps", () => {
       "Cut the 3/4\" Plywood 4×8",
       "Set the Front",
       "Stand the main box",
-      "Attach B Bottom to both D uprights",
+      "Attach Bottom to both uprights",
       "Drill drainage holes and line it",
       "Level it",
     ]],
@@ -54,8 +54,8 @@ describe("fastened placement does not reorder steps", () => {
       "Confirm the footprint before the first cut",
       "Cut the 3/4\" Plywood 4×8 and 1/4\" plywood (backer)",
       "Stand the main box",
-      "Attach F Top to both B uprights",
-      "Attach A Back to the back of the box",
+      "Attach Top to both uprights",
+      "Attach Back to the back of the box",
       "Pin 4 adjustable shelves — 4 pins each",
       "Hang 2 doors — 4 concealed hinges each",
       "Level it",
@@ -73,14 +73,14 @@ describe("fastened placement does not reorder steps", () => {
 });
 
 describe("a part counts as placed when it is attached, not when it is first listed", () => {
-  it("the thin back is listed on Stand the main box and attached on Attach A Back", () => {
+  it("the thin back is listed on Stand the main box and attached on Attach Back", () => {
     const { project, plan } = built("shoe rack 36x18x12");
     const back = project.panels.find((p) => p.name === "Back");
     assert.ok(back);
     const listed = placementIndex(project, plan.instructions).get(back.id);
     const fastened = fastenedAt(project, plan.instructions, plan.cutList).get(back.id);
     assert.equal(plan.instructions[listed!].title, "Stand the main box");
-    assert.equal(plan.instructions[fastened!].title, "Attach A Back to the back of the box");
+    assert.equal(plan.instructions[fastened!].title, "Attach Back to the back of the box");
     assert.ok(fastened! > listed!);
   });
 
@@ -89,7 +89,7 @@ describe("a part counts as placed when it is attached, not when it is first list
     const divider = plan.instructions.find((s) => s.title === "Set cubby dividers");
     const back = plan.instructions.find((s) => /to the back of the box/.test(s.title));
     assert.match(divider?.description ?? "", /Drive 12 × #8 /);
-    assert.match(divider?.description ?? "", /Screw through the C top and bottom into each divider/);
+    assert.match(divider?.description ?? "", /Screw through the top and bottom into each divider/);
     assert.match(back?.description ?? "", /with 18 × #8 /);
     assert.doesNotMatch(back?.description ?? "", /counted in another step/);
     assert.equal(stepScrewCount(plan), buyScrews(plan));

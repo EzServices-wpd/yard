@@ -34,7 +34,13 @@ export type StepParts = { ids: string[]; kind: StepKind; fresh: string[]; onto: 
  * "attach X to Y with" join clause decide it. A part the words list but a later join installs
  * waits for that step; a part no step ever names is installed in the first step that holds it.
  */
-export function planStepParts(project: YardProject, steps: AssemblyStep[], letters: Map<string, string>): StepParts[] {
+/** The words a step's parts are read from: the lettered words when the published voice dropped the letters. */
+export function plateText(s: AssemblyStep): AssemblyStep {
+  return s.plate ? { ...s, title: s.plate.title, description: s.plate.description } : s;
+}
+
+export function planStepParts(project: YardProject, published: AssemblyStep[], letters: Map<string, string>): StepParts[] {
+  const steps = published.map(plateText);
   const byId = new Map(project.panels.map((p) => [p.id, p]));
   const base = (name: string) => name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+\d+$/, "").replace(/\s+/g, " ").trim();
   const head = (name: string) => singular(base(name).replace(/\s+[A-Z]$/, "").split(/\s+/).pop() ?? "");

@@ -133,10 +133,11 @@ describe("a stamped count that is not this step's joins", () => {
   it("a synonym: trinket box with drawers counts the tray bottom on the step that sets it", () => {
     const plan = sums("trinket box with drawers");
     const stand = plan.instructions.find((s) => /Stand the main box/.test(s.title));
-    const bottom = plan.instructions.find((s) => s.title === "Attach B Bottom to E Back");
+    // "B Bottom" keeps its letter where the Case bottom is another part called a bottom.
+    const bottom = plan.instructions.find((s) => /^Attach (?:B )?Bottom to Back$/.test(s.title));
     assert.match(stand?.description ?? "", /In all, this step drives 10 × #8 × 1 1\/4" screws, where the parts meet/);
     assert.match(bottom?.description ?? "", /Drive 2 × #8 × 1 1\/4" screws in this step, where the parts meet/);
-    assert.match(bottom?.description ?? "", /attach B Bottom to E Back/);
+    assert.match(bottom?.description ?? "", /attach (?:B )?Bottom to Back/);
     assert.doesNotMatch(bottom?.description ?? "", /with \d+ × #8 /);
     assert.doesNotMatch(bottom?.title ?? "", /uprights/);
   });
