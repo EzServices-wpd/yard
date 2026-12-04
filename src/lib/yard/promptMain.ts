@@ -167,8 +167,9 @@ function dollhouseStock(prompt: string, materialOverride?: string): CatalogItem 
 /**
  * The stock a fitted form was chosen in, before a material switch. A "from …" clause is the switch's
  * own words, so it is set aside and the noun's stock decides: a named species is its 1×4, a named
- * sheet or board is that stock, and a bare house is ¾" plywood. A sheet under ½" (and anything that
- * is not a carcase stock) is not a span rating — the existing thin-sheet path still owns that switch.
+ * sheet or board is that stock, and a bare prompt is the stock the default build actually uses
+ * (a bench's 2×4, not a ¾" plywood guess). A sheet under ½" (and anything that is not a carcase
+ * stock) is not a span rating — the existing thin-sheet path still owns that switch.
  */
 function formSpanStock(prompt: string, overrideId: string): { id: string; thick: number } | null {
   const item = getCatalogItem(overrideId);
@@ -189,7 +190,36 @@ function formSpanStock(prompt: string, overrideId: string): { id: string; thick:
     if (thick < 0.4) return null;
     return { id: named.id, thick };
   }
+  const carried = carriedFormFor(prompt);
+  if (carried) return carried;
   return { id: "plywood-3-4-4x8", thick: 0.75 };
+}
+
+/** Words the build is keyed by, the same normalization generateSeeded applies before a span rating. */
+function intakeKey(prompt: string): string {
+  const phrased = sizePhrases(boundPrompt(canonicalMeasures(prompt)).prompt).prompt;
+  return normalizeUserPrompt(resolvePurpose(phrased)?.prompt ?? phrased);
+}
+
+/**
+ * While a real switch is generating, the carcase the bare prompt builds in. Set only for that
+ * generation. Null stock means the default is not a carcase (the ¾" fallback stays).
+ */
+let inStockSwitch = false;
+let carriedForm: { key: string; stock: { id: string; thick: number } | null } | null = null;
+
+function carriedFormFor(prompt: string): { id: string; thick: number } | null {
+  if (!carriedForm?.stock) return null;
+  if (prompt !== carriedForm.key && intakeKey(prompt) !== carriedForm.key) return null;
+  return carriedForm.stock;
+}
+
+function defaultFormStock(project: YardProject): { id: string; thick: number } | null {
+  const item = getCatalogItem(project.primaryMaterialId);
+  if (!item || !carcaseKind(item)) return null;
+  const thick = item.dims.thickness ?? item.dims.diameter ?? item.dims.height ?? 0;
+  if (thick < 0.4) return null;
+  return { id: item.id, thick };
 }
 
 function carcaseKind(item: CatalogItem | null): "board" | "sheet" | null {
@@ -474,6 +504,21 @@ let idDepth = 0;
  * per call so the workspace still sees each build as new; a form's own fixed id is kept.
  */
 export function generateFromPrompt(...args: Parameters<typeof generateRaw>): YardProject {
+  // Selecting the stock the build already uses is not a switch: the same words, the same parts.
+  if (idDepth === 0 && args[1] && !inStockSwitch) {
+    const bare = args[2] == null && args[3] == null
+      ? generateFromPrompt(args[0] ?? "")
+      : generateFromPrompt(args[0] ?? "", undefined, args[2], args[3]);
+    if (bare.primaryMaterialId === args[1]) return bare;
+    carriedForm = { key: intakeKey(args[0] ?? ""), stock: defaultFormStock(bare) };
+    inStockSwitch = true;
+    try {
+      return generateFromPrompt(...args);
+    } finally {
+      inStockSwitch = false;
+      carriedForm = null;
+    }
+  }
   if (idDepth === 0) seedIds(args);
   const typedAtIntake = args[0] ?? "";
   idDepth++;
