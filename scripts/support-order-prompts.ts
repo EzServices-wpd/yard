@@ -36,6 +36,13 @@ const STOCKS = ["", " from pvc", " from 3/4 inch dowel", " from 2x2"];
  * popsicle-stick catapult and the cedar garbage-bin 2x2 forms.
  */
 export const SUPPORT_ORDER_NAMED = [
+  "kids pine stool 12x12x12",
+  "kids oak stool",
+  "walnut step stool",
+  "maple step stool",
+  "hickory step stool",
+  "oak bench",
+  "pine footstool",
   "2x2 shoe rack",
   "shoe rack from 2x2",
   "popsicle stick catapult",

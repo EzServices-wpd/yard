@@ -222,8 +222,8 @@ function forwardWords(steps: AssemblyStep[], names: string[]): string[] {
   });
   const out: string[] = [];
   steps.forEach((step, i) => {
-    // A glue-up names the blanks it makes. It does not place those parts.
-    if (/^glue up\b/i.test(step.title)) return;
+    // The glue-up step names the blanks it makes. It does not place those parts.
+    if (/^(?:Glue up first|Glue the joints)$/.test(step.title)) return;
     const text = `${step.title}. ${step.description ?? ""}`.toLowerCase();
     for (const name of names) {
       const j = at.get(name);
