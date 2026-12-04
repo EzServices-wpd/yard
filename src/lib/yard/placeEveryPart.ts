@@ -372,8 +372,15 @@ export function placementIndex(project: YardProject, steps: AssemblyStep[]): Map
 const INSERTED = INSERTED_TIP;
 const LIFTED = "It goes on once every part under it is in place.";
 
+/** Stiles, rails and the pane of one glass door. They are glued up as that door, not set on the carcase. */
+function glassDoorLeaf(project: YardProject, id: string): boolean {
+  const leaf = project.panels.find((q) => q.id === id)?.leaf?.id;
+  if (!leaf) return false;
+  return project.panels.some((q) => q.leaf?.id === leaf && q.type === "glass_panel");
+}
+
 export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
-  const parts = partsOf(project);
+  const parts = partsOf(project).filter((p) => !glassDoorLeaf(project, p.key));
   if (!parts.length || !steps.length) return steps;
   let out = steps.map((s) => ({ ...s }));
   const fix = fastenerTalk(project);

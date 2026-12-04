@@ -36,6 +36,8 @@ export function cutStockOffBuy(plan: Pick<BuildPlan, "bom" | "cutList" | "partsK
     // The same stock in another sheet size (a 1/4" backer laid out on 4×8 and bought as 4×10) is bought.
     const fam = (x: string) => x.replace(/-\d+x\d+$/, "");
     if ((id && (ids.has(id) || [...ids].some((b) => fam(b!) === fam(id)))) || names.includes(low)) continue;
+    // Glazing cut to size is bought as cut panes on its own row, not as the catalog sheet.
+    if (getCatalogItem(id)?.tags?.includes("glazing") && names.some((n) => /\bglass, cut to size\b/.test(n))) continue;
     out.add(c.material);
   }
   return [...out];

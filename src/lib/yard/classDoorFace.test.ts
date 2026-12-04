@@ -19,7 +19,7 @@ test("glass doors are a catalog lite; sliding doors stay hinged slabs until two 
     const p = generateFromPrompt(q);
     assert.ok(p.panels.some((x) => x.type === "glass_panel" && (x.materialId === "frame-glass" || x.materialId === "acrylic-sheet")), q);
     assert.equal(solidSlab(q).length, 0, q);
-    assert.ok(buildPlan(p).bom.some((b) => b.catalogId === "frame-glass" || b.catalogId === "acrylic-sheet"), q);
+    assert.ok(buildPlan(p).bom.some((b) => b.catalogId === "frame-glass" || b.catalogId === "acrylic-sheet" || b.name === "Clear glass, cut to size"), q);
   }
 
   const both = generateFromPrompt("media console with sliding glass doors");
