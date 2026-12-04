@@ -66,6 +66,7 @@ export function spokenNames(project: YardProject): string[] {
     add(cutListName(p.name, p.type));
   }
   for (const part of project.shape?.parts ?? []) add(part.name);
+  for (const inst of project.instances) if (inst.role && inst.role !== "member") add(inst.role);
   return [...names].sort((a, b) => b.length - a.length);
 }
 
@@ -257,8 +258,14 @@ function nearestPlaced(project: YardProject, steps: AssemblyStep[]): AssemblySte
   });
 }
 
-export function publishSteps(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
+export function publishSteps(project: YardProject, steps: AssemblyStep[], extraNames: string[] = []): AssemblyStep[] {
   const names = spokenNames(project);
+  for (const raw of extraNames) {
+    const n = raw.trim();
+    if (n.length < 3) continue;
+    names.push(n, countPlural(n, 2));
+  }
+  names.sort((a, b) => b.length - a.length);
   const indexed = steps.map((s) => ({
     ...s,
     title: countPhrases(project, stripLetters(rewriteIndexes(project, s.title), names)),

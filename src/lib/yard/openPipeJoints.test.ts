@@ -25,9 +25,9 @@ test("a PVC ladder keeps the release legs and buys one tee per meeting", () => {
   assert.match(text, /The 2 legs stand plumb, 60" tall/);
   assert.match(text, /Cut and mark the two rails — 2 legs/);
   assert.match(text, /17 marked cuts \(5 × 16 7\/8", 4 × 9 1\/2", 8 × 8 7\/8"\)/);
-  assert.match(text, /4 B Leg 9 1\/2 ×/);
-  assert.match(text, /8 C Leg 8 7\/8 ×/);
-  assert.match(text, /5 A Rung 16 7\/8 ×/);
+  assert.match(text, /4 Leg 9 1\/2 ×/);
+  assert.match(text, /8 Leg 8 7\/8 ×/);
+  assert.match(text, /5 Rung 16 7\/8 ×/);
   assert.doesNotMatch(text, /The 12 legs|The 14 legs|stand plumb, 10" tall|2 × 60"|2 A Leg 60/);
   assert.equal(text.match(/The fittings are 10 3\/4" PVC tees, the same fittings on the Buy list\./g)?.length, 1);
   const tees = plan.bom.find((b) => /PVC tee$/.test(b.name));
@@ -110,7 +110,7 @@ test("a square frame names the corners it already buys, and racks and canaries s
   assert.equal(Number(stoolSticks?.[1]), stoolPipe?.quantity);
   const cut = stool60.plan.instructions.find((s) => /^Cut the\b/.test(s.title));
   for (const line of stool60.plan.cutList) {
-    assert.ok((cut?.description ?? "").includes(`${line.quantity} ${line.label} ${line.name} ${inchFrac(line.lengthIn)} ×`));
+    assert.ok((cut?.description ?? "").includes(`${line.quantity} ${line.name} ${inchFrac(line.lengthIn)} ×`));
   }
   assert.equal(stoolPipe?.quantity, 4);
   assert.match(stoolPipe?.notes ?? "", /Cut to: 59 3\/4", 59 1\/2", 31 7\/8", 26 1\/2", 16 7\/8", 4 7\/8"/);

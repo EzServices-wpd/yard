@@ -61,13 +61,13 @@ describe("published steps", () => {
     assert.match(text, /Set the body on the 4 legs/);
   });
 
-  it("shoe rack does not screw into the back before the back is on", () => {
-    const plan = buildPlan(generateFromPrompt("shoe rack 36x18x12"));
+  it("a shoe rack does not screw into the back before the back is on", () => {
+    const plan = buildPlan(generateFromPrompt('shoe rack 36x18x12'));
     const back = plan.instructions.findIndex((s) => /back of the box/.test(s.title));
     assert.ok(back > 0);
     const early = plan.instructions.slice(0, back).map((s) => s.description).join("\n");
     assert.doesNotMatch(early, /into (?:the )?back\b/i);
-    assert.deepEqual(unplacedFamilies(generateFromPrompt("shoe rack 36x18x12"), plan.instructions), []);
+    assert.deepEqual(unplacedFamilies(generateFromPrompt('shoe rack 36x18x12'), plan.instructions), []);
   });
 
   it("every corpus build: no bare letter label, no part named before it is placed", { timeout: 300_000 }, () => {

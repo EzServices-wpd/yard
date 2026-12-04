@@ -88,5 +88,5 @@ export function plainPlanTalk(plan: BuildPlan, project?: YardProject): BuildPlan
     })),
   };
   if (!project) return spoken;
-  return { ...spoken, instructions: publishSteps(project, spoken.instructions) };
+  return { ...spoken, instructions: publishSteps(project, spoken.instructions, plan.cutList.map((c) => c.name)) };
 }

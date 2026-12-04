@@ -5468,8 +5468,8 @@ console.log("SOFT-TRUST OK", {
       failVoice("parts-plate cut list missing stable letters", cedarPlan2.cutList.map((c) => c.label));
     }
     const cedarBlob = cedarPlan2.instructions.map((s) => `${s.title} ${s.description}`).join("\n");
-    if (!/One join: attach [A-Z] /i.test(cedarBlob)) {
-      failVoice("one-join densify missing Attach lettered parts", cedarBlob.slice(0, 400));
+    if (!/One join: attach /i.test(cedarBlob)) {
+      failVoice("one-join densify missing Attach parts", cedarBlob.slice(0, 400));
     }
     if (!/with 4 × #8/i.test(cedarBlob) && !/with 1 piano hinge/i.test(cedarBlob)) {
       failVoice("one-join densify missing hardware counts", cedarBlob.slice(0, 400));
