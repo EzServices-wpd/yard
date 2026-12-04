@@ -141,7 +141,13 @@ function nameOf(ctx: Ctx, p: Panel): string {
     }
     return tail;
   }
-  return p.name.trim() || p.name;
+  // The shop name ("Kick strip", "Top"), not the internal panel name ("Toekick").
+  // When several parts share a letter, the specific name is what tells them apart.
+  const fam = cutListName(p.name, p.type);
+  const nm = p.name.replace(/\s*\([^)]*\)/g, "").trim();
+  const L = ctx.letters.get(p.id);
+  if (L && (ctx.letterCount.get(L) ?? 0) > 1 && nm.toLowerCase() !== fam.toLowerCase()) return nm;
+  return fam;
 }
 
 const SIDE_WORD = /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)$/;
@@ -444,7 +450,7 @@ function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement, known: Set<strin
   for (const p of group) out.measures.push({ kind: "top", id: p.id, refId: null, refY: ry, value: ctx.box.get(p.id)!.max.y - ry });
   const uniq: number[] = [];
   for (const t of [...tops].sort((a, b) => a - b)) if (!uniq.some((u) => Math.abs(u - t) < 1 / 32)) uniq.push(t);
-  const fam = cutListName(first.name, first.type).toLowerCase().replace(/ \d+$/, "");
+  const fam = cutListName(first.name, first.type).toLowerCase().replace(/ \d+$/, "").replace(/^step\s+(?=(?:back|front|left|right|side|top)\b)/, "");
   const supTop = sups.length ? Math.max(...sups.map((id) => ctx.box.get(id)!.max.y)) : null;
   const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${plural(fam)}`;
   const supTops = sups.map((id) => ctx.box.get(id)!.max.y);
@@ -668,7 +674,7 @@ function hingeTalk(ctx: Ctx, doors: Panel[], step: AssemblyStep, out: StepPlacem
       const q = ctx.box.get(o.id)!;
       return `${Math.round((q.max.y - q.min.y) * 16)}:${Math.round(q.min.y * 16)}` === key;
     });
-    const who = same.length > 1 ? `each ${ctx.letters.get(d.id) ? `${ctx.letters.get(d.id)} ` : ""}door` : nameOf(ctx, d);
+    const who = same.length > 1 ? "each door" : nameOf(ctx, d);
     let s = `Hinge centers ${f(inset)} down from the top and ${f(inset)} up from the bottom of ${who} (${f(h - inset * 2)} apart)`;
     // Concealed doors take the count the hinged-leaf module bought for their height; the others space evenly.
     const k = concealed ? doorHingeCount({ size: { width: c.max.x - c.min.x, height: h, depth: c.max.z - c.min.z } }) : n;

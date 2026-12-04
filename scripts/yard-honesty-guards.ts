@@ -8050,8 +8050,8 @@ console.log("STRANGER PLAN OK", {
   const pv = buildPlan(generateFromPrompt("pocket vanity"));
   // Letter-agnostic: the upper bottom's letter follows the cut-list order (it was G before the interference solve).
   // The bottom join may be the "Stand the main box" step (the thin back goes on last), so read title and words.
-  const gStep = pv.instructions.find((s) => /Attach [A-Z]{1,2} Bottom/i.test(`${s.title} ${s.description}`));
-  if (!gStep || !/Top of [A-Z]{1,2} Bottom sits 54 3\/4" up from the floor/.test(gStep.description)) failHonesty("placement: pocket vanity G step lost its height", gStep?.description);
+  const gStep = pv.instructions.find((s) => /Attach Bottom/i.test(`${s.title} ${s.description}`));
+  if (!gStep || !/Top of Bottom sits 54 3\/4" up from the floor/.test(gStep.description)) failHonesty("placement: pocket vanity G step lost its height", gStep?.description);
   const pinStep = pv.instructions.find((s) => /adjustable shelves/i.test(s.title));
   if (!pinStep || !/11 1\/2" apart, measured top to top/.test(pinStep.description) || !/Adjustable: /.test(pinStep.description)) {
     failHonesty("placement: pocket vanity shelves need spacing + adjustable range", pinStep?.description);
