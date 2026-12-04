@@ -14,6 +14,7 @@
  */
 
 import { countGrid } from "./countGrid";
+import { lumberNominalRe } from "./stockToken";
 import { detectHouseFamily, isAdirondackChair, isAvTower, isBedsideShelf, isHouseMediaCarcase, isPictureLedge, isPlatformBed, isPorchSwingFrame, isSeatingLoungeClass, isWallMediaLedge } from "./family";
 import type { StructureKind } from "./types";
 
@@ -166,10 +167,7 @@ export function wantsClimbHandrail(prompt: string): boolean {
 
 /** Drop board nominals so "from 1x2" is not read as a 1″ pot. "2×2 base" is captured first. */
 function withoutLumberNominals(s: string): string {
-  return s.replace(
-    /\b(?:[124]\s*[x×]\s*(?:2|4|6|8|10|12)|1\s*[x×]\s*3|1x2|1x3|1x4|1x6|1x8|1x12|2x2|2x4|2x6|2x8|2x10|2x12|4x4)(?:\s*[x×]\s*\d+)?(?:'s|s)?\b/gi,
-    " ",
-  );
+  return s.replace(lumberNominalRe("gi", { units: false }), " ");
 }
 
 const INCH_GAP = String.raw`(?:in(?:ch(?:es)?)?|["″])`;
