@@ -15,8 +15,24 @@ const text = (plan: ReturnType<typeof buildPlan>) => plan.instructions.map((s) =
 const woodGlue = (plan: ReturnType<typeof buildPlan>) => plan.bom.find((b) => b.catalogId === "glue" && /^wood glue$/i.test(b.name));
 
 describe("glued joints", () => {
-  it("pine kids stool 12x12x12: edge-glued seat buys wood glue and is glued up before it is set", () => {
-    const { plan } = build("pine kids stool 12x12x12");
+  it("pine kids stool 12x12x12 is pine 1×4, not a 2×12 read out of the size, and glue-up still comes first", () => {
+    const { project, plan } = build("pine kids stool 12x12x12");
+    assert.equal(project.primaryMaterialId, "lumber-1x4-8");
+    const glue = woodGlue(plan);
+    assert.ok(glue, "wood glue on Buy");
+    assert.match(glue!.notes ?? "", /~8 glued joints\./);
+    assert.equal(plan.cutList.find((c) => c.name === "Seat")?.edgeStrips, 5);
+    const titles = plan.instructions.map((s) => s.title);
+    const glueAt = titles.findIndex((t) => t === "Glue up first");
+    const seat = titles.findIndex((t) => /seat/i.test(t) && !/^Cut/i.test(t));
+    assert.ok(glueAt >= 0 && seat > glueAt, titles.join(" | "));
+    assert.match(text(plan), /clamp/i);
+    assert.doesNotMatch(text(plan), /back uprights/i);
+  });
+
+  it("pine kids stool 12x12x12 from 2x12 keeps the typed board and its one edge glue", () => {
+    const { project, plan } = build("pine kids stool 12x12x12 from 2x12");
+    assert.equal(project.primaryMaterialId, "lumber-2x12-8");
     const glue = woodGlue(plan);
     assert.ok(glue, "wood glue on Buy");
     assert.match(glue!.notes ?? "", /~1 glued joint\./);

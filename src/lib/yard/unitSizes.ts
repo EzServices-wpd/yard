@@ -35,7 +35,7 @@ const dowel = (label: string, d: number, id: string, cost: number, match: RegExp
 });
 const sz = (num: string) => num.replace("/", "\\s*\\/\\s*");
 // The fraction must stand alone: "1 1/4\" dowel" and "1-1/4 dowel" are 1 1/4", never the 1/4" row.
-const dowelRe = (frac: string, words = "") => new RegExp(`(?:(?<![\\d.][\\s-]*)${sz(frac)}${words ? `|${words}` : ""})\\s*(?:"|in(?:ch(?:es)?)?\\.?)?\\s*(?:hardwood\\s+|wood(?:en)?\\s+|birch\\s+)?dowels?`);
+const dowelRe = (frac: string, words = "") => new RegExp(`(?:(?<![\\d.][\\s-]*)(?<![x×]\\s*)${sz(frac)}(?!\\d)${words ? `|${words}` : ""})\\s*(?:"|in(?:ch(?:es)?)?\\.?)?\\s*(?:hardwood\\s+|wood(?:en)?\\s+|birch\\s+)?dowels?`);
 
 export const UNIT_SIZES: UnitSize[] = [
   {

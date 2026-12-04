@@ -3,6 +3,7 @@
  * A learned recipe is kept only when this same grade is strictly higher than the deterministic build, and the honest
  * checks do not mark it as a stand-in.
  */
+import { stockSizeToken } from "./stockToken";
 import { honestChecks } from "../../../scripts/eval-gate-honest";
 import type { Demands } from "../../../scripts/eval-gate-typed";
 import { judgeRefusal, type ExpectedRefusals, type Refusal } from "../../../scripts/eval-gate-refusal";
@@ -61,7 +62,7 @@ export function shelfLevelCount(panels: { name: string; position?: { x: number; 
   }
   return n;
 }
-const MAT: [RegExp, RegExp][] = [[/popsicle|craft/, /popsicle|craft stick/], [/pvc/, /pvc/], [/cardboard/, /cardboard/], [/walnut/, /walnut/], [/cedar/, /cedar/], [/2x4/, /2x4|2×4/], [/1x6/, /1x6|1×6/], [/plywood/, /plywood/],
+const MAT: [RegExp, RegExp][] = [[/popsicle|craft/, /popsicle|craft stick/], [/pvc/, /pvc/], [/cardboard/, /cardboard/], [/walnut/, /walnut/], [/cedar/, /cedar/], [stockSizeToken("2x4"), /2x4|2×4/], [stockSizeToken("1x6"), /1x6|1×6/], [/plywood/, /plywood/],
   // Added to the port: the named-species words the engine sells (named lumber species, C16).
   [/\boak\b/, /\boak\b/], [/maple/, /maple/], [/\bpine\b/, /\bpine\b/], [/cherry/, /cherry/], [/birch/, /birch/], [/poplar/, /poplar/], [/redwood/, /redwood/], [/\bmdf\b/, /\bmdf\b/], [/bamboo/, /bamboo/]];
 export type HonorItem = { demand: string; kind: "noun" | "size" | "count" | "feature" | "budget" | "material" | "key"; ok: boolean | "disclosed"; shows: string };

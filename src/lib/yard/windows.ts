@@ -4,6 +4,7 @@
  */
 
 import { inchFrac } from "./inchText";
+import { stockSizeSource } from "./stockToken";
 import { countGrid } from "./countGrid";
 import { headPhrase, typedHeadNoun } from "./headNoun";
 import { createId } from "@/lib/utils";
@@ -242,12 +243,15 @@ export function headerCatalogId(nominal: string, lengthIn: number): string {
   return "lumber-2x6-8";
 }
 
+const STUD_2X6 = stockSizeSource(String.raw`2\s*[x×]\s*6`);
+const STUD_2X6_WORD = stockSizeSource(String.raw`2\s*[x×]\s*6`, "word");
+
 export function studFromPrompt(prompt: string, explicit?: "2x4" | "2x6"): "2x4" | "2x6" {
   if (explicit) return explicit;
   const lower = prompt.toLowerCase();
-  if (/2\s*[x×]\s*6\s*(?:wall|stud)/.test(lower)) return "2x6";
-  if (/(?:in|on)\s+a\s+2\s*[x×]\s*6\b/.test(lower)) return "2x6";
-  if (/(?:wall|studs?)\s+(?:is\s+|are\s+|of\s+)?2\s*[x×]\s*6\b/.test(lower)) return "2x6";
+  if (new RegExp(`${STUD_2X6}\\s*(?:wall|stud)`).test(lower)) return "2x6";
+  if (new RegExp(String.raw`(?:in|on)\s+a\s+` + STUD_2X6_WORD).test(lower)) return "2x6";
+  if (new RegExp(String.raw`(?:wall|studs?)\s+(?:is\s+|are\s+|of\s+)?` + STUD_2X6_WORD).test(lower)) return "2x6";
   return "2x4";
 }
 
