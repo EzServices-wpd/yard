@@ -54,6 +54,7 @@ import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
 import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { notesNameRealStock } from "./noteRealStock";
 import { pickWindow, buildWindowProject, looksLikeDoorFrame, buildDoorProject } from "./windows";
 import { withHome } from "./assembly";
 import { detectForm, engineOwnsForm, isLockedForm, landmarkAspect, subjectFromPrompt, withAspect, type FormRecipe } from "./form";
@@ -593,7 +594,9 @@ function restockMembers(bare: YardProject, item: CatalogItem): YardProject {
   if (!next.panels.some((p) => /^Center support\b/.test(p.name))) next = separateSpanSupports(supportClearSpans(autoSupportSpans(next, bare.prompt ?? ""), bare.prompt ?? ""));
   const open = spanWarningNote(next);
   const has = (next.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
-  return open && !has ? { ...next, notes: [...(next.notes ?? []), open] } : next;
+  const spanned = open && !has ? { ...next, notes: [...(next.notes ?? []), open] } : next;
+  // The recut changed the parts after the note was written. The note names the stock now cut.
+  return notesNameRealStock(spanned);
 }
 
 function withCarriedForm(prompt: string, bare: YardProject, run: () => YardProject): YardProject {
@@ -725,9 +728,14 @@ export function generateFromPrompt(...args: Parameters<typeof generateRaw>): Yar
     const built = idDepth === 1 ? { ...built1, spec: buildSpec(built1, typed, { override }) } : built1;
     const out = idDepth === 1 && /^proj-/.test(built.id) ? { ...built, id: `proj-${Math.random().toString(36).slice(2, 9)}` } : built;
     // Seating drops the shelf panels, so a "no shelves" note would be false. The case is listed, not rewritten.
-    if (!isSeatedPipeFrame(out)) return out;
-    const notes = (out.notes ?? []).filter((n) => !(/^You asked for\b/i.test(n) && /\bshel/i.test(n)));
-    return notes.length === (out.notes ?? []).length ? out : { ...out, notes };
+    const seated = !isSeatedPipeFrame(out)
+      ? out
+      : (() => {
+          const notes = (out.notes ?? []).filter((n) => !(/^You asked for\b/i.test(n) && /\bshel/i.test(n)));
+          return notes.length === (out.notes ?? []).length ? out : { ...out, notes };
+        })();
+    // Notes that named the builder's default stock now name the stock the parts are cut from.
+    return idDepth === 1 ? notesNameRealStock(seated) : seated;
   } catch (e) {
     if (idDepth !== 1 || !(e instanceof TooManyParts)) throw e;
     return partsRefusal(args, e);
