@@ -5,6 +5,8 @@
  *
  * Pack data mirrors named-lumber-species.json (curated ~39 retail/craft species).
  */
+import { lumberNominalRe, stockSizeSource } from "./stockToken";
+
 export type NamedLumberSpecies = {
   id: string;
   display: string;
@@ -529,12 +531,13 @@ const ALIAS_INDEX = aliasIndex();
 const STOCK_CLAUSE = /\b(?:made\s+of|made\s+from|using|from)\s+/gi;
 
 /** A lumber nominal (2x4, 1x4s) — not a 36x48 window or a 60x30 desk. */
-const LUMBER_NOMINAL =
-  /\b(?:[124]\s*[x×]\s*(?:2|4|6|8|10|12)|1x2|1\s*[x×]\s*3|1x3|1x4|1x6|1x8|1x12|2x2|2x4|2x6|2x8|2x10|2x12|4x4)(?:\s*[x×]\s*\d+)?(?:\s*(?:ft|foot|feet|in|inch|inches))?(?:'s|s)?\b/i;
+const LUMBER_NOMINAL = lumberNominalRe("i");
 
-/** Craft / sheet / pipe words that are a stock pick even when no species is named. */
-const OTHER_STOCK =
-  /\b(?:plywood|sheet goods|popsicles?|craft sticks?|jumbo(?:\s+(?:craft|popsicle))?|mini(?:\s+(?:craft|popsicle))?|giant(?:\s+(?:craft|popsicle))?|pvc|schedule\s*40|straws?|toothpicks?|dowels?|skewers?|bamboo sticks?|kebab sticks?|legos?|closet rods?|closet poles?|paper towel|4\s*[x×]\s*10)\b/i;
+/** Craft / sheet / pipe words that are a stock pick even when no species is named. A 4x10 is that sheet, not the tail of 24x10. */
+const OTHER_STOCK = new RegExp(
+  String.raw`\b(?:plywood|sheet goods|popsicles?|craft sticks?|jumbo(?:\s+(?:craft|popsicle))?|mini(?:\s+(?:craft|popsicle))?|giant(?:\s+(?:craft|popsicle))?|pvc|schedule\s*40|straws?|toothpicks?|dowels?|skewers?|bamboo sticks?|kebab sticks?|legos?|closet rods?|closet poles?|paper towel)\b|${stockSizeSource(String.raw`4\s*[x×]\s*10`, "word")}`,
+  "i",
+);
 
 export type StockClause = { start: number; end: number; tail: string };
 
@@ -642,7 +645,7 @@ export function namedLumberDetectPhrases(): [RegExp, string][] {
  */
 const SHEET_GAP_THICK = String.raw`(?:\d+\s*\/\s*\d+|\d+(?:\.\d+)?|half(?:\s*|-)?inch|quarter(?:\s*|-)?inch|three[\s-]?quarters?)`;
 const SHEET_GAP_UNIT = String.raw`(?:inch(?:es)?|in\b|["″])`;
-const SHEET_GAP_SIZE = String.raw`(?:4\s*[x×]\s*(?:8|10))`;
+const SHEET_GAP_SIZE = stockSizeSource(String.raw`4\s*[x×]\s*(?:8|10)`, "word");
 const SHEET_GAP = String.raw`(?:\s+${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?|\s+${SHEET_GAP_UNIT}|\s+thick|\s+${SHEET_GAP_SIZE})*`;
 const SHEET_FORM = String.raw`(?:plywood|ply|sheets?)`;
 /** A sheet phrase that names a part ("a maple plywood top", "oak ply back") is that part's stock, not the build's. */

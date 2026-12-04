@@ -1,4 +1,5 @@
 import { UNIT_SIZES } from "./unitSizes";
+import { lumberNominalRe, stockSizeSource, stockSizeToken } from "./stockToken";
 import { checkParts } from "./partCeiling";
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
@@ -357,10 +358,7 @@ export function stripLumberStock(s: string): string {
       return key;
     },
   );
-  const stripped = masked.replace(
-    /\b(?:[124]\s*[x×]\s*(?:2|4|6|8|10|12)|1x2|1\s*[x×]\s*3|1x3|1x4|1x6|1x8|1x12|2x2|2x4|2x6|2x8|2x10|2x12|4x4)(?:\s*[x×]\s*\d+)?(?:\s*(?:ft|foot|feet|in|inch|inches))?(?:'s|s)?\b/gi,
-    " ",
-  );
+  const stripped = masked.replace(lumberNominalRe("gi"), " ");
   return stripped.replace(/__CARDSIZE(\d+)__/g, (_, i) => held[Number(i)] ?? " ");
 }
 
@@ -588,34 +586,34 @@ export function weekendSizedStockPhrases(): [RegExp, string][] {
     [/toothpicks?/, "toothpick"],
     [/drinking straw|plastic straw|\bstraws?\b/, "straw-plastic"],
     [/pvc|schedule.?40|sch.?40/, "pvc-3-4-sch40"],
-    [/2\s*[x×]\s*12\s*[x×]\s*10|2x12x10|2\s*[x×]\s*12.{0,12}10\s*(?:ft|foot|feet)/, "lumber-2x12-10"],
-    [/2\s*[x×]\s*12|2x12/, "lumber-2x12-8"],
-    [/2\s*[x×]\s*10\s*[x×]\s*10|2x10x10|2\s*[x×]\s*10.{0,12}10\s*(?:ft|foot|feet)/, "lumber-2x10-10"],
-    [/2\s*[x×]\s*10|2x10/, "lumber-2x10-8"],
-    [/2\s*[x×]\s*8(?!\d)|2x8(?!\d)/, "lumber-2x8-8"],
-    [/2\s*[x×]\s*6|2x6/, "lumber-2x6-8"],
-    [/1\s*[x×]\s*12\b/, "lumber-1x12-8"],
-    [/1\s*[x×]\s*10\b/, "lumber-1x10-8"],
-    [/1\s*[x×]\s*3\b/, "lumber-1x3-8"],
-    [/1\s*[x×]\s*2\b/, "lumber-1x2-8"],
-    [/1\s*[x×]\s*8(?!\d)|1x8(?!\d)/, "lumber-1x8-8"],
-    [/1\s*[x×]\s*6(?!\d)|1x6(?!\d)/, "lumber-1x6-8"],
-    [/1\s*[x×]\s*4|1x4/, "lumber-1x4-8"],
-    [/4\s*[x×]\s*4|4x4/, "lumber-4x4-8"],
-    [/2\s*[x×]\s*4|2x4/, "lumber-2x4-8"],
-    [/2\s*[x×]\s*2|2x2/, "lumber-2x2-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*12\s*[x×]\s*10|2x12x10|2\s*[x×]\s*12.{0,12}10\s*(?:ft|foot|feet)`), "lumber-2x12-10"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*12|2x12`), "lumber-2x12-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*10\s*[x×]\s*10|2x10x10|2\s*[x×]\s*10.{0,12}10\s*(?:ft|foot|feet)`), "lumber-2x10-10"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*10|2x10`), "lumber-2x10-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*8|2x8`), "lumber-2x8-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*6|2x6`), "lumber-2x6-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*12`, "", "word"), "lumber-1x12-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*10`, "", "word"), "lumber-1x10-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*3`, "", "word"), "lumber-1x3-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*2`, "", "word"), "lumber-1x2-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*8|1x8`), "lumber-1x8-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*6|1x6`), "lumber-1x6-8"],
+    [stockSizeToken(String.raw`1\s*[x×]\s*4|1x4`), "lumber-1x4-8"],
+    [stockSizeToken(String.raw`4\s*[x×]\s*4|4x4`), "lumber-4x4-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*4|2x4`), "lumber-2x4-8"],
+    [stockSizeToken(String.raw`2\s*[x×]\s*2|2x2`), "lumber-2x2-8"],
     [/\bcloset rods?\b|\bcloset poles?\b/, "closet-rod"],
     // Curated single-item sizes: every dowel diameter, paper clips, cotton swabs, washers, beads.
     ...UNIT_SIZES.filter((u) => u.key.startsWith("dowel-") || ["paper-clip", "cotton-swab", "washer-8", "pony-bead"].includes(u.key)).map((u) => [u.match, u.catalogId] as [RegExp, string]),
-    [/(?:1\s*\/\s*2|half(?:\s|-)?inch)\s*(?:"|in(?:ch(?:es)?)?\.?)?\s*(?:hardwood\s+)?dowels?/, "dowel-1-2-36"],
-    [/(?:1\s*1\s*\/\s*4|1-1\/4|1\s*1\/4)\s*(?:inch|")?\s*dowels?/, "dowel-1-1-4-36"],
-    [/thick dowel|1\s*(?:inch|")\s*dowel/, "dowel-1-36"],
+    [new RegExp(`(?:${stockSizeSource(String.raw`1\s*/\s*2`)}|half(?:\\s|-)?inch)\\s*(?:"|in(?:ch(?:es)?)?\\.?)?\\s*(?:hardwood\\s+)?dowels?`), "dowel-1-2-36"],
+    [new RegExp(`${stockSizeSource(String.raw`1\s*1\s*/\s*4|1-1/4|1\s*1/4`)}\\s*(?:inch|")?\\s*dowels?`), "dowel-1-1-4-36"],
+    [new RegExp(`thick dowel|${stockSizeSource(String.raw`1\s*(?:inch|")`)}\\s*dowel`), "dowel-1-36"],
     [/bamboo poles?/, "bamboo-pole-6"],
     [/\bdowels?\b/, "dowel-1-4-36"],
-    [/1\s*\/\s*4.{0,24}4\s*[x×]\s*10|quarter(?:\s|-)?inch 4\s*[x×]\s*10|tall backer plywood|ten foot backer/, "plywood-1-4-4x10"],
-    [/3\s*\/\s*4.{0,24}4\s*[x×]\s*10|4\s*[x×]\s*10 plywood|ten foot plywood/, "plywood-3-4-4x10"],
-    [/1\s*\/\s*4.{0,20}plywood|quarter(?:\s|-)?inch plywood|backer plywood|thin backer/, "plywood-1-4-4x8"],
-    [/1\s*\/\s*2.{0,16}plywood|half(?:\s|-)?inch plywood|header spacer/, "plywood-1-2-4x8"],
+    [new RegExp(`${stockSizeSource(String.raw`1\s*/\s*4`)}.{0,24}${stockSizeSource(String.raw`4\s*[x×]\s*10`)}|quarter(?:\\s|-)?inch ${stockSizeSource(String.raw`4\s*[x×]\s*10`)}|tall backer plywood|ten foot backer`), "plywood-1-4-4x10"],
+    [new RegExp(`${stockSizeSource(String.raw`3\s*/\s*4`)}.{0,24}${stockSizeSource(String.raw`4\s*[x×]\s*10`)}|${stockSizeSource(String.raw`4\s*[x×]\s*10`)} plywood|ten foot plywood`), "plywood-3-4-4x10"],
+    [new RegExp(`${stockSizeSource(String.raw`1\s*/\s*4`)}.{0,20}plywood|quarter(?:\\s|-)?inch plywood|backer plywood|thin backer`), "plywood-1-4-4x8"],
+    [new RegExp(`${stockSizeSource(String.raw`1\s*/\s*2`)}.{0,16}plywood|half(?:\\s|-)?inch plywood|header spacer`), "plywood-1-2-4x8"],
     [/plywood|sheet goods/, "plywood-3-4-4x8"],
     [/paper.?towel/, "paper-towel-roll"],
     [/\bchipboard\b|cardboard\s+(?:card|model|craft)/, "chipboard-sheet"],
@@ -626,10 +624,12 @@ export function weekendSizedStockPhrases(): [RegExp, string][] {
 }
 
 /** Spoken craft-stock test for follow-on / explicit-stock paths (plural-safe). */
+const SPOKEN_CRAFT_STOCK = new RegExp(
+  `paper\\s*-?\\s*clips?|paperclips?|cotton\\s*swabs?|q-?\\s*tips?|pony\\s*beads?|popsicle|craft sticks?|${stockSizeSource(String.raw`1\s*[x×]\s*[2346]|2\s*[x×]\s*[46]`)}|pvc|cardboard|plywood|straws?|toothpicks?|dowels?|\\bskewers?\\b|bamboo sticks?|kebab sticks?|legos?`,
+);
+
 export function spokenWeekendCraftStock(lower: string): boolean {
-  return /paper\s*-?\s*clips?|paperclips?|cotton\s*swabs?|q-?\s*tips?|pony\s*beads?|popsicle|craft sticks?|1\s*[x×]\s*[2346]|2\s*[x×]\s*[46]|pvc|cardboard|plywood|straws?|toothpicks?|dowels?|\bskewers?\b|bamboo sticks?|kebab sticks?|legos?/.test(
-    lower,
-  );
+  return SPOKEN_CRAFT_STOCK.test(lower);
 }
 
 /**
