@@ -496,6 +496,117 @@ function withOutdoorFurnitureStock(project: YardProject, prompt: string): YardPr
   return { ...project, instances, panels, primaryMaterialId: "lumber-2x6-8", notes: [...(project.notes ?? []), note] };
 }
 
+/** A span part the stock's own reach adds. Dropping one is a different build; adding one is the noted reach. */
+const SPAN_ADDED = /^(?:Center support|Center divider|Front rail|Back rail)\b/;
+
+function partThick(p: Panel): number {
+  return Math.min(p.size.width, p.size.height, p.size.depth);
+}
+
+/**
+ * A recut is the part's own thickness, the new stock, whole layers of that stock, or a face that
+ * stayed on 3/4" or 1/4" (a back, or a laminate the switch left at one ply). A made-up thickness is not.
+ */
+function realRecut(now: number, was: number, stock: number): boolean {
+  if (Math.abs(now - was) < 0.05) return true;
+  if (Math.abs(now - 0.75) < 0.05 || Math.abs(now - 0.25) < 0.05) return true;
+  if (stock > 0 && Math.abs(now - stock) < 0.05) return true;
+  if (stock > 0) for (let k = 2; k <= 4; k++) if (Math.abs(now - k * stock) < 0.05) return true;
+  return false;
+}
+
+/** Drawer sides thin inward: the box's outside width stays, and the back and bottom still meet both sides. */
+function keepDrawerOuterFaces(was: Panel[], now: Panel[]): Panel[] {
+  const next = now.map((p) => ({ ...p, position: { ...p.position }, size: { ...p.size } }));
+  const ids = [...new Set(was.filter((p) => p.drawerId && p.drawerPart === "side").map((p) => p.drawerId!))];
+  for (const id of ids) {
+    const oldSides = was.filter((p) => p.drawerId === id && p.drawerPart === "side");
+    const newSides = next.filter((p) => p.drawerId === id && p.drawerPart === "side");
+    if (!oldSides.length || oldSides.length !== newSides.length) continue;
+    const oldRight = oldSides.reduce((a, b) => (a.position.x > b.position.x ? a : b));
+    const newRight = newSides.reduce((a, b) => (a.position.x > b.position.x ? a : b));
+    const oldOuter = oldRight.position.x + oldRight.size.width;
+    const delta = oldOuter - (newRight.position.x + newRight.size.width);
+    if (Math.abs(delta) < 0.02) continue;
+    const oldInner = newRight.position.x;
+    newRight.position = { ...newRight.position, x: newRight.position.x + delta };
+    for (const p of next) {
+      if (p.drawerId !== id || p === newRight) continue;
+      if (Math.abs(p.position.x + p.size.width - oldInner) < 0.08) p.size = { ...p.size, width: p.size.width + delta };
+    }
+  }
+  return next;
+}
+
+/**
+ * A sheet carcase can be recut in board or sheet stock at least 1/2" and at most 1 1/2".
+ * Thinner sheet, stock over 1 1/2", cardboard, and a lumber frame stay on the build that already owns them.
+ */
+function sheetCarcaseCanKeep(bare: YardProject, item: CatalogItem): boolean {
+  if (!bare.panels.length) return false;
+  const primary = getCatalogItem(bare.primaryMaterialId ?? "");
+  if (!primary || primary.category === "cardboard" || item.category === "cardboard") return false;
+  if (primary.formFactor !== "sheet" && primary.category !== "sheet_goods") return false;
+  const kind = carcaseKind(item);
+  if (kind !== "board" && kind !== "sheet") return false;
+  const thick = item.dims.thickness ?? item.dims.height ?? 0;
+  return thick >= 0.5 && thick <= 1.5;
+}
+
+/**
+ * The regeneration kept every member and only recut thickness, or it only stood the span parts
+ * (a center support, a front rail) the thinner stock needs. A dropped member, a new shelf, or a
+ * thickness that is not the stock is a second choice of form.
+ */
+function switchKeptMembers(bare: YardProject, legacy: YardProject, item: CatalogItem): boolean {
+  if ((bare.instances?.length ?? 0) !== (legacy.instances?.length ?? 0)) return false;
+  const stock = item.dims.thickness ?? item.dims.height ?? item.dims.diameter ?? 0;
+  const pool = bare.panels.map((p) => ({ p, used: false }));
+  const names = new Set(bare.panels.map((p) => p.name));
+  const extra: string[] = [];
+  for (const p of legacy.panels) {
+    const i = pool.findIndex((q) => !q.used && q.p.name === p.name);
+    if (i < 0) {
+      extra.push(p.name);
+      continue;
+    }
+    if (!realRecut(partThick(p), partThick(pool[i].p), stock)) return false;
+    pool[i].used = true;
+  }
+  if (pool.some((q) => !q.used)) return false;
+  // A second copy of a shelf the form already had is the span split, not a new program.
+  return extra.every((n) => SPAN_ADDED.test(n) || names.has(n));
+}
+
+/** The same members, recut in the picked stock. The form is the one already built. */
+function restockMembers(bare: YardProject, item: CatalogItem): YardProject {
+  const recut = carcaseKind(item) === "board" ? applyExplicitBoardCarcase(bare, item) : stampStockThickness(applyExplicitSheetCarcase(bare, item), true);
+  // A span sentence the default wrote names the default's stock. The rules below write it again for the stock now cut.
+  const told = (recut.notes ?? []).filter((n) => !/^Center (?:divider under the shelves|support under the)\b/.test(n));
+  let next = { ...recut, notes: told, panels: keepDrawerOuterFaces(bare.panels, recut.panels) };
+  const held = defaultFormStock(bare);
+  // Housed shelves (a carcase) and shelves on a leg frame both take the span rule in the recut stock.
+  next = withShelfSpanSupports(next, bare.prompt ?? "", held ?? undefined, false);
+  next = withShelfSpanSupports(next, bare.prompt ?? "", held ?? undefined, true);
+  // A top or seat over the recut stock's reach gets the supports a fresh build stands under it (once: supports the
+  // default already stood are kept, not stood again).
+  if (!next.panels.some((p) => /^Center support\b/.test(p.name))) next = separateSpanSupports(supportClearSpans(autoSupportSpans(next, bare.prompt ?? ""), bare.prompt ?? ""));
+  const open = spanWarningNote(next);
+  const has = (next.notes ?? []).some((n) => /long span|long reach|no middle support|wants that thickness held/i.test(n));
+  return open && !has ? { ...next, notes: [...(next.notes ?? []), open] } : next;
+}
+
+function withCarriedForm(prompt: string, bare: YardProject, run: () => YardProject): YardProject {
+  carriedForm = { key: intakeKey(prompt), stock: defaultFormStock(bare) };
+  inStockSwitch = true;
+  try {
+    return run();
+  } finally {
+    inStockSwitch = false;
+    carriedForm = null;
+  }
+}
+
 /** Built → solved. A sized weekend build then lands on the three numbers, same as a closet. */
 let idDepth = 0;
 /**
@@ -505,19 +616,27 @@ let idDepth = 0;
  */
 export function generateFromPrompt(...args: Parameters<typeof generateRaw>): YardProject {
   // Selecting the stock the build already uses is not a switch: the same words, the same parts.
+  // A real switch keeps that build. Regenerating is kept only when it recuts the same members
+  // (or stands the span parts the thinner stock needs). A regeneration that chooses other members
+  // is discarded, and the built project is recut in the picked stock.
   if (idDepth === 0 && args[1] && !inStockSwitch) {
+    const prompt = args[0] ?? "";
     const bare = args[2] == null && args[3] == null
-      ? generateFromPrompt(args[0] ?? "")
-      : generateFromPrompt(args[0] ?? "", undefined, args[2], args[3]);
+      ? generateFromPrompt(prompt)
+      : generateFromPrompt(prompt, undefined, args[2], args[3]);
     if (bare.primaryMaterialId === args[1]) return bare;
-    carriedForm = { key: intakeKey(args[0] ?? ""), stock: defaultFormStock(bare) };
-    inStockSwitch = true;
-    try {
-      return generateFromPrompt(...args);
-    } finally {
-      inStockSwitch = false;
-      carriedForm = null;
+    const item = getCatalogItem(args[1]);
+    const legacy = () => withCarriedForm(prompt, bare, () => generateFromPrompt(...args));
+    if (item && sheetCarcaseCanKeep(bare, item)) {
+      const rebuilt = legacy();
+      if (switchKeptMembers(bare, rebuilt, item)) return rebuilt;
+      // Recutting the built members only holds at the same thickness: a thicker or thinner board or sheet moves
+      // every joint, so that switch stays the build the switch path makes (seated and joined for its stock).
+      const formT = getCatalogItem(bare.primaryMaterialId ?? "")?.dims.thickness ?? 0.75;
+      const pickT = item.dims.thickness ?? item.dims.height ?? 0;
+      return Math.abs(pickT - formT) < 0.05 ? restockMembers(bare, item) : rebuilt;
     }
+    return legacy();
   }
   if (idDepth === 0) seedIds(args);
   const typedAtIntake = args[0] ?? "";

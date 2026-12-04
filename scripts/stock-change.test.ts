@@ -104,19 +104,19 @@ test("the count line says '1 part', never '1 parts' (a switch can leave one piec
   const host = doc.appendChild(doc.createElement("div"));
   const root = createRoot(host as unknown as HTMLElement);
   React.act(() => root.render(React.createElement(StockChangeNote)));
-  const api = useYard.getState();
-  api.generate("cutting board"); api.makePlan();
-  const switchTo = (id: string) => React.act(() => withStockChange(() => { useYard.getState().generate("cutting board", id, undefined, { restock: true, keepView: true }); useYard.getState().makePlan(); }));
-  let sawOne = false;
-  for (const id of ["lumber-1x4-8", "plywood-3-4-4x8", "lumber-1x4-8", "plywood-3-4-4x8"]) {
-    const before = useYard.getState().plan!.totals.pieces;
-    switchTo(id);
-    const to = useYard.getState().plan!.totals.pieces;
-    const text = noteText(host);
-    if (to === before && !text) continue;
-    assert.match(text, new RegExp(`${before} → ${to} ${to === 1 ? "part" : "parts"}(?!s)`), `${before} → ${to}: ${text}`);
-    if (to === 1) sawOne = true;
-  }
-  assert.ok(sawOne, "a cutting board in sheet stock is one part, so the test reaches the singular");
+  // A cutting board is one piece in sheet stock and stays one piece in 1×4. The member is not rebuilt into strips.
+  useYard.getState().generate("cutting board");
+  useYard.getState().makePlan();
+  assert.equal(useYard.getState().plan!.totals.pieces, 1);
+  React.act(() => withStockChange(() => { useYard.getState().generate("cutting board", "lumber-1x4-8", undefined, { restock: true, keepView: true }); useYard.getState().makePlan(); }));
+  assert.equal(useYard.getState().plan!.totals.pieces, 1);
+  assert.equal(noteText(host), "", "same one piece: nothing noted");
+  // Landing on that one piece from a larger build still says "1 part".
+  useYard.getState().generate("bookcase");
+  useYard.getState().makePlan();
+  const from = useYard.getState().plan!.totals.pieces;
+  assert.ok(from > 1);
+  React.act(() => withStockChange(() => { useYard.getState().generate("cutting board"); useYard.getState().makePlan(); }));
+  assert.match(noteText(host), new RegExp(`${from} → 1 part(?!s)`));
   React.act(() => root.unmount());
 });

@@ -42,7 +42,9 @@ function armBuilding() {
 }
 
 function panelCutSig(project: YardProject): string {
-  return project.panels.map((panel) => `${panel.name}|${panel.cutNote ?? ""}|${panel.cutouts?.length ?? 0}|${panel.polygon ? 1 : 0}|${panel.size.height.toFixed(2)}`).join(";");
+  // A part recut in another stock is another build, even at the same size (a stock pick on the same words).
+  const parts = project.panels.map((panel) => `${panel.name}|${panel.materialId ?? ""}|${panel.cutNote ?? ""}|${panel.cutouts?.length ?? 0}|${panel.polygon ? 1 : 0}|${panel.size.height.toFixed(2)}`).join(";");
+  return `${parts}#${project.instances.map((i) => i.catalogId).join(",")}`;
 }
 
 /** C10: the inputs a plan's price is built from are the same objects (a notes-only spread). */
@@ -59,6 +61,8 @@ function sameMeasureBuild(a: YardProject, b: YardProject): boolean {
   if (a.prompt !== b.prompt || a.primaryMaterialId !== b.primaryMaterialId || a.shopJoin !== b.shopJoin) return false;
   if (a.panels.length !== b.panels.length || a.instances.length !== b.instances.length) return false;
   if (panelCutSig(a) !== panelCutSig(b)) return false;
+  // A pick the build cannot take says so in its notes; that sentence is the change the visitor sees.
+  if ((a.notes ?? []).join("\n") !== (b.notes ?? []).join("\n")) return false;
   const o = a.overall;
   const p = b.overall;
   return Math.abs(o.width - p.width) < 0.02 && Math.abs(o.height - p.height) < 0.02 && Math.abs(o.depth - p.depth) < 0.02;
