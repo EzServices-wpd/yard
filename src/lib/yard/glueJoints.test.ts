@@ -102,14 +102,14 @@ describe("glued joints", () => {
     assert.ok(glue, "wood glue added when the cut list has joints and Buy had none");
     assert.equal(glue!.estimatedCost, 4.98);
     assert.match(glue!.notes ?? "", /~32 glued joints\./);
-    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Headboard \(33 boards, 61" long\)/);
+    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /Headboard \(33 boards, 61" long\)/);
   });
 
   it("kids pine stool: the glue-up lists the seat strips from the cut row", () => {
     const { plan } = build("kids pine stool");
     const seat = plan.cutList.find((c) => c.name === "Seat");
     assert.equal(seat?.edgeStrips, 5);
-    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /A Seat \(5 boards, 19" long\)/);
+    assert.match(plan.instructions.find((s) => s.title === "Glue up first")?.description ?? "", /Seat \(5 boards, 19" long\)/);
   });
 
   it("pine footstool: the cut step only edge-glues, so the lamination glue-up stays", () => {

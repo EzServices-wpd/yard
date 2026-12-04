@@ -15,6 +15,7 @@ import { isAnatomyNote } from "./classAnatomy";
 import { panelWorldCorners } from "./geometry";
 import { partLetters } from "./pdfDraw";
 import { frac } from "./pdfKit";
+import { roleNoun } from "./roleCount";
 import { cutListName, shopPlural } from "./shopPlural";
 import { planStepParts } from "./stepParts";
 import type { AssemblyStep, BuildPlan, Panel, YardProject } from "./types";
@@ -123,13 +124,36 @@ type Ctx = {
   unitBottom: number;
 };
 
+/** The name a maker says. No cut-list letter, and no "Step 1" index: two steps are the lower and the upper. */
 function nameOf(ctx: Ctx, p: Panel): string {
-  const L = ctx.letters.get(p.id);
-  const fam = cutListName(p.name, p.type);
-  if (!L) return p.name;
-  if ((ctx.letterCount.get(L) ?? 0) <= 1) return `${L} ${fam}`;
-  const nm = p.name.replace(/\s*\([^)]*\)/g, "").trim();
-  return nm.toLowerCase() === fam.toLowerCase() ? `${L} ${fam}` : `${L} ${nm}`;
+  const m = p.name.match(/^Step\s+(\d+)\s+(.+)$/i);
+  if (m) {
+    const tail = m[2];
+    const esc = tail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const nums = [...new Set(ctx.project.panels.flatMap((q) => {
+      const hit = q.name.match(new RegExp(`^Step\\s+(\\d+)\\s+${esc}$`, "i"));
+      return hit ? [Number(hit[1])] : [];
+    }))].sort((a, b) => a - b);
+    if (nums.length > 1) {
+      const rank = nums.indexOf(Number(m[1]));
+      const word = nums.length === 2 ? (rank === 0 ? "lower" : "upper") : rank === 0 ? "lowest" : rank === nums.length - 1 ? "upper" : "middle";
+      return `${word} ${tail}`;
+    }
+    return tail;
+  }
+  return p.name.trim() || p.name;
+}
+
+const SIDE_WORD = /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)$/;
+
+/** The part word a group shares ("Leg front left" → leg, "Top tread" → tread), skipping side words. */
+function sharedWord(panels: Panel[]): string {
+  const head = (p: Panel) => {
+    const words = p.name.replace(/\s+\d+$/, "").replace(/^Step\s+\d+\s+/i, "").toLowerCase().split(/\s+/).filter((w) => w && !SIDE_WORD.test(w));
+    return words[words.length - 1] ?? "";
+  };
+  const words = panels.map(head);
+  return words.every((w) => w && w === words[0]) ? words[0] : "";
 }
 
 /** "B and C" / "both I dividers" / "each F leg" — the supports a mark goes on. */
@@ -144,16 +168,19 @@ function groupTalk(ctx: Ctx, ids: string[]): string {
     else loose.push(p);
   }
   const parts: string[] = [];
-  for (const [L, list] of [...byL.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [, list] of [...byL.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     // "both B uprights", never "both B left uprights": the pair is left and right.
     const fam = cutListName(list[0].name, list[0].type).toLowerCase().replace(list.length > 1 ? /^(?:left|right|front|back|upper|lower|inner|outer)\s+/ : /^$/, "");
-    if (list.length === 1) parts.push(L);
-    else if (list.length === 2) parts.push(`both ${L} ${fam.replace(/y$/, "ie")}s`);
-    else parts.push(`each ${L} ${fam}`);
+    // "front top rail" stays. Only a leftover side word ("left") falls back to the shared part word ("leg").
+    const spoken = /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)s?$/.test(fam) ? (sharedWord(list) || fam) : fam;
+    if (list.length === 1) parts.push(nameOf(ctx, list[0]));
+    else if (list.length === 2) parts.push(`both ${plural(spoken)}`);
+    else parts.push(`each ${spoken}`);
   }
   for (const p of loose) parts.push(p.name.toLowerCase().startsWith("the ") ? p.name : `the ${p.name.toLowerCase()}`);
-  if (parts.length === 1) return parts[0];
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  const said = [...new Set(parts)];
+  if (said.length === 1) return said[0];
+  return `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
 }
 
 const plural = (fam: string) => shopPlural(fam, 2).toLowerCase();
@@ -220,7 +247,7 @@ function frontOf(ctx: Ctx, ids: string[]): number | null {
 
 // ───────────────────────── per-role talk ─────────────────────────
 
-function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: AssemblyStep, out: StepPlacement) {
+function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: AssemblyStep, out: StepPlacement, known: Set<string>) {
   const text = `${step.title} ${step.description}`.toLowerCase();
   const first = group[0];
   const sups = [...new Set(group.flatMap((p) => supportsOf(ctx, p)))];
@@ -234,6 +261,7 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
   const restsOn = ctx.panels.filter((q) => {
     if (group.some((g) => g.id === q.id) || placeRole(q) === "door" || placeRole(q) === "drawer" || placeRole(q) === "front") return false;
     const c = ctx.box.get(q.id)!;
+    if (!known.has(q.id)) return false;
     return Math.abs(c.max.y - b1.min.y) < EPS && ov(b1.min.x, b1.max.x, c.min.x, c.max.x) > EPS && ov(b1.min.z, b1.max.z, c.min.z, c.max.z) > EPS && placeRole(q) !== "horizontal";
   });
   const onVerticals = restsOn.some((q) => isVertical(q));
@@ -247,7 +275,6 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
   const uniq: number[] = [];
   for (const t of [...tops].sort((a, b) => a - b)) if (!uniq.some((u) => Math.abs(u - t) < 1 / 32)) uniq.push(t);
   const floorTalk = (t: number) => (ref && ctx.floor ? ` (${f(t)} from the floor)` : "");
-  const L = ctx.letters.get(first.id);
   // A group of left and right parts is named by what they share ("seat boards"), never by the first one's side.
   const sides = new Set(group.map((p) => p.name.match(/^(left|right|front|back|near|far)\b/i)?.[1]?.toLowerCase() ?? ""));
   const fam = cutListName(first.name, first.type).toLowerCase().replace(/ \d+$/, "").replace(sides.size > 1 ? /^(?:left|right|front|back|near|far) /i : /^$/, "");
@@ -255,7 +282,7 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
   const supBottom = sups.length ? Math.min(...sups.map((id) => ctx.box.get(id)!.min.y)) : null;
   if (group.length === 1 || uniq.length === 1) {
     const t = uniq[0];
-    const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${L ? `${L} ` : ""}${plural(fam)}`;
+    const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${plural(fam)}`;
     const topWord = group.length === 1 ? `Top of ${who} sits` : `Tops of ${who} sit`;
     let s = `${topWord} ${f(t - ry)} up from ${refTalk(ctx, ref)}${floorTalk(t)}`;
     if (supTop != null && Math.abs(supTop - t) < EPS) s += ` — flush with the top ends of ${supTalk}`;
@@ -292,7 +319,7 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
       same = ` (${listTalk(all)} in ${most === 2 ? "both" : `all ${most}`} bays; ${parts.join("; ")})`;
     }
     const vals = uniq.map((t) => f(t - ry));
-    let s = `Tops of the ${L ? `${L} ` : ""}${plural(fam)} sit ${listTalk(vals)} up from ${refTalk(ctx, ref)}`;
+    let s = `Tops of the ${plural(fam)} sit ${listTalk(vals)} up from ${refTalk(ctx, ref)}`;
     if (ref && ctx.floor) s += ` (${listTalk(uniq.map((t) => f(t)))} from the floor)`;
     out.sentences.push(`${s}${same}.`);
     const gaps = uniq.slice(1).map((t, i) => t - uniq[i]);
@@ -375,8 +402,9 @@ function dividerTalk(ctx: Ctx, p: Panel, out: StepPlacement) {
   if (l) out.measures.push({ kind: "across", id: p.id, neighborId: l.q.id, side: "left", value: l.d });
   if (r) out.measures.push({ kind: "across", id: p.id, neighborId: r.q.id, side: "right", value: r.d });
   const face = (q: Panel) => (isOuter(ctx, q) ? `the inside face of ${nameOf(ctx, q)}` : nameOf(ctx, q));
+  const centerWho = /^center\b/i.test(who) ? who : `Center ${who}`;
   if (l && r && Math.abs(l.d - r.d) < 1 / 16) {
-    out.sentences.push(`Center ${who}: ${f(l.d)} from ${face(l.q)} and ${f(r.d)} from ${face(r.q)}.`);
+    out.sentences.push(`${centerWho}: ${f(l.d)} from ${face(l.q)} and ${f(r.d)} from ${face(r.q)}.`);
   } else if (l && r) {
     out.sentences.push(`${who} stands ${f(l.d)} from ${face(l.q)} and ${f(r.d)} from ${face(r.q)}.`);
   } else if (l || r) {
@@ -406,9 +434,9 @@ function isOuter(ctx: Ctx, q: Panel) {
   return Math.abs(c.min.x - minX) < 0.2 || Math.abs(c.max.x - maxX) < 0.2;
 }
 
-function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement) {
+function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement, known: Set<string>) {
   const first = group[0];
-  const sups = [...new Set(group.flatMap((p) => railSupports(ctx, p)))];
+  const sups = [...new Set(group.flatMap((p) => railSupports(ctx, p)))].filter((id) => known.has(id));
   const supTalk = groupTalk(ctx, sups);
   const ref: Panel | null = null;
   const ry = refY(ctx, ref);
@@ -416,10 +444,9 @@ function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement) {
   for (const p of group) out.measures.push({ kind: "top", id: p.id, refId: null, refY: ry, value: ctx.box.get(p.id)!.max.y - ry });
   const uniq: number[] = [];
   for (const t of [...tops].sort((a, b) => a - b)) if (!uniq.some((u) => Math.abs(u - t) < 1 / 32)) uniq.push(t);
-  const L = ctx.letters.get(first.id);
   const fam = cutListName(first.name, first.type).toLowerCase().replace(/ \d+$/, "");
   const supTop = sups.length ? Math.max(...sups.map((id) => ctx.box.get(id)!.max.y)) : null;
-  const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${L ? `${L} ` : ""}${plural(fam)}`;
+  const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${plural(fam)}`;
   const supTops = sups.map((id) => ctx.box.get(id)!.max.y);
   const evenTops = supTops.length > 0 && supTops.every((v) => Math.abs(v - supTops[0]) < 1 / 16);
   if (uniq.length === 1) {
@@ -429,7 +456,7 @@ function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement) {
     out.sentences.push(`${s}.`);
     if (supTop != null && evenTops && supTop - t > EPS && supTop - t < t - ry) out.sentences.push(`Mark ${f(supTop - t)} down from the top of ${supTalk} (or ${f(t - ry)} up from ${refTalk(ctx, ref)}) and line the top edge up with the marks.`);
   } else {
-    out.sentences.push(`Top edges of the ${L ? `${L} ` : ""}${plural(fam)} sit ${listTalk(uniq.map((t) => f(t - ry)))} up from ${refTalk(ctx, ref)}.`);
+    out.sentences.push(`Top edges of the ${plural(fam)} sit ${listTalk(uniq.map((t) => f(t - ry)))} up from ${refTalk(ctx, ref)}.`);
     const gaps = uniq.slice(1).map((t, i) => t - uniq[i]);
     if (gaps.every((g) => Math.abs(g - gaps[0]) < 1 / 16)) {
       out.sentences.push(`That is ${f(gaps[0])} apart, measured top to top.`);
@@ -786,7 +813,6 @@ function instanceTalk(project: YardProject, ids: string[], craft: boolean, out: 
     .filter((i) => (i.role ?? "") === "leg" && Math.abs(i.from!.x - i.to!.x) < 0.05 && Math.abs(i.from!.z - i.to!.z) < 0.05)
     .map((i) => Math.max(i.from!.y, i.to!.y));
   for (const [role, list] of byRole) {
-    const word = plural(role);
     const flat = list.filter((st) => Math.abs(st.a.y - st.b.y) < 0.05);
     const plumb = list.filter((st) => Math.abs(st.a.x - st.b.x) < 0.05 && Math.abs(st.a.z - st.b.z) < 0.05 && !flat.includes(st));
     const slant = list.filter((st) => !flat.includes(st) && !plumb.includes(st));
@@ -797,16 +823,16 @@ function instanceTalk(project: YardProject, ids: string[], craft: boolean, out: 
         if (!hs.some((h) => Math.abs(h - st.a.y) < 1 / 32)) hs.push(st.a.y);
       }
       hs.sort((x, y) => x - y);
-      const n = flat.length;
+      const flatNoun = roleNoun(project, role, flat.length);
       const at = (h: number) => (Math.abs(h - base) < 1 / 32 ? `flat on ${refWord}` : `${f(h - base)} up from ${refWord}`);
       let t: string;
       if (hs.length === 1) {
-        t = `${n === 1 ? `The ${role} lies` : `All ${n} ${word} lie`} ${at(hs[0])} (center line)`;
+        t = `${flatNoun.n === 1 ? `The ${flatNoun.word} lies` : `All ${flatNoun.n} ${flatNoun.word} lie`} ${at(hs[0])} (center line)`;
         if (legTops.some((lt) => Math.abs(lt - hs[0]) < 1 / 16) && hs[0] - base > EPS) t += ` — level with the tops of the legs`;
       } else if (hs.length <= 6) {
-        t = `The ${word} lie at ${listTalk(hs.map((h) => (Math.abs(h - base) < 1 / 32 ? (craft ? "bench level" : "floor level") : f(h - base))))} up from ${refWord} (center lines)`;
+        t = `The ${flatNoun.word} lie at ${listTalk(hs.map((h) => (Math.abs(h - base) < 1 / 32 ? (craft ? "bench level" : "floor level") : f(h - base))))} up from ${refWord} (center lines)`;
       } else {
-        t = `The ${word} stack in ${hs.length} layers from ${f(hs[0] - base)} to ${f(hs[hs.length - 1] - base)} up from ${refWord} — about ${f((hs[hs.length - 1] - hs[0]) / (hs.length - 1))} per layer`;
+        t = `The ${flatNoun.word} stack in ${hs.length} layers from ${f(hs[0] - base)} to ${f(hs[hs.length - 1] - base)} up from ${refWord} — about ${f((hs[hs.length - 1] - hs[0]) / (hs.length - 1))} per layer`;
       }
       out.sentences.push(`${t}.`);
     }
@@ -814,7 +840,8 @@ function instanceTalk(project: YardProject, ids: string[], craft: boolean, out: 
       const xs = [...new Set(plumb.map((st) => Math.round(st.a.x * 16) / 16))].sort((a, b) => a - b);
       const zs = [...new Set(plumb.map((st) => Math.round(st.a.z * 16) / 16))].sort((a, b) => a - b);
       const h = Math.max(...plumb.map((st) => Math.abs(st.b.y - st.a.y)));
-      let t = `${plumb.length === 1 ? `The ${role} stands` : `The ${plumb.length} ${word} stand`} plumb, ${f(h)} tall`;
+      const plumbNoun = roleNoun(project, role, plumb.length);
+      let t = `${plumbNoun.n === 1 ? `The ${plumbNoun.word} stands` : `The ${plumbNoun.n} ${plumbNoun.word} stand`} plumb, ${f(h)} tall`;
       if (xs.length === 2 && zs.length <= 2) {
         const dx = xs[1] - xs[0];
         t += zs.length === 2 ? `, centers ${f(dx)} apart one way and ${f(zs[1] - zs[0])} the other — measure the diagonals equal` : `, centers ${f(dx)} apart`;
@@ -825,7 +852,8 @@ function instanceTalk(project: YardProject, ids: string[], craft: boolean, out: 
     if (slant.length) {
       const lo = Math.min(...slant.map((st) => Math.min(st.a.y, st.b.y))) - base;
       const hi = Math.max(...slant.map((st) => Math.max(st.a.y, st.b.y))) - base;
-      out.sentences.push(`${slant.length === 1 ? `The slanted ${role} runs` : `The ${slant.length} slanted ${word} run`} from ${Math.abs(lo) < EPS ? refWord : `${f(lo)} up`} to ${f(hi)} up — end to end on the joints in the picture.`);
+      const slantNoun = roleNoun(project, role, slant.length);
+      out.sentences.push(`${slantNoun.n === 1 ? `The slanted ${slantNoun.word} runs` : `The ${slantNoun.n} slanted ${slantNoun.word} run`} from ${Math.abs(lo) < EPS ? refWord : `${f(lo)} up`} to ${f(hi)} up — end to end on the joints in the picture.`);
       for (const st of slant) out.measures.push({ kind: "center", id: st.id, value: (st.a.y + st.b.y) / 2 - base });
     }
   }
@@ -867,8 +895,9 @@ export function stepPlacements(project: YardProject, steps: AssemblyStep[], cutL
       }
       return [...g.values()];
     };
-    for (const g of groups("horizontal")) horizontalTalk(ctx, g, placed, s, out);
-    for (const g of groups("rail")) railTalk(ctx, g, out);
+    const known = new Set<string>([...placed, ...fresh.map((p) => p.id)]);
+    for (const g of groups("horizontal")) horizontalTalk(ctx, g, placed, s, out, known);
+    for (const g of groups("rail")) railTalk(ctx, g, out, known);
     for (const p of pos.filter((q) => roles.get(q.id) === "divider")) dividerTalk(ctx, p, out);
     // A mirror drawn in the plan (a round frame's disc) is not a height on the wall.
     for (const p of fresh.filter((q) => q.type === "mirror" && q.polygon?.plane !== "xz")) hungTalk(ctx, p, out);

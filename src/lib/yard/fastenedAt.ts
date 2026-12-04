@@ -88,13 +88,19 @@ function panelsInPhrase(phrase: string, panels: Panel[], letters: Map<string, st
     });
   }
   const want = singular(raw);
-  if (want.length < 4) return [];
+  if (want.length < 3) return [];
   const nums = raw.match(/\d+/g) ?? [];
-  return panels.filter((p) => {
-    if (nums.length && !nums.every((n) => new RegExp(`\\b${n}\\b`).test(p.name))) return false;
+  const eligible = panels.filter((p) => !nums.length || nums.every((n) => new RegExp(`\\b${n}\\b`).test(p.name)));
+  // "Top" is the part named Top (and "Drawer bay top"), not every cut row whose family word is buried in a longer phrase.
+  const exact = eligible.filter((p) => singular(p.name) === want);
+  if (exact.length) return exact;
+  const spoken = eligible.filter((p) => singular(p.name).endsWith(` ${want}`));
+  if (spoken.length) return spoken;
+  if (want.length < 4) return [];
+  return eligible.filter((p) => {
     const name = singular(p.name);
     const fam = singular(cutListName(p.name, p.type));
-    return name.includes(want) || fam.includes(want) || (fam.length > 4 && want.includes(fam));
+    return name.includes(want) || fam.includes(want);
   });
 }
 

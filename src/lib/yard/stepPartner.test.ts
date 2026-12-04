@@ -28,8 +28,8 @@ describe("a one-join step names the partner its joints close", () => {
     assert.ok(bottom);
     const i = plan.instructions.indexOf(bottom);
     assert.equal(closed?.[i], 3);
-    assert.equal(bottom.title, "Attach E Bottom to A Back");
-    assert.match(bottom.description, /attach E Bottom to A Back/);
+    assert.equal(bottom.title, "Attach Bottom to Back");
+    assert.match(bottom.description, /attach Bottom to Back/);
     assert.doesNotMatch(`${bottom.title} ${bottom.description}`, /uprights/);
     assert.match(bottom.description, /Drive 3 × #8 × 2 1\/2" screws in this step/);
     assert.match(bottom.description, /Predrill near the ends/);
@@ -41,8 +41,8 @@ describe("a one-join step names the partner its joints close", () => {
     for (const word of ["Bottom", "Top"]) {
       const step = plan.instructions.find((s) => new RegExp(word).test(s.title) && /Attach/.test(s.title));
       assert.ok(step, word);
-      assert.equal(step.title, `Attach ${word === "Bottom" ? "E" : "F"} ${word} to A Back`);
-      assert.match(step.description, /to A Back/);
+      assert.equal(step.title, `Attach ${word} to Back`);
+      assert.match(step.description, /to Back/);
       assert.doesNotMatch(step.title, /uprights/);
       assert.equal(closed?.[plan.instructions.indexOf(step)], 4);
     }
@@ -53,19 +53,19 @@ describe("a one-join step names the partner its joints close", () => {
     const { plan, closed } = planOf("2x2 cabinets");
     const stand = plan.instructions.find((s) => s.title === "Stand the main box");
     assert.ok(stand);
-    assert.match(stand.description, /attach B Bottom to both E uprights with 4 × #8 × 2 1\/2" screws \(2 per upright\)/);
+    assert.match(stand.description, /attach Bottom to both uprights with 4 × #8 × 2 1\/2" screws \(2 per upright\)/);
     assert.equal(closed?.[plan.instructions.indexOf(stand)], 4);
-    const top = plan.instructions.find((s) => s.title === "Attach D Top to both E uprights");
+    const top = plan.instructions.find((s) => s.title === "Attach Top to both uprights");
     assert.ok(top);
-    assert.match(top.description, /to both E uprights/);
-    assert.equal(plan.instructions.find((s) => /Back/.test(s.title))?.title, "Attach A Back to the back of the box");
+    assert.match(top.description, /to both uprights/);
+    assert.equal(plan.instructions.find((s) => /Back/.test(s.title))?.title, "Attach Back to the back of the box");
   });
 });
 
 describe("a fastener tip follows the screws that step drives", () => {
   it("a top too thin to screw drops Predrill and the screw tip", () => {
     const { plan, closed } = planOf("cabinet that fits in a 2 by 1.5 ft spot");
-    const top = plan.instructions.find((s) => s.title === "Attach E Top to both B uprights");
+    const top = plan.instructions.find((s) => s.title === "Attach Top to both uprights");
     assert.ok(top);
     assert.equal(closed?.[plan.instructions.indexOf(top)], 0);
     assert.doesNotMatch(top.description, /Predrill/);

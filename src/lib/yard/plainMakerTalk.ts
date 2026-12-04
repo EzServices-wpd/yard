@@ -7,7 +7,8 @@
  * the parts meet, at each joint, a size you did not type. Buy lines do not come
  * through here. Their notes stay the accounting the screw total is checked against.
  */
-import type { BuildPlan } from "./types";
+import { publishSteps } from "./placedPublish";
+import type { BuildPlan, YardProject } from "./types";
 import { strangerPlainShopTalk } from "./voiceHonesty";
 
 /** Internal terms that must not remain in a step title, description, tip, or note. */
@@ -71,13 +72,13 @@ export function plainMakerTalk(text: string): string {
 }
 
 /** The published plan: every step title, description and tip, after the screw pass has counted. */
-export function plainPlanTalk(plan: BuildPlan): BuildPlan {
+export function plainPlanTalk(plan: BuildPlan, project?: YardProject): BuildPlan {
   const say = (s: string | undefined) => {
     if (!s) return s;
     const t = plainMakerTalk(s);
     return t || undefined;
   };
-  return {
+  const spoken = {
     ...plan,
     instructions: plan.instructions.map((s) => ({
       ...s,
@@ -86,4 +87,6 @@ export function plainPlanTalk(plan: BuildPlan): BuildPlan {
       tips: say(s.tips),
     })),
   };
+  if (!project) return spoken;
+  return { ...spoken, instructions: publishSteps(project, spoken.instructions) };
 }

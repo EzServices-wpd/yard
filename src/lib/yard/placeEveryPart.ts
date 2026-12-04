@@ -14,6 +14,7 @@ import { wantsFixedGlueShelves } from "./honesty";
 import { isFixedSpanShelf } from "./shelfSpan";
 import { rotorChain, type RotorLink } from "./solids";
 import { isAnatomyNote } from "./classAnatomy";
+import { roleNoun } from "./roleCount";
 import { countPlural } from "./shopPlural";
 
 type Part = { key: string; name: string; kind: string; ids?: Set<string> };
@@ -64,12 +65,15 @@ function partsOf(project: YardProject): Part[] {
     roles.set(role, (roles.get(role) ?? 0) + 1);
     ids.set(role, (ids.get(role) ?? new Set()).add(inst.id.toLowerCase()));
   }
-  return [...roles.entries()].map(([role, n]) => ({
-    key: role,
-    name: n === 1 ? role : `${n} ${countPlural(role, n)}`,
-    kind: role,
-    ids: ids.get(role),
-  }));
+  return [...roles.entries()].map(([role, seen]) => {
+    const { n, word } = roleNoun(project, role, seen);
+    return {
+      key: role,
+      name: n === 1 ? role : `${n} ${word}`,
+      kind: role,
+      ids: ids.get(role),
+    };
+  });
 }
 
 const SIDE = /^(?:left|right|front|back|top|bottom|upper|lower|inner|outer|middle|center|centre)$/;
@@ -192,8 +196,9 @@ function supportTalk(project: YardProject, info: SupportInfo | undefined): strin
   const names = project.panels.length
     ? info.on.map((id) => project.panels.find((p) => p.id === id)?.name ?? "").filter(Boolean)
     : info.on.map((role) => {
-        const n = project.instances.filter((i) => (i.role || "member") === role).length;
-        return n === 1 ? role : `${n} ${plural(role, n)}`;
+        const seen = project.instances.filter((i) => (i.role || "member") === role).length;
+        const { n, word } = roleNoun(project, role, seen);
+        return n === 1 ? role : `${n} ${word}`;
       });
   if (!project.panels.length) return names.map((n) => `the ${n}`).join(" and ");
   // Two bay pieces of one shelf share a name. Count that shelf once.
@@ -212,7 +217,7 @@ function supportTalk(project: YardProject, info: SupportInfo | undefined): strin
 }
 
 /** One sentence that sets the part on its real support with the way it really holds. */
-function placeSentence(project: YardProject, part: Part, info: SupportInfo | undefined, fix: string): string {
+function placeSentence(project: YardProject, part: Part, info: SupportInfo | undefined, fix: string, earlier = false): string {
   const onto = supportTalk(project, info);
   const panel = project.panels.find((p) => p.id === part.key);
   // A span rail is glued on edge under its shelf. The floor template ("mounts to the wall") is not that joint.
@@ -268,6 +273,8 @@ function placeSentence(project: YardProject, part: Part, info: SupportInfo | und
   switch (info?.how) {
     case "floor":
       if (wallMounted(project)) {
+        // A later part is nailed onto the case that is already standing. Only the first piece is the base on the bench.
+        if (earlier) return `Set the ${part.name} on the standing case. The finished piece goes on the wall once it is built.`;
         return `Lay the ${part.name} flat on the bench, square to the marks: the base the next parts fasten to. The finished piece goes on the wall once it is built.`;
       }
       return `Set the ${part.name} on the floor, square to the marks. It is the base the next parts fasten to.`;
@@ -447,7 +454,8 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
           });
         }
       }
-      const sentence = placeSentence(project, part, info, fix);
+      const earlier = [...placed().keys()].some((k) => k !== part.key);
+      const sentence = placeSentence(project, part, info, fix, earlier);
       const turns = project.panels.find((p) => p.id === part.key)?.turns;
       const onPinNow = (info?.on ?? []).some((k) => /^dowel-/.test(project.panels.find((p) => p.id === k)?.materialId ?? ""));
       const frontRail = /^Front rail\b/.test(part.name);
@@ -468,7 +476,11 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
     // The span step already screws a fixed shelf to the uprights. A second "fasten it" line names no joint.
     const fixedShelf = project.panels.find((p) => p.id === part.key);
     if (fixedShelf && isFixedSpanShelf(fixedShelf) && /screw each fixed shelf/i.test(`${step.title} ${step.description}`)) continue;
-    step.description = `${step.description} ${placeSentence(project, part, info, fix)}`;
+    const earlier = [...placed().keys()].some((k) => k !== part.key);
+    const sentence = placeSentence(project, part, info, fix, earlier);
+    // The step already stands or fastens this part. The floor template's "lay it flat, it is the base" would describe a state that is not true.
+    if (/the base the (?:next parts fasten to|rest fastens to)/.test(sentence) && /\b(?:stand the|nail the|screw the \w+ onto)\b/i.test(`${step.title} ${step.description}`)) continue;
+    step.description = `${step.description} ${sentence}`;
   }
 
   // A part placed before the part it rests on: move the support's own inserted step up front.
