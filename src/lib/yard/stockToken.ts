@@ -6,8 +6,8 @@
  * A length written on the token ("2x4x8", "2x12x10") stays inside `body`.
  */
 
-/** Not a digit/decimal tail, and not the next pair after x in a dimension run. */
-export const STOCK_TOKEN_LEFT = String.raw`(?<![\d.])(?<![x×]\s*)`;
+/** Not a digit/decimal tail, and not the next pair after a number's x in a dimension run ("36x2x4"); a word ending in x ("box 2x4") is not a run. */
+export const STOCK_TOKEN_LEFT = String.raw`(?<![\d.])(?<!\d\s*[x×]\s*)`;
 /** Not the head of a larger number. Letters stay, so "2x4s" is still that token. */
 export const STOCK_TOKEN_RIGHT_DIGIT = String.raw`(?!\d)`;
 /** Same as a word boundary after a nominal that already used `\b`. */
