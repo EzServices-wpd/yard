@@ -9,7 +9,6 @@ import { checkedRow, type Checked } from "./checkedStock";
 
 export type TypedFinish = { key: string; word: string; kind: "paint" | "stain"; tone: string; product: Checked; coverageSqFt: number; coats: number };
 
-const CHECK_AT = "2026-10-17";
 /** Rust-Oleum Painter's Touch Ultra Cover, 1 qt brush-on (wood, indoor/outdoor), covers up to 120 sq ft. */
 const PAINT = (color: string, href: string, price = 16.98): Checked => ({
   name: `Rust-Oleum Painter's Touch Ultra Cover paint, ${color}, 1 quart`,
@@ -85,7 +84,7 @@ export function withTypedFinish(project: YardProject, plan: BuildPlan): BuildPla
   if (!f || plan.bom.some((b) => b.name === f.product.name)) return plan;
   const sqft = paintedSqFt(plan);
   const qt = finishQuarts(f, sqft);
-  const row = checkedRow(f.product, qt, `${sqft} sq ft of faces × ${f.coats} coat${f.coats > 1 ? "s" : ""} at ${f.coverageSqFt} sq ft per quart. Checked ${CHECK_AT}.`, qt === 1 ? "quart" : "quarts");
+  const row = checkedRow(f.product, qt, `${sqft} sq ft of faces × ${f.coats} coat${f.coats > 1 ? "s" : ""} at ${f.coverageSqFt} sq ft per quart.`, qt === 1 ? "quart" : "quarts");
   const step: AssemblyStep = {
     step: plan.instructions.length + 1,
     title: f.kind === "paint" ? `Paint it ${f.key}` : "Stain it",
