@@ -100,7 +100,7 @@ function stripLetters(text: string, names: readonly string[]): string {
 }
 
 function roleAt(project: YardProject, steps: AssemblyStep[]): Map<string, number> {
-  const roles = new Set(project.shape?.parts?.map((p) => p.name) ?? []);
+  const roles = new Set<string>(project.shape?.parts?.map((p) => p.name) ?? []);
   const at = new Map<string, number>();
   steps.forEach((s, i) => {
     for (const u of s.partsUsed ?? []) if (roles.has(u) && !at.has(u)) at.set(u, i);
