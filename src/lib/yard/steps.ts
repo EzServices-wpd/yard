@@ -1130,11 +1130,11 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
       {
         step: 2,
         title: "Stand the legs",
-        description: `Stand the legs on the footprint, plumb. A ${
+        description: `Stand the legs on the footprint, plumb. The finished step is a ${riseRun}, sized for a ${
           /\badult\b|adult\s+stands|adult\s+tread/.test((project.prompt ?? "").toLowerCase())
             ? "standing adult"
             : "standing kid"
-        } has a ${riseRun}.`,
+        }.`,
         tips: "Square the tread before the braces.",
         partsUsed: names(uprights),
       },

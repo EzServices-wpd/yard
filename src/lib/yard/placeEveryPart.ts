@@ -454,7 +454,8 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
           });
         }
       }
-      const earlier = [...placed().keys()].some((k) => k !== part.key);
+      // Only a part an EARLIER step placed is standing. placementIndex covers the whole plan.
+      const earlier = [...placed().entries()].some(([k, i]) => k !== part.key && i < insertAt);
       const sentence = placeSentence(project, part, info, fix, earlier);
       const turns = project.panels.find((p) => p.id === part.key)?.turns;
       const onPinNow = (info?.on ?? []).some((k) => /^dowel-/.test(project.panels.find((p) => p.id === k)?.materialId ?? ""));
@@ -476,7 +477,7 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
     // The span step already screws a fixed shelf to the uprights. A second "fasten it" line names no joint.
     const fixedShelf = project.panels.find((p) => p.id === part.key);
     if (fixedShelf && isFixedSpanShelf(fixedShelf) && /screw each fixed shelf/i.test(`${step.title} ${step.description}`)) continue;
-    const earlier = [...placed().keys()].some((k) => k !== part.key);
+    const earlier = [...placed().entries()].some(([k, i]) => k !== part.key && i < at);
     const sentence = placeSentence(project, part, info, fix, earlier);
     // The step already stands or fastens this part. The floor template's "lay it flat, it is the base" would describe a state that is not true.
     if (/the base the (?:next parts fasten to|rest fastens to)/.test(sentence) && /\b(?:stand the|nail the|screw the \w+ onto)\b/i.test(`${step.title} ${step.description}`)) continue;

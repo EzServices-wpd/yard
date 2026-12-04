@@ -49,7 +49,7 @@ function rewriteIndexes(project: YardProject, text: string): string {
   const names = [...new Set(project.panels.map((p) => p.name))].filter((n) => /^Step\s+\d+\s+/i.test(n)).sort((a, b) => b.length - a.length);
   let t = text;
   for (const name of names) t = t.replace(new RegExp(esc(name), "g"), indexedName(project, name));
-  return t.replace(/\bStep\s+(?=(?:back|front|left|right|side|top)\b)/gi, "");
+  return t.replace(/\bStep\s+(?=(?:back|front|left|right|side|top)\b)/g, "");
 }
 
 /** Names a plate letter can sit in front of: the part, its cut-list family, and the plain part words. */
@@ -75,22 +75,54 @@ const LETTER_RUN = String.raw`(?:[A-Z]{1,2}\s*,\s*)*(?:[A-Z]{1,2}\s+and\s+)?[A-Z
 const UPPER_RUN = new RegExp(`^${LETTER_RUN}$`);
 
 /** "E tops", "D Seat", "B, E and G Aprons", "H Knee dividers". "Mark A, B, C", "A short jack", and "end to end" are not. */
-export function bareLetterLabels(text: string, names: readonly string[] = [...PART_WORDS]): string[] {
+export function bareLetterLabels(text: string, names: readonly string[] = [...PART_WORDS], shared: ReadonlySet<string> = new Set()): string[] {
   const out: string[] = [];
   for (const name of names) {
     const re = new RegExp(String.raw`\b(${LETTER_RUN})\s+${esc(name)}\b`, "gi");
-    for (const m of text.matchAll(re)) if (UPPER_RUN.test(m[1])) out.push(m[0]);
+    for (const m of text.matchAll(re)) {
+      if (!UPPER_RUN.test(m[1])) continue;
+      // A letter that tells apart two different-sized parts with this name is the label doing its job (sharedNames).
+      const after = text.slice(m.index! + m[0].length - name.length).toLowerCase();
+      if ([...shared].some((n) => after.startsWith(n) && !/^[a-z0-9]/.test(after.slice(n.length)))) continue;
+      out.push(m[0]);
+    }
   }
   if (/\bStep\s+\d+\b/.test(text)) out.push("Step N");
   return out;
 }
 
-function stripLetters(text: string, names: readonly string[]): string {
+/** Names two parts of different sizes share ("Top" 40x40 and "Top" 34 1/2x11 3/4): the letter is what tells them apart. */
+export function sharedNames(project: YardProject): Set<string> {
+  const dims = (q: YardProject["panels"][number]) => [q.size.width, q.size.height, q.size.depth].map((v) => Math.round(v * 64)).sort((a, b) => a - b).join("x");
+  const by = new Map<string, Set<string>>();
+  for (const p of project.panels) {
+    const key = p.name.trim().toLowerCase();
+    by.set(key, (by.get(key) ?? new Set()).add(dims(p)));
+  }
+  // The cut-list word too ("both A seats", "both E walls"): two sizes answer to it.
+  for (const p of project.panels) {
+    const key = `\u0000${cutListName(p.name, p.type).toLowerCase().replace(/^(?:left|right|front|back|upper|lower|inner|outer)\s+/, "")}`;
+    by.set(key, (by.get(key) ?? new Set()).add(dims(p)));
+  }
+  const out = new Set<string>();
+  for (const [raw, set] of by) if (set.size > 1) {
+    const key = raw.replace(/^\u0000/, "");
+    out.add(key);
+    out.add(countPlural(key, 2).toLowerCase());
+  }
+  return out;
+}
+
+function stripLetters(text: string, names: readonly string[], shared: ReadonlySet<string> = new Set()): string {
   let t = text;
   let strippedFloor = false;
   for (const name of names) {
-    t = t.replace(new RegExp(String.raw`\b(${LETTER_RUN})\s+(${esc(name)})\b`, "gi"), (full, letters: string, said: string) => {
+    t = t.replace(new RegExp(String.raw`\b(${LETTER_RUN})\s+(${esc(name)})\b`, "gi"), (full, letters: string, said: string, at: number, whole: string) => {
       if (!UPPER_RUN.test(letters)) return full;
+      // The letter stays where the name alone could be either of two different parts.
+      // The name, or a longer shared name it starts ("Tread" in "D Tread 1"), could be either of two parts.
+      const after = whole.slice(at + full.length - said.length).toLowerCase();
+      if ([...shared].some((n) => after.startsWith(n) && !/^[a-z0-9]/.test(after.slice(n.length)))) return full;
       // "on the E floor" names the Floor part. Bare "on the floor, square" is the room, and a tabletop step must not say it.
       if (/^floor$/i.test(said)) strippedFloor = true;
       return said;
@@ -117,10 +149,22 @@ function retitleShape(project: YardProject, steps: AssemblyStep[]): AssemblyStep
     const own = (s.partsUsed ?? []).find((u) => at.get(u) === i);
     if (!own) return s;
     const later = [...at.entries()].filter(([, j]) => j > i).map(([role]) => role);
-    if (!later.some((role) => new RegExp(`\\b${esc(role)}\\b`, "i").test(s.title))) return s;
+    const allRoles = [...at.keys()].sort((a, b) => b.length - a.length);
+    // "axle" is not named by "axle blocks": a longer role that contains the word is that other part.
+    const names = (role: string) => {
+      let t = s.title;
+      for (const r of allRoles) if (r !== role && r.length > role.length && new RegExp(`\\b${esc(role)}\\b`, "i").test(r)) t = t.replace(new RegExp(`\\b${esc(r)}s?\\b`, "gi"), " ");
+      return new RegExp(`\\b${esc(role)}\\b`, "i").test(t);
+    };
+    if (!later.some(names)) return s;
     const seen = project.instances.filter((inst) => (inst.role ?? "member") === own).length;
-    const { n, word } = roleNoun(project, own, seen);
-    const title = i === first ? `Stand the ${n} ${word}` : `Set the ${n} ${word}`;
+    const counted = roleNoun(project, own, seen);
+    // A real part count (one body, four legs) replaces a stick tally. Otherwise the template's own tally stays: "54 boiler pieces" is one boiler.
+    const tally = s.title.match(/—\s*(\d+\s+.+)$/)?.[1];
+    const said = counted.n !== seen || !tally ? `${counted.n} ${counted.word}` : tally;
+    // "Stand" only for parts the step stands plumb; a chassis that lies flat is set.
+    const stands = new RegExp(`\\b(?:${esc(own)}s?|${esc(counted.word)})\\b[^.]*\\bstands? plumb\\b`, "i").test(s.description ?? "");
+    const title = i === first && stands ? `Stand the ${said}` : `Set the ${said}`;
     return { ...s, title };
   });
 }
@@ -139,6 +183,26 @@ function countPhrases(project: YardProject, text: string): string {
 
 const BUILD = (s: AssemblyStep) => !PREP.test(s.title);
 
+/** A step that really puts a part in place: not a prep, cut or check step, and it lists a real part. */
+const PLACES = (s: AssemblyStep) => BUILD(s) && !/^(?:Cut|Glue up|Join sheet splices|Level it|Check)\b/i.test(s.title) && (s.partsUsed ?? []).some((n) => n !== "*");
+
+/**
+ * "Set the X on the standing case" is only true once an earlier step stood part of the case. Steps move after
+ * placement (the bottom of a pipe cabinet goes later), so this is checked on the final order: before any step
+ * placed a part, the line is the release base sentence again.
+ */
+function standingCaseInOrder(steps: AssemblyStep[]): AssemblyStep[] {
+  let seen = false;
+  return steps.map((s) => {
+    const was = seen;
+    if (PLACES(s)) seen = true;
+    if (was) return s;
+    const fix = (t: string) => t.replace(/Set the ([^.]{1,80}?) on the standing case\. The finished piece goes on the wall once it is built\./g, "Lay the $1 flat on the bench, square to the marks: the base the next parts fasten to. The finished piece goes on the wall once it is built.");
+    const description = fix(s.description ?? "");
+    return description === (s.description ?? "") ? s : { ...s, description };
+  });
+}
+
 function dropFalseBase(steps: AssemblyStep[]): AssemblyStep[] {
   let seen = false;
   return steps.map((s) => {
@@ -154,10 +218,12 @@ function dropFalseBase(steps: AssemblyStep[]): AssemblyStep[] {
     // Drop it when the case is already started, or this step already stands or nails the part on.
     // A first step that really is the base keeps the sentence (the popsicle arches).
     const contradicts = /\b(?:stand the|nail the|screw the \w+ onto)\b/i.test(desc);
+    const before = seen;
     const drop = seen || contradicts;
     if (BUILD(s)) seen = true;
     if (!drop) return s;
-    let description = rest || "Set it on the standing case. The finished piece goes on the wall once it is built.";
+    // Before any step stood part of the case there is no standing case to set it on.
+    let description = rest || (before ? "Set it on the standing case. The finished piece goes on the wall once it is built." : "The finished piece goes on the wall once it is built.");
     // The dropped line was the only sentence that both named the back and fastened it.
     // Keep that fact, without the false "lay it flat, it is the base".
     const fastensBack = (sentence: string) => /\bback\b/i.test(sentence) && /\b(?:attach|fasten|screw|nail|glue)\b/i.test(sentence) && !/\bstuds?\b/i.test(sentence);
@@ -266,11 +332,13 @@ export function publishSteps(project: YardProject, steps: AssemblyStep[], extraN
     names.push(n, countPlural(n, 2));
   }
   names.sort((a, b) => b.length - a.length);
+  const shared = sharedNames(project);
   const indexed = steps.map((s) => ({
     ...s,
-    title: countPhrases(project, stripLetters(rewriteIndexes(project, s.title), names)),
-    description: countPhrases(project, stripLetters(rewriteIndexes(project, s.description ?? ""), names)),
-    tips: s.tips ? countPhrases(project, stripLetters(rewriteIndexes(project, s.tips), names)) : s.tips,
+    plate: s.plate ?? { title: s.title, description: s.description ?? "" },
+    title: countPhrases(project, stripLetters(rewriteIndexes(project, s.title), names, shared)),
+    description: countPhrases(project, stripLetters(rewriteIndexes(project, s.description ?? ""), names, shared)),
+    tips: s.tips ? countPhrases(project, stripLetters(rewriteIndexes(project, s.tips), names, shared)) : s.tips,
   }));
-  return nearestPlaced(project, retitleShape(project, dropFalseBase(indexed)));
+  return nearestPlaced(project, retitleShape(project, dropFalseBase(standingCaseInOrder(indexed))));
 }

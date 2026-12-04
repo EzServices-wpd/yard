@@ -8,7 +8,7 @@ import { supportPromptSet } from "../../../scripts/support-order-prompts.ts";
 import { generateFromPrompt } from "./promptMain.ts";
 import { buildPlan } from "./report.ts";
 import { countPlural } from "./shopPlural.ts";
-import { bareLetterLabels, mentionedFamilies, spokenNames, unplacedFamilies } from "./placedPublish.ts";
+import { bareLetterLabels, mentionedFamilies, sharedNames, spokenNames, unplacedFamilies } from "./placedPublish.ts";
 
 describe("part words", () => {
   it("synonym: shelves names the shelf", () => {
@@ -39,9 +39,11 @@ describe("published steps", () => {
   });
 
   it("step stool: user-facing names, and the leg step says to stand the legs", () => {
-    const plan = buildPlan(generateFromPrompt("step stool 2 steps"));
+    const stool = generateFromPrompt("step stool 2 steps");
+    const plan = buildPlan(stool);
     const text = plan.instructions.map((s) => `${s.title} ${s.description}`).join("\n");
-    assert.equal(bareLetterLabels(text).length, 0);
+    // Front and back legs are different lengths: "both C legs" keeps the letter that says which two.
+    assert.equal(bareLetterLabels(text, undefined, sharedNames(stool)).length, 0);
     assert.doesNotMatch(text, /\bStep\s+\d+\b/);
     assert.doesNotMatch(text, /\bE tops\b/);
     const legs = plan.instructions.find((s) => s.title === "Stand the legs");
@@ -88,7 +90,7 @@ describe("published steps", () => {
         continue;
       }
       for (const step of plan.instructions) {
-        const letters = bareLetterLabels(`${step.title} ${step.description ?? ""}`, spokenNames(project));
+        const letters = bareLetterLabels(`${step.title} ${step.description ?? ""}`, spokenNames(project), sharedNames(project));
         if (letters.length) bad.push(`${prompt} — ${step.title} letter ${letters[0]}`);
       }
       for (const fault of unplacedFamilies(project, plan.instructions)) bad.push(`${prompt} — ${fault}`);

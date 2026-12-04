@@ -3,7 +3,6 @@
  * and the guards. Pure plan + geometry: no drawing here.
  */
 import { stepInstanceIds } from "./assembly";
-import { indexedName } from "./placedPublish";
 import { cutListName } from "./shopPlural";
 import { clean } from "./pdfKit";
 import type { AssemblyStep, YardProject } from "./types";
@@ -35,7 +34,13 @@ export type StepParts = { ids: string[]; kind: StepKind; fresh: string[]; onto: 
  * "attach X to Y with" join clause decide it. A part the words list but a later join installs
  * waits for that step; a part no step ever names is installed in the first step that holds it.
  */
-export function planStepParts(project: YardProject, steps: AssemblyStep[], letters: Map<string, string>): StepParts[] {
+/** The words a step's parts are read from: the lettered words when the published voice dropped the letters. */
+export function plateText(s: AssemblyStep): AssemblyStep {
+  return s.plate ? { ...s, title: s.plate.title, description: s.plate.description } : s;
+}
+
+export function planStepParts(project: YardProject, published: AssemblyStep[], letters: Map<string, string>): StepParts[] {
+  const steps = published.map(plateText);
   const byId = new Map(project.panels.map((p) => [p.id, p]));
   const base = (name: string) => name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+\d+$/, "").replace(/\s+/g, " ").trim();
   const head = (name: string) => singular(base(name).replace(/\s+[A-Z]$/, "").split(/\s+/).pop() ?? "");
@@ -45,8 +50,7 @@ export function planStepParts(project: YardProject, steps: AssemblyStep[], lette
     project.panels.map((p) => {
       const nm = base(p.name).toLowerCase();
       const h = head(p.name);
-      const fam = head(cutListName(p.name, p.type));
-      return [p.id, { fam, head: h, nm, multi: nm.includes(" "), nameRe: new RegExp(`\\b${escapeRe(nm)}s?\\b`), headRe: new RegExp(`\\b${escapeRe(h)}(?:s|es)?\\b`, "i"), famRe: new RegExp(`\\b${escapeRe(fam)}(?:s|es)?\\b`, "i") }] as const;
+      return [p.id, { fam: head(cutListName(p.name, p.type)), head: h, nm, multi: nm.includes(" "), nameRe: new RegExp(`\\b${escapeRe(nm)}s?\\b`), headRe: new RegExp(`\\b${escapeRe(h)}(?:s|es)?\\b`, "i") }] as const;
     }),
   );
   const info = steps.map((s) => {
@@ -83,24 +87,15 @@ export function planStepParts(project: YardProject, steps: AssemblyStep[], lette
           hit.add(p.id);
           if (multi) fullNamed.add(p.id);
         }
-        const spoken = indexedName(project, p.name).toLowerCase();
-        if (spoken.length > 2 && spoken !== nm && new RegExp(`\\b${escapeRe(spoken)}s?\\b`, "i").test(chunk)) {
-          hit.add(p.id);
-          if (spoken.includes(" ")) fullNamed.add(p.id);
-        }
       }
       // Heads the words already pin to named parts ("Left knee divider" → "divider" means those two).
       const pinnedHeads = new Set(panels.filter((p) => fullNamed.has(p.id)).map((p) => per.get(p.id)!.head));
       for (const p of panels) {
-        const { multi, head: h, headRe, fam, famRe } = per.get(p.id)!;
+        const { multi, head: h, headRe } = per.get(p.id)!;
         // Head-noun talk ("the two tops", "the back") only for parts the step never letters.
-        const hasLetter = !!letters.get(p.id);
-        const neverLettered = !hasLetter || !lettered.has(p.id);
+        const neverLettered = !letters.get(p.id) || !lettered.has(p.id);
         if (pinnedHeads.has(h) && !fullNamed.has(p.id)) continue;
-        // A part with a cut-list letter is not claimed by a bare head ("rails") once the letter is gone.
-        if (neverLettered && (multi || !hasLetter) && h.length > 2 && headRe.test(chunk)) hit.add(p.id);
-        // "Attach Top" is the cut-list family of Counter. Skip "top edge", which is a face.
-        else if (neverLettered && !textHasLetters && fam !== h && fam.length > 2 && famRe.test(chunk) && !new RegExp(`\\b${escapeRe(fam)}\\s+edges?\\b`, "i").test(chunk)) hit.add(p.id);
+        if (neverLettered && (multi || !textHasLetters || !letters.get(p.id)) && h.length > 2 && headRe.test(chunk)) hit.add(p.id);
       }
       return hit;
     };

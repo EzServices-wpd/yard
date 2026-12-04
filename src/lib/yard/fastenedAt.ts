@@ -14,6 +14,7 @@
  */
 import { placementIndex } from "./placeEveryPart";
 import { partLetters } from "./pdfDraw";
+import { plateText } from "./stepParts";
 import { countPlural, cutListName } from "./shopPlural";
 import { getCatalogItem } from "./catalog";
 import { fastenerStickJoints } from "./joints";
@@ -88,19 +89,13 @@ function panelsInPhrase(phrase: string, panels: Panel[], letters: Map<string, st
     });
   }
   const want = singular(raw);
-  if (want.length < 3) return [];
-  const nums = raw.match(/\d+/g) ?? [];
-  const eligible = panels.filter((p) => !nums.length || nums.every((n) => new RegExp(`\\b${n}\\b`).test(p.name)));
-  // "Top" is the part named Top (and "Drawer bay top"), not every cut row whose family word is buried in a longer phrase.
-  const exact = eligible.filter((p) => singular(p.name) === want);
-  if (exact.length) return exact;
-  const spoken = eligible.filter((p) => singular(p.name).endsWith(` ${want}`));
-  if (spoken.length) return spoken;
   if (want.length < 4) return [];
-  return eligible.filter((p) => {
+  const nums = raw.match(/\d+/g) ?? [];
+  return panels.filter((p) => {
+    if (nums.length && !nums.every((n) => new RegExp(`\\b${n}\\b`).test(p.name))) return false;
     const name = singular(p.name);
     const fam = singular(cutListName(p.name, p.type));
-    return name.includes(want) || fam.includes(want);
+    return name.includes(want) || fam.includes(want) || (fam.length > 4 && want.includes(fam));
   });
 }
 
@@ -127,7 +122,9 @@ function verbPhrases(step: AssemblyStep): string[] {
  * earlier step that only lists the back. Parts with no attach verb keep the
  * listed step, which is what step order already uses.
  */
-export function fastenedAt(project: YardProject, steps: AssemblyStep[], cutList: BuildPlan["cutList"]): Map<string, number> {
+export function fastenedAt(project: YardProject, published: AssemblyStep[], cutList: BuildPlan["cutList"]): Map<string, number> {
+  // A published step reads its lettered words ("attach A Back"), the words this was written against.
+  const steps = published.map(plateText);
   const listed = placementIndex(project, steps);
   const at = new Map<string, number>(listed);
   if (!project.panels.length) return at;
@@ -692,7 +689,8 @@ function understated(steps: AssemblyStep[]): boolean {
  * close (a back listed while the box is stood, fastened after). A verb match earlier than the listing
  * names some other part: the screws wait until the part is actually in a step.
  */
-function closableAt(project: YardProject, steps: AssemblyStep[], cutList: BuildPlan["cutList"]): Map<string, number> {
+function closableAt(project: YardProject, published: AssemblyStep[], cutList: BuildPlan["cutList"]): Map<string, number> {
+  const steps = published.map(plateText);
   const listed = placementIndex(project, steps);
   const attached = fastenedAt(project, steps, cutList);
   const at = new Map<string, number>();

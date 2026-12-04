@@ -126,6 +126,9 @@ type Ctx = {
 
 /** The name a maker says. No cut-list letter, and no "Step 1" index: two steps are the lower and the upper. */
 function nameOf(ctx: Ctx, p: Panel): string {
+  // Two parts of different sizes share this name: the cut-list letter is what tells them apart.
+  const L = ctx.letters.get(p.id);
+  if (L && sharedName(ctx.project, p)) return `${L} ${p.name.trim()}`;
   const m = p.name.match(/^Step\s+(\d+)\s+(.+)$/i);
   if (m) {
     const tail = m[2];
@@ -145,12 +148,42 @@ function nameOf(ctx: Ctx, p: Panel): string {
   // When several parts share a letter, the specific name is what tells them apart.
   const fam = cutListName(p.name, p.type);
   const nm = p.name.replace(/\s*\([^)]*\)/g, "").trim();
-  const L = ctx.letters.get(p.id);
   if (L && (ctx.letterCount.get(L) ?? 0) > 1 && nm.toLowerCase() !== fam.toLowerCase()) return nm;
+  // A different-sized part answers to the same shop word ("Top" for both the counter and the awning): keep the letter.
+  if (L && sharedWord64(ctx.panels, p, fam)) return `${L} ${fam}`;
   return fam;
 }
 
+/** True when another part with a different size has this exact name ("Top" 40x40 and "Top" 34 1/2x11 3/4). */
+export function sharedName(project: YardProject, p: Panel): boolean {
+  const key = p.name.trim().toLowerCase();
+  const dims = (q: Panel) => [q.size.width, q.size.height, q.size.depth].map((v) => Math.round(v * 64)).sort((a, b) => a - b).join("x");
+  const mine = dims(p);
+  return project.panels.some((q) => q.id !== p.id && q.name.trim().toLowerCase() === key && dims(q) !== mine);
+}
+
 const SIDE_WORD = /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)$/;
+
+/** The cut-list word a part is counted by ("Left upright" → "upright"). */
+export function familyOf(p: Panel): string {
+  return cutListName(p.name, p.type).toLowerCase().replace(/^(?:left|right|front|back|upper|lower|inner|outer)\s+/, "");
+}
+
+/** True when the printed word ("Top") is also the name or cut-list word of a different-sized part: the word alone could be either. */
+function sharedWord64(panels: readonly Panel[], p: Panel, word: string): boolean {
+  const dims = (q: Panel) => [q.size.width, q.size.height, q.size.depth].map((v) => Math.round(v * 64)).sort((a, b) => a - b).join("x");
+  const w = word.trim().toLowerCase();
+  const mine = dims(p);
+  return panels.some((q) => q.id !== p.id && dims(q) !== mine && (q.name.trim().toLowerCase() === w || familyOf(q) === w)) && (p.name.trim().toLowerCase() === w || familyOf(p) === w);
+}
+
+/** True when another part counted by the same word has a different size: the bare word could be either. */
+export function sharedFamily(panels: readonly Panel[], list: readonly Panel[]): boolean {
+  const dims = (q: Panel) => [q.size.width, q.size.height, q.size.depth].map((v) => Math.round(v * 64)).sort((a, b) => a - b).join("x");
+  const fam = familyOf(list[0]);
+  const mine = new Set(list.map(dims));
+  return panels.some((q) => !list.includes(q) && familyOf(q) === fam && !mine.has(dims(q)));
+}
 
 /** The part word a group shares ("Leg front left" → leg, "Top tread" → tread), skipping side words. */
 function sharedWord(panels: Panel[]): string {
@@ -174,14 +207,46 @@ function groupTalk(ctx: Ctx, ids: string[]): string {
     else loose.push(p);
   }
   const parts: string[] = [];
-  for (const [, list] of [...byL.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  const groups = new Map<string, number>();
+  const sources = new Map<string, number>();
+  const order: string[] = [];
+  const spokenOf = (list: Panel[], strip: boolean) => {
     // "both B uprights", never "both B left uprights": the pair is left and right.
-    const fam = cutListName(list[0].name, list[0].type).toLowerCase().replace(list.length > 1 ? /^(?:left|right|front|back|upper|lower|inner|outer)\s+/ : /^$/, "");
+    const fam = cutListName(list[0].name, list[0].type).toLowerCase().replace(strip ? /^(?:left|right|front|back|upper|lower|inner|outer)\s+/ : /^$/, "");
     // "front top rail" stays. Only a leftover side word ("left") falls back to the shared part word ("leg").
-    const spoken = /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)s?$/.test(fam) ? (sharedWord(list) || fam) : fam;
-    if (list.length === 1) parts.push(nameOf(ctx, list[0]));
-    else if (list.length === 2) parts.push(`both ${plural(spoken)}`);
-    else parts.push(`each ${spoken}`);
+    return /^(?:left|right|front|back|near|far|upper|lower|inner|outer|end|side)s?$/.test(fam) ? (sharedWord(list) || fam) : fam;
+  };
+  const entries = [...byL.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // A single part whose word is also a counted group's word is counted with it: "all 3 legs", never "both legs and Leg front left 1".
+  const pluralWords = new Set(entries.filter(([, l]) => l.length > 1 && !sharedFamily(ctx.panels, l)).map(([, l]) => spokenOf(l, true)));
+  for (const [L, list] of entries) {
+    const spoken = spokenOf(list, true);
+    // Two different-sized parts answer to this word: the letter says which (release wording, never merged).
+    if (list.length > 1 && sharedFamily(ctx.panels, list)) {
+      const fam = familyOf(list[0]);
+      parts.push(list.length === 2 ? `both ${L} ${plural(fam)}` : `each ${L} ${fam}`);
+      continue;
+    }
+    if (list.length === 1 && !pluralWords.has(spoken)) {
+      parts.push(nameOf(ctx, list[0]));
+      continue;
+    }
+    // Two letter groups that share a spoken word are one group: their counts add ("all 4 legs", never "both legs").
+    const key = `\u0000${spoken}`;
+    if (!groups.has(key)) {
+      order.push(key);
+      parts.push(key);
+    }
+    groups.set(key, (groups.get(key) ?? 0) + list.length);
+    sources.set(key, (sources.get(key) ?? 0) + 1);
+  }
+  const merged = new Set(order.filter((k) => (sources.get(k) ?? 0) > 1));
+  for (let i = 0; i < parts.length; i++) {
+    const k = parts[i];
+    if (!k.startsWith("\u0000")) continue;
+    const spoken = k.slice(1);
+    const n = groups.get(k)!;
+    parts[i] = n === 2 ? `both ${plural(spoken)}` : merged.has(k) ? `all ${n} ${plural(spoken)}` : `each ${spoken}`;
   }
   for (const p of loose) parts.push(p.name.toLowerCase().startsWith("the ") ? p.name : `the ${p.name.toLowerCase()}`);
   const said = [...new Set(parts)];
@@ -191,6 +256,13 @@ function groupTalk(ctx: Ctx, ids: string[]): string {
 
 const plural = (fam: string) => shopPlural(fam, 2).toLowerCase();
 const countWord = (n: number) => (n === 2 ? "both" : `all ${n}`);
+
+/** "both seats"; "both A seats" when a different-sized part also answers to that word and the group is one letter. */
+function groupWho(ctx: Ctx, group: Panel[], fam: string): string {
+  const L = ctx.letters.get(group[0].id);
+  const one = !!L && group.every((p) => ctx.letters.get(p.id) === L);
+  return `${countWord(group.length)} ${one && sharedFamily(ctx.panels, group) ? `${L} ` : ""}${plural(fam)}`;
+}
 
 function listTalk(xs: string[]) {
   return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -288,7 +360,7 @@ function horizontalTalk(ctx: Ctx, group: Panel[], placed: Set<string>, step: Ass
   const supBottom = sups.length ? Math.min(...sups.map((id) => ctx.box.get(id)!.min.y)) : null;
   if (group.length === 1 || uniq.length === 1) {
     const t = uniq[0];
-    const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${plural(fam)}`;
+    const who = group.length === 1 ? nameOf(ctx, first) : groupWho(ctx, group, fam);
     const topWord = group.length === 1 ? `Top of ${who} sits` : `Tops of ${who} sit`;
     let s = `${topWord} ${f(t - ry)} up from ${refTalk(ctx, ref)}${floorTalk(t)}`;
     if (supTop != null && Math.abs(supTop - t) < EPS) s += ` — flush with the top ends of ${supTalk}`;
@@ -452,7 +524,7 @@ function railTalk(ctx: Ctx, group: Panel[], out: StepPlacement, known: Set<strin
   for (const t of [...tops].sort((a, b) => a - b)) if (!uniq.some((u) => Math.abs(u - t) < 1 / 32)) uniq.push(t);
   const fam = cutListName(first.name, first.type).toLowerCase().replace(/ \d+$/, "").replace(/^step\s+(?=(?:back|front|left|right|side|top)\b)/, "");
   const supTop = sups.length ? Math.max(...sups.map((id) => ctx.box.get(id)!.max.y)) : null;
-  const who = group.length === 1 ? nameOf(ctx, first) : `${countWord(group.length)} ${plural(fam)}`;
+  const who = group.length === 1 ? nameOf(ctx, first) : groupWho(ctx, group, fam);
   const supTops = sups.map((id) => ctx.box.get(id)!.max.y);
   const evenTops = supTops.length > 0 && supTops.every((v) => Math.abs(v - supTops[0]) < 1 / 16);
   if (uniq.length === 1) {
@@ -785,9 +857,14 @@ function slideTalk(ctx: Ctx, drawers: Panel[], placed: Set<string>, out: StepPla
     }
     const talk = `${listTalk(vals.map((v) => f(v - ry)))} up from ${refTalk(ctx, ref)}${ref && ctx.floor ? ` (${listTalk(vals.map((v) => f(v)))} from the floor)` : ""}`;
     lines.push({ talk, key: talk });
-    const lb = ctx.box.get(low.id)!;
+    // The bank's own box (every drawer part in it), so both sides of the opening are found, not just the side nearest one drawer panel.
+    const ids = new Set(bk.map((d) => d.drawerId).filter(Boolean));
+    const whole = ctx.panels.filter((q) => q.drawerId && ids.has(q.drawerId) && q.drawerPart !== "front" && !/drawer front/i.test(q.name));
+    const boxes = [...bk, ...whole].map((d) => ctx.box.get(d.id)!).filter(Boolean);
+    const lb = { min: { x: Math.min(...boxes.map((c) => c.min.x)), y: ctx.box.get(low.id)!.min.y, z: Math.min(...boxes.map((c) => c.min.z)) }, max: { x: Math.max(...boxes.map((c) => c.max.x)), y: ctx.box.get(low.id)!.max.y, z: Math.max(...boxes.map((c) => c.max.z)) } };
+    const inBank = new Set(bk.map((d) => d.id));
     for (const q of ctx.panels) {
-      if (!isVertical(q)) continue;
+      if (!isVertical(q) || inBank.has(q.id) || q.drawerId) continue;
       const c = ctx.box.get(q.id)!;
       if (ov(lb.min.y, lb.max.y, c.min.y, c.max.y) <= EPS || ov(lb.min.z, lb.max.z, c.min.z, c.max.z) <= EPS) continue;
       if (Math.abs(c.max.x - lb.min.x) < 1.2 || Math.abs(c.min.x - lb.max.x) < 1.2) sideIds.add(q.id);
@@ -882,11 +959,14 @@ export function stepPlacements(project: YardProject, steps: AssemblyStep[], cutL
   const placed = new Set<string>();
   const byId = new Map(panels.map((p) => [p.id, p]));
   const chain = rotorChain(panels);
+  // Parts a build step up to now lists are in place, even where its text names them only by a letter group.
+  const listed = new Set<string>();
   return steps.map((s, i) => {
     const out: StepPlacement = { sentences: [], measures: [], arrows: [], positioned: [], hardware: [] };
     const st = sp[i];
     const text = `${s.title} ${s.description}`.toLowerCase();
     if (st.kind !== "build") return out;
+    for (const n of s.partsUsed ?? []) for (const p of panels) if (p.name === n) listed.add(p.id);
     const fresh = st.fresh.map((id) => byId.get(id)).filter((p): p is Panel => !!p);
     const roles = new Map(fresh.map((p) => [p.id, placeRole(p)]));
     // A rotor part is located by the axle and the parts it threads against, never by a height off the floor.
@@ -901,7 +981,7 @@ export function stepPlacements(project: YardProject, steps: AssemblyStep[], cutL
       }
       return [...g.values()];
     };
-    const known = new Set<string>([...placed, ...fresh.map((p) => p.id)]);
+    const known = new Set<string>([...placed, ...listed, ...fresh.map((p) => p.id)]);
     for (const g of groups("horizontal")) horizontalTalk(ctx, g, placed, s, out, known);
     for (const g of groups("rail")) railTalk(ctx, g, out, known);
     for (const p of pos.filter((q) => roles.get(q.id) === "divider")) dividerTalk(ctx, p, out);
