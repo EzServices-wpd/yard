@@ -10,6 +10,7 @@ import { ROLLING, isCasterPart } from "./casterParts";
 import { takesCasters, withCasters } from "./typedModifiers";
 import { inchFrac } from "./inchText";
 import { restateOverall } from "./modelSize";
+import { foodSurfaceText } from "./foodSurface";
 
 export const ASKED_FEATURES = ["legs", "feet", "handles", "pulls", "casters", "drawer rails", "sliding doors", "back", "lid", "shelf"] as const;
 export type AskedFeature = (typeof ASKED_FEATURES)[number];
@@ -53,6 +54,11 @@ const SAID: Record<AskedFeature, string> = {
   shelf: "a shelf",
 };
 
+/** Handles or feet typed in a bought material are hardware, not wood parts cut from the board. */
+const BOUGHT = /\b(?:metal|brass|steel|stainless|iron|aluminum|aluminium|chrome|copper|nickel|galvanized|leather|rope|rubber|plastic|silicone|felt|cork|gold|black)\s+(?:handles?|feet|foot|pulls?)\b/;
+
+const PLAY_SLIDE = /\b(?:forts?|play\s*sets?|playsets?|playhouses?|playgrounds?|swing\s*sets?|swingsets?|bunk\s*beds?|loft\s*beds?|tree\s*houses?|treehouses?|jungle\s*gyms?|climbers?|climbing|slides?\s+for\s+kids|kids?\s+slides?)\b/;
+
 const NEG = (w: string) => new RegExp(`\\b(?:no|without|w/o|minus)\\s+(?:a\\s+|an\\s+|any\\s+|the\\s+)?(?:[a-z]+\\s+){0,3}?${w}`);
 
 /**
@@ -74,6 +80,8 @@ export function askedFeatures(prompt: string): AskedFeature[] {
     if (head && HEAD_IS[f]?.test(head) && !re.test(tail)) return;
     const m = where.match(re);
     if (!m) return;
+    // A slide on a fort, playset or bunk bed is a play slide, not drawer hardware.
+    if (f === "drawer rails" && !/drawer/.test(m[0]) && PLAY_SLIDE.test(lower)) return;
     if (NEG(m[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(where)) return;
     // "2 feet", "four feet", and "six feet tall" are a length. "with feet" is the feature.
     if (f === "feet" && /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+feet\b|\bfeet\s+(?:tall|high|long|wide|deep|across)\b/.test(where)) return;
@@ -137,7 +145,9 @@ function liftOnBlocks(p: YardProject, o: { word: string; h: number; face: number
   const z0 = Math.min(...bear.map((x) => x.position.z));
   const z1 = Math.max(...bear.map((x) => x.position.z + x.size.depth));
   if (x1 - x0 < o.face * 2 || z1 - z0 < o.face) return null;
-  const mat = body.slice().sort((a, b) => b.size.width * b.size.depth - a.size.width * a.size.depth)[0].materialId || p.primaryMaterialId;
+  const mat = o.h > 1 && o.face === 1.5
+    ? "lumber-2x2-8"
+    : body.slice().sort((a, b) => b.size.width * b.size.depth - a.size.width * a.size.depth)[0].materialId || p.primaryMaterialId;
   const up = p.panels.map((x) => ({ ...x, position: { ...x.position, y: x.position.y - minY + o.h } }));
   const corners: [number, number][] = [
     [x0, z1 - o.face],
@@ -177,15 +187,17 @@ function addHandles(p: YardProject): YardProject | null {
   const alongX = x1 - x0 >= z1 - z0;
   const long = alongX ? x1 - x0 : z1 - z0;
   const hw = Math.min(4, Math.max(2, long / 4));
-  const hh = 1;
   const hd = 0.75;
+  // A grip screws to the outside face of each short end, flush with its top edge, so it bears on the wall it screws through.
+  const y0 = Math.min(...body.map((x) => x.position.y));
+  const hh = Math.min(1, y1 - y0);
   const spots = [0, 1].map((i) => {
     if (alongX) {
-      const x = i === 0 ? x0 + 0.5 : x1 - 0.5 - hw;
-      return { x, y: y1, z: (z0 + z1) / 2 - hd / 2, w: hw, h: hh, d: hd };
+      const x = i === 0 ? x0 - hd : x1;
+      return { x, y: y1 - hh, z: (z0 + z1) / 2 - hw / 2, w: hd, h: hh, d: hw };
     }
-    const z = i === 0 ? z0 + 0.5 : z1 - 0.5 - hw;
-    return { x: (x0 + x1) / 2 - hd / 2, y: y1, z, w: hd, h: hh, d: hw };
+    const z = i === 0 ? z0 - hd : z1;
+    return { x: (x0 + x1) / 2 - hw / 2, y: y1 - hh, z, w: hw, h: hh, d: hd };
   });
   const handles: Panel[] = spots.map((s, i) => ({
     id: `${p.id}-handle-${i + 1}`,
@@ -195,8 +207,10 @@ function addHandles(p: YardProject): YardProject | null {
     position: { x: s.x, y: s.y, z: s.z },
     size: { width: s.w, height: s.h, depth: s.d },
   } as Panel));
-  const overall = { ...p.overall, height: Math.round((Math.max(p.overall.height, y1 + hh) ) * 1000) / 1000 };
-  const notes = [...(p.notes ?? []), "Two wood handles screw on, one at each end, so there is a place to hold it."];
+  const overall = alongX
+    ? { ...p.overall, width: Math.round((p.overall.width + 2 * hd) * 1000) / 1000 }
+    : { ...p.overall, depth: Math.round((p.overall.depth + 2 * hd) * 1000) / 1000 };
+  const notes = [...(p.notes ?? []), "Two wood handles screw to the outside of the ends, so there is a place to hold it."];
   return restateOverall({ ...p, panels: [...p.panels, ...handles], overall, notes }, p.overall, overall);
 }
 
@@ -205,7 +219,8 @@ function addHandles(p: YardProject): YardProject | null {
  * Hardware that belongs on Buy (casters, slides, a track, pulls) stays with the part that needs it.
  */
 export function withFeatureContract(p: YardProject, prompt: string): YardProject {
-  if (!prompt || p.refused || (!p.panels.length && !(p.instances ?? []).length)) return p;
+  // Stick and pipe builds (instances only) name their members differently: leave them as built.
+  if (!prompt || p.refused || !p.panels.length) return p;
   const asked = askedFeatures(prompt);
   if (!asked.length) return p;
   let next = p;
@@ -222,14 +237,14 @@ export function withFeatureContract(p: YardProject, prompt: string): YardProject
         continue;
       }
     }
-    if (f === "feet") {
+    if (f === "feet" && !BOUGHT.test(prompt.toLowerCase())) {
       const stood = liftOnBlocks(next, { word: "Foot", h: 0.75, face: 1.5 });
       if (stood) {
         next = stood;
         continue;
       }
     }
-    if (f === "handles") {
+    if (f === "handles" && !BOUGHT.test(prompt.toLowerCase()) && !foodSurfaceText(prompt, next.name ?? "")) {
       const held = addHandles(next);
       if (held) {
         next = held;
@@ -240,6 +255,11 @@ export function withFeatureContract(p: YardProject, prompt: string): YardProject
   const missing = asked.filter((f) => !featurePresent(next, f));
   if (!missing.length) return next;
   const have = new Set(next.notes ?? []);
-  const notes = missing.map((f) => noteFor(f, prompt)).filter((n) => !have.has(n));
+  // Handles the notes already name are bought as a pair on Buy, so they are not "built without".
+  const boughtHandles = (next.notes ?? []).some((n) => /\bhandles?\b/i.test(n));
+  const notes = missing
+    .filter((f) => !(f === "handles" && boughtHandles))
+    .map((f) => (BOUGHT.test(prompt.toLowerCase()) && f === "feet" ? `You asked for ${prompt.toLowerCase().match(BOUGHT)![0]}. This ${thing(prompt)} is built without them — buy them and fit them after the finish.` : noteFor(f, prompt)))
+    .filter((n) => !have.has(n));
   return notes.length ? { ...next, notes: [...(next.notes ?? []), ...notes] } : next;
 }

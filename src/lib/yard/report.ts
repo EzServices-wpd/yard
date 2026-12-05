@@ -1452,7 +1452,8 @@ function stockJoinsWithoutScrews(project: { primaryMaterialId?: string }): boole
 
 /** Hardware the notes already name, so Buy and the notes agree. */
 export function hardwareFromNotes(project: YardProject, bom: BuildPlan["bom"]): BuildPlan["bom"] {
-  const notes = (project.notes ?? []).join(" ");
+  // "You asked for handles. This box is built without them." names a part that is not there: it buys nothing.
+  const notes = (project.notes ?? []).filter((n) => !/^You asked for .* built without (?:them|one)\b/.test(n)).join(" ");
   const have = bom.map((line) => line.name.toLowerCase()).join(" ");
   const extra = [...bom];
   if (/carriage bolt/i.test(notes) && !/carriage bolt/i.test(have)) {
@@ -1572,7 +1573,7 @@ export function hardwareFromNotes(project: YardProject, bom: BuildPlan["bom"]): 
   const hooks = drawn(/^Coat hook \d+$/);
   if (hooks && !/hook/.test(have)) extra.push({ name: "Coat hooks", quantity: hooks, estimatedCost: 3.98 * hooks, unit: "each", searchQuery: "double coat hook wall mount", notes: "One per drawn hook." });
   // Hardware the notes and steps name is bought, once: caulk, paint, lag screws, fabric, handles.
-  const said = `${notes} ${(project.notes ?? []).join(" ")}`;
+  const said = `${notes} ${notes}`;
   const named: [RegExp, RegExp, BuildPlan["bom"][number]][] = [
     [/\bcaulk/i, /caulk/, { name: "Exterior caulk", quantity: 1, estimatedCost: 6.98, unit: "tube", searchQuery: "exterior paintable caulk", notes: "Seal the seams the notes name." }],
     [/\b(?:exterior|dark|latex)\s+paint|\bpaint (?:it|the outside)/i, /paint/, { name: "Exterior paint", quantity: 1, estimatedCost: 14.98, unit: "quart", searchQuery: "exterior latex paint quart", notes: "Outside faces only, as the notes say." }],

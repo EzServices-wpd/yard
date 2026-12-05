@@ -706,11 +706,21 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
   const notes = [...(project.notes ?? [])];
   let glassLeftOut = false;
   const step = ordered[0].size.depth + 0.125;
-  ordered.forEach((slab, i) => {
+  // Neighbouring leaves overlap 7/8" where they meet, so a closed pair shows no gap between the two planes.
+  const OVERLAP = 0.875;
+  const widened = ordered.map((slab, i) => {
+    const prev = ordered[i - 1];
+    const nextSlab = ordered[i + 1];
+    const growL = prev ? Math.max(0, slab.position.x - (prev.position.x + prev.size.width)) / 2 + OVERLAP / 2 : 0;
+    const growR = nextSlab ? Math.max(0, nextSlab.position.x - (slab.position.x + slab.size.width)) / 2 + OVERLAP / 2 : 0;
+    const r3 = (v: number) => Math.round(v * 1000) / 1000;
+    return { ...slab, position: { ...slab.position, x: r3(slab.position.x - growL) }, size: { ...slab.size, width: r3(slab.size.width + growL + growR) } };
+  });
+  widened.forEach((slab, i) => {
     const z = r8(slab.position.z + (i % 2) * step);
     const door = { ...slab, position: { ...slab.position, z }, hinged: undefined };
     if (glass) {
-      const parts = glassLeaf(door, true, ordered);
+      const parts = glassLeaf(door, true, widened);
       if (parts) next.push(...parts);
       else glassLeftOut = true;
     } else {
@@ -726,10 +736,14 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
   const y1 = Math.max(...span.map((d) => d.position.y + d.size.height));
   const z0 = Math.min(...span.map((d) => d.position.z));
   const z1 = Math.max(...span.map((d) => d.position.z + d.size.depth));
-  next.push(makePanel("rail", "Sliding track", x0, r8(y1), z0, r8(x1 - x0), TRACK_T, r8(Math.max(TRACK_T, z1 - z0)), "hardware"));
+  // The track screws down on the top and reaches forward over the doors it carries.
+  const boxFront = Math.max(...project.panels.filter((p) => p.type === "top" || p.type === "upright").map((p) => p.position.z + p.size.depth), z0);
+  const tz0 = Math.min(z0, boxFront - 1.5);
+  const ty = Math.max(y1, ...project.panels.filter((p) => p.type === "top").map((p) => p.position.y + p.size.height));
+  next.push(makePanel("rail", "Sliding track", x0, r8(ty), r8(tz0), r8(x1 - x0), TRACK_T, r8(Math.max(TRACK_T, z1 - tz0)), "hardware"));
   if (!notes.some((n) => /sliding track/i.test(n))) notes.push("The doors hang in a track and slide past each other. Screw the track to the top. Do not screw the doors.");
   if (glassLeftOut && !notes.includes("The glass is left out.")) notes.push("The glass is left out.");
-  const height = Math.max(project.overall.height, r8(y1 + TRACK_T));
+  const height = Math.max(project.overall.height, r8(ty + TRACK_T));
   const depth = Math.max(project.overall.depth, r8(z1));
   const overall = { ...project.overall, height, depth };
   const built = restateOverall({ ...project, panels: next, notes, overall }, project.overall, overall);

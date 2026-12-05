@@ -96,3 +96,45 @@ test("a feature the piece cannot take is named, not dropped", () => {
   assert.equal(p.panels.some((x) => x.type === "shelf"), false);
   assert.ok(p.notes.some((n) => /you asked for a shelf/i.test(n) && /without one/i.test(n)));
 });
+
+test("a slide on a playset is not a drawer slide; stick builds keep their own legs", () => {
+  for (const q of ["fort with slide", "playset with slides", "bunk bed with slide"]) assert.deepEqual(askedFeatures(q).includes("drawer rails"), false, q);
+  assert.ok(askedFeatures("desk with full extension drawer slides").includes("drawer rails"));
+  assert.deepEqual(askedFeatures("dresser with slides"), ["drawer rails"]);
+  for (const q of ["pvc table with legs", "popsicle stick table with legs"]) {
+    assert.equal(of(q).notes.some((n) => /built without/i.test(n)), false, q);
+  }
+});
+
+test("handles or feet typed in a bought material are not cut from wood", () => {
+  for (const q of ["tray with metal handles", "tray with brass handles"]) {
+    const p = of(q);
+    assert.equal(p.panels.some((x) => /^Handle \d+$/.test(x.name)), false, q);
+    assert.ok(buildPlan(p).bom.some((b) => /handle/i.test(b.name)), q);
+  }
+  const rubber = of("cutting board with rubber feet");
+  assert.equal(rubber.panels.some((x) => /^Foot \d+$/.test(x.name)), false);
+  assert.ok(rubber.notes.some((n) => /rubber feet/i.test(n)));
+});
+
+test("a not-built note buys nothing, and a feature step says only what is true", () => {
+  const box = of("box with a lid and handles");
+  const said = box.notes.some((n) => /You asked for handles/.test(n));
+  assert.equal(said && buildPlan(box).bom.some((b) => /handle/i.test(b.name)), false);
+  const table = buildPlan(of("table with feet"));
+  assert.equal(table.instructions.some((s) => /knife/i.test(s.description)), false);
+  const tray = of("tray with handles");
+  const wall = tray.panels.find((x) => x.name === "Left side")!;
+  const h = tray.panels.find((x) => x.name === "Handle 1")!;
+  assert.ok(Math.abs(h.position.x + h.size.width - wall.position.x) < 0.01, "handle sits on the outside face of the end");
+});
+
+test("bypass doors overlap where they meet and the track sits on the top; no step screws a sliding door", () => {
+  const p = of("cabinet with sliding doors");
+  const [a, b] = p.panels.filter((x) => x.name === "Sliding door").sort((x, y) => x.position.x - y.position.x);
+  assert.ok(a.position.x + a.size.width - b.position.x >= 0.8);
+  const top = p.panels.find((x) => x.type === "top")!;
+  const track = p.panels.find((x) => x.name === "Sliding track")!;
+  assert.ok(track.position.z < top.position.z + top.size.depth);
+  assert.equal(buildPlan(p).instructions.some((s) => /Fasten the Sliding door/.test(s.description)), false);
+});

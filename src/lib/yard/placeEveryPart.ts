@@ -16,6 +16,7 @@ import { rotorChain, type RotorLink } from "./solids";
 import { isAnatomyNote } from "./classAnatomy";
 import { roleNoun } from "./roleCount";
 import { countPlural } from "./shopPlural";
+import { foodSurfaceText } from "./foodSurface";
 
 type Part = { key: string; name: string; kind: string; ids?: Set<string> };
 
@@ -270,6 +271,8 @@ function placeSentence(project: YardProject, part: Part, info: SupportInfo | und
   if (panel && !/\bback\b/i.test(part.name) && info?.how !== "floor" && (t < 0.5 || (t < 0.7 && t < panelStockThickness(panel) - 0.05))) return `Glue the ${part.name} to ${onto} and clamp it until it sets. It is too thin for a screw.`;
   // Engine rule (F7): a hinged part is hung, never screwed, whatever the support graph guessed.
   if (panel?.hinged) return `Hang the ${part.name} on its hinges on ${onto}. No screws go through it, so it opens.`;
+  // A bypass leaf hangs in the track on Buy; nothing screws it to the box.
+  if (info?.how === "slides" && part.name === "Sliding door") return `Hang the ${part.name} in the sliding track. No screws go through it, so it slides.`;
   switch (info?.how) {
     case "floor":
       if (wallMounted(project)) {
@@ -474,6 +477,8 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
     // A mirror the step already hangs on a cleat or into studs is not also glued to the carcase it stands above.
     const mirrorHung = project.panels.find((p) => p.id === part.key)?.type === "mirror" && !project.fitted?.unit?.kneeW && !project.pocket && /\b(?:cleat|studs?)\b/i.test(`${step.title} ${step.description}`);
     if (handWritten || namesSupport(project, step, info) || mirrorHung) continue;
+    // The track step already hangs the bypass leaves; a "fasten it to the upright" line would contradict it.
+    if (info?.how === "slides" && part.name === "Sliding door" && /sliding track/i.test(step.title)) continue;
     // The span step already screws a fixed shelf to the uprights. A second "fasten it" line names no joint.
     const fixedShelf = project.panels.find((p) => p.id === part.key);
     if (fixedShelf && isFixedSpanShelf(fixedShelf) && /screw each fixed shelf/i.test(`${step.title} ${step.description}`)) continue;
@@ -518,9 +523,10 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
   out = rotorBeforeSecondSupport(project, out, supports);
   out = hingedLidLast(project, out);
   out = castersLast(project, out);
-  out = bunchParts(project, out, /^Foot \d+$/, "Glue the feet on", "Glue each foot under a corner so the piece sits up off the surface. No screws, so a knife never meets metal.");
+  const food = foodSurfaceText("", project.name ?? "", project.id ?? "");
+  out = bunchParts(project, out, /^Foot \d+$/, "Glue the feet on", food ? "Glue each foot under a corner so the piece sits up off the surface. No screws, so a knife never meets metal." : "Glue each foot under a corner so the piece sits up off the floor.");
   out = bunchParts(project, out, /^Stand leg \d+$/, "Glue the legs on", "Glue each leg under a corner.");
-  out = bunchParts(project, out, /^Handle \d+$/, "Screw the handles on", "Screw one handle at each end, on the top, so there is a place to hold it.");
+  out = bunchParts(project, out, /^Handle \d+$/, "Screw the handles on", "Screw one handle to the outside of each end, flush with the top edge, so there is a place to hold it.");
   return renumber(withSlipJoints(project, out));
 }
 
