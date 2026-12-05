@@ -35,6 +35,13 @@ export function plainBox(p: Panel): boolean {
 
 const HARDWARE_TYPES = new Set(["door", "drawer", "glass_panel", "mirror"]);
 
+/** A sliding door and the parts of its leaf hang in a track. They are not screwed to the box. */
+function hangsInTrack(p: Panel, all: Panel[]): boolean {
+  if (/sliding/i.test(p.name)) return true;
+  const id = p.leaf?.id;
+  return !!id && all.some((q) => q.name === "Sliding door" && q.leaf?.id === id);
+}
+
 type Box = { min: [number, number, number]; max: [number, number, number] };
 
 function boxOf(p: Panel): Box {
@@ -68,7 +75,7 @@ function sameLay(A: Box, B: Box): boolean {
 
 /** Joints between panels. `noScrew(a, b)` marks pairs held some other way (shelf pins). */
 export function panelJoints(panels: Panel[], noScrew: (a: Panel, b: Panel) => boolean = () => false): ModelJoint[] {
-  const parts = panels.filter((p) => !HARDWARE_TYPES.has(p.type) && !isBoughtHardwareName(p.name) && !/drawer front|false front/i.test(p.name) && thinnest(p) > 0.1);
+  const parts = panels.filter((p) => !HARDWARE_TYPES.has(p.type) && !isBoughtHardwareName(p.name) && !hangsInTrack(p, panels) && !/^Foot \d+$/.test(p.name) && !/^Stand leg \d+$/.test(p.name) && !/drawer front|false front/i.test(p.name) && thinnest(p) > 0.1);
   const boxes = parts.map(boxOf);
   const out: ModelJoint[] = [];
   const tol = 0.07;

@@ -4,6 +4,7 @@ import { partsAboveStatedHeight } from "./partsWithinHeight";
 import { carriesBind, classAxisBind } from "./classAxisBind";
 import { hollowDrawers } from "./hollowDrawers";
 import { withFeatureNotes } from "./typedFeatures";
+import { withFeatureContract } from "./featureContract";
 import { resolvePurpose } from "./purposeForms";
 import { canonicalMeasures, rewritesMeasures } from "./measureText";
 import { readLengths, releaseReads } from "./lengthReader";
@@ -710,11 +711,11 @@ export function generateFromPrompt(...args: Parameters<typeof generateRaw>): Yar
     })();
     // Only a class of the head noun's own replaces the build; a head noun with no class keeps it (5c, unknown nouns).
     const seeded = nounSwap ? retitledEcho(seededBuilt, typedAtIntake, modifiers, firstRaw.prompt) : seededBuilt;
-    const raw0 = idDepth === 1 ? withFeatureNotes(hollowDrawers(seeded), args[0]) : seeded;
+    const raw0 = idDepth === 1 ? withFeatureNotes(withFeatureContract(hollowDrawers(seeded), args[0] ?? ""), args[0]) : seeded;
     // I38: a typed size too small to hold its parts is refused, naming the smallest size that builds (tooSmall.ts).
     const rebuild = (q: string) => generateFromPrompt(q, ...(args.slice(1) as []));
     // Row 438: a typed rod count over the finished bays is built as double hang, trimmed to the count.
-    const raw = (idDepth === 1 ? withRodPairs(raw0, args[0] ?? "", (q) => withFeatureNotes(hollowDrawers(rebuild(q)), args[0])) : null) ?? raw0;
+    const raw = (idDepth === 1 ? withRodPairs(raw0, args[0] ?? "", (q) => withFeatureNotes(withFeatureContract(hollowDrawers(rebuild(q)), args[0] ?? ""), args[0])) : null) ?? raw0;
     const small = idDepth === 1 ? tooSmallRefusal(raw, args[0] ?? "", rebuild) : null;
     const shelves = !small && idDepth === 1 ? shelfCountRefusal(raw, args[0] ?? "", rebuild) : null;
     // A clothes rod in a box a hanger cannot use is refused, naming the depth that hangs; so is a typed rod count that does not fit (row 433).
