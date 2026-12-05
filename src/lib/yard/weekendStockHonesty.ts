@@ -457,7 +457,7 @@ export function applyExplicitBoardCarcase(project: YardProject, item: CatalogIte
         // Sheet parts recast in the typed board say so ("¾" plywood treads" → "edge-glued 2×4 treads").
         .replace(/¾" plywood (treads?|tops?|seats?|shel(?:f|ves)|decks?|lids?)\b/g, (m, part) => (panels.some((p) => p.materialId === item.id) ? `edge-glued ${short} ${part}` : m)),
     )
-    .filter((n) => !/Aprons nest on the 3\/4" sheet/.test(n));
+    .filter((n) => !/Aprons nest on the /.test(n));
   return { ...project, primaryMaterialId: item.id, panels, notes: [...notes, note] };
 }
 
