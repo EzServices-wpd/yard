@@ -8,7 +8,7 @@ Things to know:
 - Any size: type your own width, height and depth and Yard redraws the model, cut list, Buy list and steps to match.
 - Prices on the Buy list are estimates. Check them at your store before you buy.
 - Each plan can be saved as a printable PDF.
-- Yard is new. Plans are worked out by software, not test-built by a person, so measure twice and use the safety notes in each plan (for example, anchor tall bookcases to a wall stud).
+- Yard is new. Plans are worked out by software, not test-built by a person, so measure twice and check walls, studs and loads yourself. Where a plan has a safety note, follow it (for example, anchor tall bookcases to a wall stud).
 
 ## Plans
 
