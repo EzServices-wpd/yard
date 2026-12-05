@@ -45,6 +45,7 @@ import { honestPlan, wantsFixedGlueShelves, wantsRackAffordance } from "./honest
 import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldingTable, isIroningWallMount, isKeyMailShelf, isLaundrySorter, isLeashRail, isPegRail, isLumberRack, isOutdoorSideTable, isServingCart, isButcherCart, isDiningTable, isSlotRack, isPlateRack, isPegboard, isPlanterBox, isPlatformBed, isPorchSwingFrame, isPottingBench, isToolRail, isToyChest, isHingedLidChest, isLiftOffLidPrompt, isUtilityShelf, isWorkbench, sitBenchTitleStem, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, identityTitleStem } from "./family";
 import { honestWeekendPlan, namedStockDisplayName, namedStockFromPrompt } from "./weekendStockHonesty";
 import { CATALOG_LUMBER_BIND, namedLegLumberFromPrompt, namedLumberFromPrompt } from "./namedLumberSpecies";
+import { FOOD_SURFACE, foodPlanPrompt } from "./foodSurface";
 import { planSolidBoards, stripsForWidth } from "./solidStock";
 import { glueJointCount, realGlueSaid } from "./glueJoints";
 import { packLengths } from "./linearPack";
@@ -1692,8 +1693,6 @@ const PIECE_UNIT = /^(?:boards?|pcs?|pieces?)$/;
 /** A lumber stock's actual thickness (1 1/2" for a 2x4). */
 const lumberT = (id?: string) => { const d = getCatalogItem(id ?? "")?.dims; return d?.width && d.height ? Math.min(d.width, d.height) : 1.5; };
 
-/** Food-contact objects: boards and trays food sits on or is cut on. */
-const FOOD = /\b(?:cutting|chopping|bread|serving|charcuterie|cheese|butcher|pastry)\s+boards?\b|\b(?:butcher\s+block|serving\s+tray|salad\s+bowl|spoon|spatula|rolling\s+pin)\b/i;
 const HARDWOOD = /\b(?:maple|oak|walnut|cherry|beech|birch|teak|ash|hickory|mahogany|acacia)\b/i;
 
 /** A food-contact build is hardwood, glued with Type II glue and oiled food-safe: no screws, no floor or feet talk. */
@@ -1777,7 +1776,13 @@ function wholeItemsUncut(project: YardProject, plan: BuildPlan): BuildPlan {
 }
 
 function buildPlanOuter(project: YardProject): BuildPlan {
-  if (!project.displayOnly && FOOD.test(`${project.prompt ?? ""} ${project.name}`)) {
+  // A recipe build's Buy and steps come from its parts, the same plan body as any other build.
+  // The food-surface rewrite below is for engine builds. It does not replace a recipe's plan.
+  if (project.id.startsWith("recipe-")) {
+    const prompt = foodPlanPrompt(project);
+    return buildPlanBody(prompt === (project.prompt ?? "") ? project : { ...project, prompt });
+  }
+  if (!project.displayOnly && FOOD_SURFACE.test(`${project.prompt ?? ""} ${project.name}`)) {
     // Hardwood unless a species was typed: the board is planned under that species' stock.
     const prompt = HARDWOOD.test(project.prompt ?? "") ? project.prompt : `maple ${project.prompt ?? project.name}`;
     return buildPlanBody({ ...project, prompt, panels: project.panels.filter((p) => !/\b(?:foot|feet|glides?)\b/i.test(p.name)) }, foodContact);
