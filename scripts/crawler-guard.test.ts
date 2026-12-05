@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, test } from "node:test";
 import { getRequest } from "@tanstack/react-start/server";
-import { xaiFetch } from "../src/lib/ai/xai.server.ts";
+import { BOT_MESSAGE, xaiFetch } from "../src/lib/ai/xai.server.ts";
 
 // A bot, a headless browser or a client with no UA gets no paid xAI call; a real browser is unchanged.
 const BOTS = [
@@ -50,10 +50,10 @@ afterEach(() => { globalThis.fetch = realFetch; delete process.env.XAI_API_KEY; 
 
 const ask = (ua: string | null) => asRequest(ua, () => xaiFetch("chat/completions", { messages: [] }));
 
-test("a known bot or headless UA makes 0 xAI calls and gets the same refusal as a missing key", async () => {
+test("a known bot or headless UA makes 0 xAI calls and gets the bot refusal (BOT_MESSAGE)", async () => {
   for (const ua of BOTS) {
     const r = await ask(ua);
-    assert.deepEqual(r, { ok: false, error: "AI is not available in this environment" }, ua);
+    assert.deepEqual(r, { ok: false, error: BOT_MESSAGE }, ua);
   }
   assert.equal(calls.length, 0);
 });

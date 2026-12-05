@@ -3,7 +3,7 @@
  * cache and the per-visitor limit. Server only (imported by readPrompt.ts's handler and by the wiring test).
  */
 import { cacheGet, cacheSet, dailyCapReached } from "./dailyCap.server";
-import { hasXaiKey, xaiFetch } from "./xai.server";
+import { crawlerRequest, hasXaiKey, xaiFetch } from "./xai.server";
 import { restPipe } from "@/lib/yard/ideaLog.server";
 import { readerEnv, reserveUsd, settleUsd, utcDay, type ReaderDeps } from "@/lib/yard/aiReader/core";
 
@@ -11,7 +11,8 @@ export function serverDeps(): ReaderDeps {
   const day = utcDay();
   const pipe = restPipe();
   return {
-    env: readerEnv(process.env, !!pipe, hasXaiKey()),
+    // A bot is "no key" to the reader: it stops before the cache, the IP cap and the Upstash reserve (xaiFetch still refuses it too).
+    env: readerEnv(process.env, !!pipe, hasXaiKey() && !crawlerRequest()),
     cacheGet: (k) => cacheGet<string>(k),
     cacheSet: (k, v, ttl) => cacheSet(k, v, ttl),
     ipCapped: () => dailyCapReached("reader"),
