@@ -8,11 +8,13 @@ import { doorFaceAsk } from "./hingedLeaf.ts";
 const solidSlab = (q: string) =>
   generateFromPrompt(q).panels.filter((p) => p.type === "door" && !p.leaf && /plywood|lumber/.test(p.materialId ?? ""));
 
-test("glass doors are a catalog lite; sliding doors stay hinged slabs until two leaves can pass", () => {
+test("glass doors are a catalog lite; sliding doors hang in a track and are not hinged", () => {
   for (const q of ["cabinet with sliding doors", "cabinet with bypass doors"]) {
     const p = generateFromPrompt(q);
-    assert.equal(p.panels.some((x) => x.name === "Sliding track" || x.name === "Sliding door"), false, q);
-    assert.equal(buildPlan(p).bom.some((b) => /concealed cabinet hinges/i.test(b.name)), true, q);
+    assert.equal(p.panels.some((x) => x.name === "Sliding track"), true, q);
+    assert.equal(p.panels.some((x) => x.name === "Sliding door"), true, q);
+    assert.equal(buildPlan(p).bom.some((b) => /concealed cabinet hinges/i.test(b.name)), false, q);
+    assert.ok(buildPlan(p).bom.some((b) => /track/i.test(b.name)), q);
   }
 
   for (const q of ["glass-front cabinet", "bookcase with glass doors", "display cabinet glass doors"]) {
@@ -23,7 +25,7 @@ test("glass doors are a catalog lite; sliding doors stay hinged slabs until two 
   }
 
   const both = generateFromPrompt("media console with sliding glass doors");
-  assert.equal(both.panels.some((p) => p.name === "Sliding track"), false);
+  assert.equal(both.panels.some((p) => p.name === "Sliding track"), true);
   assert.ok(both.panels.some((p) => p.type === "glass_panel"));
   assert.equal(solidSlab("media console with sliding glass doors").length, 0);
 });

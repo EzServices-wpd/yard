@@ -29,7 +29,8 @@ function assertGlassDoor(q: string) {
   assert.ok(leaves.length >= 1, `${q}: a door`);
   assert.equal(panes.length, leaves.length, `${q}: one pane per door`);
   assert.equal(project.panels.some((x) => /^(?:Left |Right )?Door$/.test(x.name)), false, `${q}: no leftover Door slab`);
-  assert.equal(project.panels.some((x) => x.name === "Sliding track"), false, `${q}: sliding track stays off`);
+  const sliding = /\b(?:sliding|bypass)\b/i.test(q);
+  assert.equal(project.panels.some((x) => x.name === "Sliding track"), sliding, `${q}: track`);
   for (const leaf of leaves) {
     const pane = leaf.find((x) => x.type === "glass_panel");
     assert.ok(pane, q);
@@ -52,7 +53,7 @@ function assertGlassDoor(q: string) {
     assert.ok(lo - glass.position.x >= 0.374, `${q}: glass in the groove`);
   }
   const glue = plan.instructions.findIndex((s) => /^Glue up the \d+ frame-and-panel door/.test(s.title));
-  const hang = plan.instructions.findIndex((s) => /^Hang (?:the door|\d+ doors) —/.test(s.title));
+  const hang = plan.instructions.findIndex((s) => sliding ? /sliding track/i.test(s.title) : /^Hang (?:the door|\d+ doors) —/.test(s.title));
   assert.ok(glue >= 0 && hang >= 0 && glue < hang, `${q}: glue the frame before hanging`);
   assert.ok(!plan.instructions.some((s) => /set the glass/i.test(s.title)), `${q}: no separate stile or rail step`);
   assert.ok(!plan.instructions.some((s) => /on the floor, square to the marks|on the bench, square to the marks|goes on the wall once it is built/.test(s.description)), q);
