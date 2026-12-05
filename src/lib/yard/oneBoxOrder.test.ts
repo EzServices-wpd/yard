@@ -53,4 +53,15 @@ describe("one box, one order", () => {
     assert.ok(near(box.overall.width, 40) && near(box.overall.height, 34) && near(box.overall.depth, 22), JSON.stringify(box.overall));
     assert.match(headerTitle(box, { features: false }), /40" W × 22" D × 34" H/);
   });
+  it("a stock-member rack names its box in the same order as its envelope", () => {
+    for (const q of ["pvc rack 36x18x60", "pvc rack"]) {
+      const p = generateFromPrompt(q);
+      const first = buildPlan(p).instructions[0];
+      const text = `${first.title} ${first.description}`;
+      const boxes = [...text.matchAll(/([\d /]+)" × ([\d /]+)" × ([\d /]+)"/g)].map((m) => m.slice(1).map((x) => x.trim()).join("|"));
+      assert.ok(boxes.length >= 2, text);
+      assert.equal(new Set(boxes).size, 1, text);
+      assert.match(headerTitle(p, { features: false }), new RegExp(`${boxes[0].split("|")[0]}" W × ${boxes[0].split("|")[1]}" D × ${boxes[0].split("|")[2]}" H`));
+    }
+  });
 });

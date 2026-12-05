@@ -389,7 +389,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(
       panel("deck", "Ironing board", x0 + Math.max(0, (mountW - boardLen) / 2), P, P, boardLen, Math.max(12, mountH - P), P),
     );
-    const name = `Ironing board wall mount ${mountW}" × ${mountH}" × ${mountD}"`;
+    const name = `Ironing board wall mount ${boxPhrase(mountW, mountD, mountH)}`;
     return {
       id: createId("proj"),
       name,
@@ -1710,7 +1710,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         ? ` ${plies}×¾" plywood plies laminated face-to-face to ${slabD}" deep — stock the aisle sells, not a magic thick board.`
         : ` from ¾" plywood.`;
     const name =
-      plies > 1 ? `Headboard ${W}" × ${slabH}" × ${slabD}"` : `Headboard ${W}" × ${slabH}"`;
+      plies > 1 ? `Headboard ${boxPhrase(W, slabD, slabH)}` : `Headboard ${W}" × ${slabH}"`;
     return {
       id: createId("proj"),
       name,
