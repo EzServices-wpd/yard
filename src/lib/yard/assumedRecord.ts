@@ -13,6 +13,7 @@ import { typedExtents } from "./honesty";
 import { drawnExtent } from "./pdfDraw";
 import type { YardProject } from "./types";
 import { untypedAxisAssumedNotes } from "./voiceHonesty";
+import { withoutStockThickness } from "./stockThicknessRead";
 
 export type AxisFlags = Record<Axis, boolean>;
 
@@ -52,8 +53,11 @@ export function publishAssumedSize(project: YardProject, prompt: string, typed: 
     const pick = (a: Axis) => typed[a] || !!raw?.[a] || !!words[a]?.length || off(a);
     said = { width: pick("width"), height: pick("height"), depth: pick("depth") };
   }
+  // A trailing stock thickness on a table or bench is not a typed size. 1.5 x 12 is 18, the coffee table
+  // height, and must not make that assumed height look typed.
+  const legged = project.fitted?.program === "table" || project.fitted?.program === "bench";
   const extra = untypedAxisAssumedNotes(
-    prompt,
+    legged ? withoutStockThickness(prompt) : prompt,
     [...(project.fitted?.cueNotes ?? []), ...(project.notes ?? [])],
     project.overall,
     said,
