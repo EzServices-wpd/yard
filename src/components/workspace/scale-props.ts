@@ -12,10 +12,10 @@ import type { Panel } from "@/lib/yard/types";
 export const PROP_LAYER = 2;
 
 export type Figure = "off" | "person" | "kid";
-/** Plan concept 8: Person 5′9″, Kid 3′6″. Shoulder widths from adult and 6-year-old body data. */
+/** Plan concept 8: Person 5' 9", Kid 3' 6". Shoulder widths from adult and 6-year-old body data. */
 export const FIGURES = {
-  person: { height: 69, width: 18, label: "Person 5′9″", head: 1 / 7.5 },
-  kid: { height: 42, width: 11.5, label: "Kid 3′6″", head: 1 / 5.8 },
+  person: { height: 69, width: 18, label: "Person 5' 9\"", head: 1 / 7.5 },
+  kid: { height: 42, width: 11.5, label: "Kid 3' 6\"", head: 1 / 5.8 },
 } as const;
 /** Clear space between the build and the figure, in inches. */
 export const FIGURE_GAP = 10;

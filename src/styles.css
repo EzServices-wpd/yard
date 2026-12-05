@@ -578,9 +578,9 @@
 }
 /* 2B: mono is for measurements only. */
 .yard-measure { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-/* A card's size on one line: 12px mono at normal tracking, with slightly tight spaces. */
+/* A card's size on one line: 13px mono (the site-sizes.py floor) at normal tracking, with slightly tight spaces. */
 .yard-measure-fit { font-size: 13px; letter-spacing: 0; word-spacing: -0.25em; }
-/* Under 375px the narrowest card is ~203px of text: tighter letters keep a 31-character size inside it, still 12px. */
+/* Under 375px the narrowest card is ~203px of text: tighter letters keep a 31-character size inside it, still 13px. */
 @media (max-width: 374.98px) { .yard-measure-fit { letter-spacing: -0.05em; } }
 /* 2B: counts and step numbers stay in the text face, with figures that line up. */
 .yard-num { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }

@@ -766,7 +766,7 @@ function Segmented({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
-function Inch({ label, value, onChange, onCommit, unit = "″", hint, field }: { label: string; value: string; onChange: (v: string) => void; onCommit?: () => void; unit?: string; hint?: string; field?: string }) {
+function Inch({ label, value, onChange, onCommit, unit = '"', hint, field }: { label: string; value: string; onChange: (v: string) => void; onCommit?: () => void; unit?: string; hint?: string; field?: string }) {
   const [text, setText] = useState(value);
   const [focus, setFocus] = useState(false);
   useEffect(() => {

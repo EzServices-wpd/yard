@@ -6,7 +6,7 @@ export function NotFound() {
   return (
     <SiteChrome>
       <main className="mx-auto max-w-xl px-4 pb-20 pt-14 text-center">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-muted">404</p>
+        <p className="text-sm font-medium text-ink-muted">404</p>
         <h1 className="mt-3 font-display text-4xl tracking-tight text-ink">That page isn't here</h1>
         <p className="mt-3 text-ink-muted">But your next build can be. Type what you want and Yard works it out.</p>
         <form action="/workspace" method="get" className="mt-6 flex gap-2">
