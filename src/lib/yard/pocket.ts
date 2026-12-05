@@ -296,7 +296,29 @@ export function fitPocketAsk(
   else delete unit.rightBay;
 
   const clr = clearancesAt(walls, unit);
-  return { spec: { walls, unit, leftClear: clr.leftClear, rightClear: clr.rightClear }, note: notes.join(" ") || null };
+  // The note is the final unit, not the size that was asked for. A side that meets the wall
+  // cannot also say the clamped depth "stays in the hole".
+  const note = pocketFitNote(notes.join(" "), unit, clr);
+  return { spec: { walls, unit, leftClear: clr.leftClear, rightClear: clr.rightClear }, note: note || null };
+}
+
+/**
+ * One fit sentence after the unit is seated. Side clearance and any clamp share these
+ * final inches. A unit that meets a wall does not also claim it stays in the hole.
+ */
+export function pocketFitNote(
+  clamp: string,
+  unit: { width: number },
+  clr: { leftClear: number; rightClear: number; opening: number },
+): string {
+  const collides = clr.leftClear < 0.2 || clr.rightClear < 0.2;
+  if (!collides) return clamp.trim();
+  const fit = clamp
+    .replace(/, so it stays in the hole\./g, ".")
+    .replace(/ and stays in the .+? hole\./g, ".");
+  const hit = `The unit is ${inch(unit.width)}" wide with left clearance ${inch(clr.leftClear)}" · right clearance ${inch(clr.rightClear)}" · opening ${inch(clr.opening)}" at the front, so it meets a side wall. Narrow it to leave a scribe gap.`;
+  if (fit.startsWith(hit)) return fit.trim();
+  return (fit ? `${hit} ${fit}` : hit).trim();
 }
 
 /** Upper shelf widths along the back. Absent bays split the opening. */
@@ -442,11 +464,10 @@ export function buildPocket(spec: PocketSpec, prompt = ""): YardProject {
     "Adjustable shelves on pins. Large doors. Mirror over the knee. Guidance only — confirm studs and plumbing before you cut.",
   ];
 
-  if (spec.clampNote) notes.unshift(spec.clampNote);
-  // A 1/4" scribe gap each side is normal; less than that and the unit hits a wall.
-  if (clr.leftClear < 0.2 || clr.rightClear < 0.2) {
-    notes.unshift("CRITICAL: the unit collides with a side wall at this depth. Pull the unit shallower or narrow it.");
-  }
+  // Same sentence fitPocketAsk stored, recomputed from the clearances just measured so a
+  // spec that skipped that pass still cannot warn about depth and then say the depth fits.
+  const fit = pocketFitNote(spec.clampNote ?? "", unit, clr);
+  if (fit) notes.unshift(fit);
 
   return {
     id: createId("proj"),
