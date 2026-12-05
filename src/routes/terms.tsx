@@ -14,6 +14,7 @@ export const Route = createFileRoute("/terms")({
       },
       { property: "og:description", content: "The terms for using Yard." },
       { property: "og:title", content: "Terms · Yard" },
+      { name: "twitter:title", content: "Terms · Yard" },
       { property: "og:url", content: `https://${host}/terms` },
     ],
     links: [{ rel: "canonical", href: `https://${host}/terms` }],
@@ -31,7 +32,7 @@ function TermsPage() {
   return (
     <SiteChrome active="terms">
       <main className="mx-auto max-w-2xl px-4 pb-20 pt-10 sm:pt-14">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-muted">Terms</p>
+        <p className="text-sm font-medium text-ink-muted">Terms</p>
         <h1 className="mt-3 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl">Terms of Use</h1>
         <p className="mt-4 text-sm text-ink-muted">Last updated 14 Oct 2026.</p>
         <div className="mt-8 space-y-8 text-base leading-relaxed text-ink-muted">
