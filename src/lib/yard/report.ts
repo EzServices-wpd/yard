@@ -1775,12 +1775,47 @@ function wholeItemsUncut(project: YardProject, plan: BuildPlan): BuildPlan {
   };
 }
 
+/**
+ * A recipe's food surface keeps the steps and Buy its parts make, and takes the food-contact rules on top: Type II glue,
+ * no screws or nails, sanded flat and oiled food-safe. Wording about predrilling, a square frame or fastening later parts
+ * to a lone board comes out, because nothing on a board is screwed.
+ */
+function foodRecipeFinish(project: YardProject, plan: BuildPlan): BuildPlan {
+  const solo = project.panels.filter((p) => !/\b(?:foot|feet|glides?)\b/i.test(p.name)).length <= 1;
+  const clean = (t: string) => t.replace(/\s*Predrill near the ends[^.]*\.(?:[^.]*split\.)?/g, "").replace(/\s*Board ends split\. Predrill\.?/g, "").replace(/ and that the frame is square/g, "").replace(/\s*It is the base the next parts fasten to\./g, "").trim();
+  // A lone board is set flat on the bench: it is not set into the floor, fastened to anything, or the base of later parts.
+  const lone = (s: { title: string; description: string }) => (solo && /^Set the\b/.test(s.title) ? `${s.title} flat on the work surface.${/Where:.*$/.exec(s.description)?.[0] ? ` ${/Where:.*$/.exec(s.description)![0]}` : ""}` : s.description);
+  const keep = plan.instructions.map((s) => ({ ...s, description: clean(lone(s)), tips: s.tips ? clean(s.tips) : s.tips }));
+  const noMetal = "No screws or nails: metal dulls knives and traps food.";
+  const glued = keep.findIndex((s) => /glue/i.test(`${s.title} ${s.description}`));
+  // Several pieces and no glue step: they are glued edge to edge, never screwed.
+  const loose = glued < 0 && plan.cutList.reduce((n, c) => n + c.quantity, 0) > 1;
+  const at = glued >= 0 || loose ? (glued >= 0 ? glued : keep.length) : -1;
+  const built = keep.map((s, i) => (i === at ? { ...s, description: `${s.description} Use food-safe wood glue (Type II). ${noMetal}` } : s));
+  if (loose) {
+    const check = built.findIndex((s) => /^Check it sits flat/.test(s.title));
+    built.splice(check < 0 ? built.length : check, 0, { step: 0, title: "Glue up the board", description: `Spread food-safe wood glue (Type II) along the mating edges, clamp the pieces flat with the faces flush, and let it cure overnight. ${noMetal}`, partsUsed: [] as string[], tips: undefined, plate: undefined } as (typeof built)[number]);
+  }
+  const steps = [
+    ...built,
+    { step: 0, title: "Flatten and sand", description: `Scrape off the squeeze-out, plane or sand both faces flat, ease every edge, and sand to 220 grit.${at < 0 ? ` ${noMetal}` : ""}`, partsUsed: [] },
+    { step: 0, title: "Finish with a food-safe oil", description: "Wipe on food-grade mineral oil or board butter, let it soak in, wipe off the excess, and repeat until it stops soaking in. No varnish or stain on a food surface.", partsUsed: [] },
+  ].map((s, i) => ({ ...s, step: i + 1 }));
+  const bom = plan.bom.filter((b) => !/screw|nail|bracket|backer|stain|varnish|polyurethane|sealer/i.test(b.name));
+  if (!bom.some((b) => /mineral oil|board butter/i.test(b.name))) bom.push({ name: "Food-safe mineral oil", quantity: 1, unit: "bottle", searchQuery: "food grade mineral oil cutting board", estimatedCost: 8.98 });
+  const glue = bom.find((b) => b.catalogId === "glue");
+  if (glue) Object.assign(glue, { name: "Wood glue (food-safe, Type II)", searchQuery: "titebond II wood glue" });
+  else if (loose) bom.push({ name: "Wood glue (food-safe, Type II)", quantity: 1, unit: "bottle", catalogId: "glue", searchQuery: "titebond II wood glue", estimatedCost: 4.98 });
+  return { ...plan, instructions: steps, bom };
+}
+
 function buildPlanOuter(project: YardProject): BuildPlan {
   // A recipe build's Buy and steps come from its parts, the same plan body as any other build.
   // The food-surface rewrite below is for engine builds. It does not replace a recipe's plan.
   if (project.id.startsWith("recipe-")) {
     const prompt = foodPlanPrompt(project);
-    return buildPlanBody(prompt === (project.prompt ?? "") ? project : { ...project, prompt });
+    const food = !project.displayOnly && FOOD_SURFACE.test(`${project.prompt ?? ""} ${project.name}`);
+    return buildPlanBody(prompt === (project.prompt ?? "") ? project : { ...project, prompt }, food ? foodRecipeFinish : undefined);
   }
   if (!project.displayOnly && FOOD_SURFACE.test(`${project.prompt ?? ""} ${project.name}`)) {
     // Hardwood unless a species was typed: the board is planned under that species' stock.

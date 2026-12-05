@@ -34,6 +34,11 @@ export function foodPlanPrompt(project: FoodProject): string {
   if (!uses(/^lumber-[24]x/)) q = q.replace(/\b[24]\s*[x×]\s*\d+\b/gi, " ");
   q = q.replace(/\s+/g, " ").trim();
   const hardwood = [...ids].some((id) => id === FOOD_BOARD || /^lumber-1x/.test(id));
-  if (hardwood && !namedLumberFromPrompt(q)) q = `maple ${q}`.trim();
+  if (hardwood) {
+    // A hardwood food board is planned from its species and its name. Other stock words in the prompt (pvc, lego, a sheet
+    // the parts are not cut from) would otherwise make the plan read the build as that stock with a maple lining.
+    const species = namedLumberFromPrompt(q);
+    q = `${species ? species.display.toLowerCase() : "maple"} ${project.name ?? ""}`.trim();
+  }
   return q;
 }

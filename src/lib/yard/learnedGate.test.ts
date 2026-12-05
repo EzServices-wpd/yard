@@ -252,11 +252,16 @@ it("a food-contact board's Buy and steps come from its parts, in hardwood, not p
   const plan = buildPlan(built.project);
   for (const id of built.project.panels.map((p) => p.materialId)) assert.doesNotMatch(id, /^(?:plywood-|lumber-[24]x)/);
   const text = JSON.stringify([plan.instructions, plan.bom, plan.cutList]);
-  assert.doesNotMatch(text, /plywood|2×4|2x4|mineral oil/i);
+  assert.doesNotMatch(text, /plywood|2×4|2x4/i);
+  assert.match(text, /food-safe oil/i);
+  assert.match(text, /Type II/);
+  assert.doesNotMatch(text.replace(/No screws or nails/g, ""), /screw|predrill|frame is square/i);
   assert.match(text, /Maple/);
   assert.match(text, /Board strip/);
   assert.ok(built.project.panels.some((p) => p.name === "Foot"), "the recipe's foot stays a part");
-  assert.ok(!plan.instructions.some((s) => s.title === "Glue up the board"));
+  // Four loose strips and no glue step of their own: they are glued edge to edge before the sanding and oil.
+  const titles = plan.instructions.map((s) => s.title);
+  assert.ok(titles.indexOf("Glue up the board") > titles.indexOf("Cut the Maple 1×2") && titles.indexOf("Glue up the board") < titles.indexOf("Flatten and sand"), titles.join(" | "));
 });
 
 it("a tall single pedestal gets a foot spreading both ways, and a gnomon is a triangle", async () => {

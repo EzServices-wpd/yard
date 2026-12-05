@@ -139,8 +139,10 @@ function stockFor(prompt: string, recipe: Recipe, override?: string) {
   // A food surface takes plywood or framing only when the recipe or a part names that stock.
   // A typed "plywood" or "2x4", or the sheet default, is not the part's stock.
   const food = foodSurfaceText(prompt, recipe.title, recipe.key);
-  const framing = !!ok && FRAMING_STOCK.test(ok.id);
+  const framing = !!ok && (FRAMING_STOCK.test(ok.id) || /^pvc-/.test(ok.id));
   const named = !!ok && (recipe.stock === ok.id || recipe.sheet === ok.id || recipe.parts.some((p) => p.stock === ok!.id));
+  // Said out loud: the typed plywood or framing is not what a food surface is cut from, and the plan says so.
+  const swapped = food && framing && !named && ok ? `A ${recipe.title.toLowerCase()} is cut from hardwood boards, so this is built from hardwood boards instead of the ${ok.name} you typed: ${/^pvc-/.test(ok.id) ? "plastic pipe is not a food-safe surface" : ok.formFactor === "sheet" ? "the glue and cores in sheet goods are not food-safe" : "framing lumber is not sold as food-safe"}.` : null;
   if (food && framing && !named) ok = null;
   return {
     member: ok?.id ?? recipe.stock ?? (food ? FOOD_BOARD : "lumber-2x4-8"),
@@ -150,6 +152,7 @@ function stockFor(prompt: string, recipe: Recipe, override?: string) {
     // Craft stock builds every part; real stock leaves structural sections alone.
     all: !!ok && craft,
     food,
+    swapped,
     refused: refused ? `${refused.name} can't carry a ${recipe.title.toLowerCase()} this size; it is built in its real stock.` : null,
   };
 }
@@ -1810,7 +1813,7 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
     panels,
     // The stock it is mostly made of (by cut volume), so a plywood wheel on 2x4 posts never reads "2x4".
     primaryMaterialId: mainStock(panels) ?? stock.member,
-    notes: [...rowNotes, ...sized, ...wide, ...(footed ? [`Feet run the full ${fmtIn(size.depth)} depth under each upright so it can't tip.`] : []), `${recipe.title}${counted.length ? `, ${counted.join(", ")}` : ""}: built from its defining parts (${[...new Set(recipe.parts.map((p) => p.role))].join(", ")}).`, ...(recipe.wall ? recipe.notes : recipe.notes.map((n) => n.replace(/\bfootprint\b/gi, "base size"))), ...moving, ...(stock.craft ? ["Glue the joints."] : []), ...(stock.refused ? [stock.refused] : []), ...(recipe.outdoor ? outdoorNoteForStock(panels, prompt, recipe.title) : [])],
+    notes: [...rowNotes, ...sized, ...wide, ...(footed ? [`Feet run the full ${fmtIn(size.depth)} depth under each upright so it can't tip.`] : []), `${recipe.title}${counted.length ? `, ${counted.join(", ")}` : ""}: built from its defining parts (${[...new Set(recipe.parts.map((p) => p.role))].join(", ")}).`, ...(recipe.wall ? recipe.notes : recipe.notes.map((n) => n.replace(/\bfootprint\b/gi, "base size"))), ...moving, ...(stock.craft ? ["Glue the joints."] : []), ...(stock.refused ? [stock.refused] : []), ...(stock.swapped ? [stock.swapped] : []), ...(recipe.outdoor ? outdoorNoteForStock(panels, prompt, recipe.title) : [])],
     sizedByBuilder: true,
     ...(cardNote ? { cardNote } : {}),
     assumptions: { load: "light", units: "inches", installMode: recipe.wall ? "wall" : "freestanding", wallType: "wood_stud" },

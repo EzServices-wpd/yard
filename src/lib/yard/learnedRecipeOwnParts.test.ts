@@ -33,7 +33,10 @@ function assertOwnParts(prompt: string, recipe: Recipe) {
   }
   const text = JSON.stringify({ bom: plan.bom, steps: plan.instructions, notes: project.notes });
   assert.doesNotMatch(text, CANNED, `${prompt}: canned glue-up`);
-  assert.ok(!plan.bom.some((b) => /mineral oil/i.test(b.name)), `${prompt}: oil no part is cut from`);
+  assert.ok(plan.bom.some((b) => /mineral oil/i.test(b.name)), `${prompt}: a food surface is finished food-safe`);
+  assert.ok(plan.bom.some((b) => /Type II/.test(b.name)), `${prompt}: food-safe glue`);
+  assert.ok(plan.instructions.some((s) => /food-safe oil/i.test(s.title)), `${prompt}: finish step`);
+  assert.doesNotMatch(JSON.stringify(plan.instructions).replace(/No screws or nails/g, ""), /predrill|screw|frame is square|next parts fasten/i, `${prompt}: nothing on a board is screwed`);
   assert.ok(!plan.bom.some((b) => /plywood|2×4 Stud|2x4/i.test(b.name)), `${prompt} Buy: ${plan.bom.map((b) => b.name).join(", ")}`);
   assert.match(plan.cutList.map((c) => c.name).join(" "), /Board/);
   const glue = plan.instructions.find((s) => /glue/i.test(s.title));
@@ -46,7 +49,8 @@ test("plywood cutting board buys and glues its own hardwood, not a plywood 2×4 
   assert.equal(p.id, "recipe-cutting-board");
   assert.deepEqual(p.panels.map((x) => x.materialId), ["lumber-1x4-8"]);
   assert.ok(plan.bom.some((b) => b.name === "Maple 1×4"));
-  assert.ok(!plan.bom.some((b) => /plywood|2×4|mineral oil/i.test(b.name)));
+  assert.ok(!plan.bom.some((b) => /plywood|2×4/i.test(b.name)));
+  assert.match((p.notes ?? []).join(" "), /instead of the .* you typed/);
   assert.ok(!plan.instructions.some((s) => s.title === "Glue up the board"));
   const glue = plan.instructions.find((s) => /glue/i.test(s.title));
   assert.match(glue?.description ?? "", /Board \(4 boards/);
@@ -79,4 +83,14 @@ test("five novel learned food surfaces, a synonym, and a near-miss", () => {
   const knifePlan = buildPlan(knife);
   assert.equal(knifePlan.totals.estCostUsd, 78.94);
   assert.ok(knifePlan.bom.some((b) => /plywood/i.test(b.name)));
+});
+
+test("a typed stock a food surface is not cut from is said out loud, and the Buy names the stock the parts use", () => {
+  for (const prompt of ["plywood cutting board", "2x4 cutting board", "cutting board from pvc", "lego cutting board"]) {
+    const p = generateFromPrompt(prompt);
+    const plan = buildPlan(p);
+    assert.ok(plan.bom.some((b) => b.name === "Maple 1×4" && b.quantity > 0), `${prompt}: ${plan.bom.map((b) => `${b.quantity} ${b.name}`).join(", ")}`);
+    assert.ok(!plan.bom.some((b) => b.quantity <= 0), `${prompt}: no empty Buy row`);
+    if (!/lego/.test(prompt)) assert.match((p.notes ?? []).join(" "), /instead of the .* you typed/, prompt);
+  }
 });
