@@ -10,8 +10,10 @@ export const Route = createFileRoute("/plans/$slug")({
   loader: async ({ params }) => {
     const page = planBySlug(params.slug);
     if (!page) throw notFound();
-    const { planPageData } = await import("@/lib/yard/planPageData");
-    return { page, data: planPageData(page.prompt) };
+    const [{ planPageData }, { fmtDimsWHD }] = await Promise.all([import("@/lib/yard/planPageData"), import("@/lib/yard/pdfFormat")]);
+    const data = planPageData(page.prompt);
+    // The header size in the PDF's format (31 1/2" W × 78" H × 16" D). Formatted here so the page chunk stays light.
+    return { page, data, dims: fmtDimsWHD(data.overall.width, data.overall.height, data.overall.depth) };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return {};
@@ -31,16 +33,16 @@ export const Route = createFileRoute("/plans/$slug")({
 });
 
 function PlanRoute() {
-  const { page, data } = Route.useLoaderData();
+  const { page, data, dims } = Route.useLoaderData();
   const o = data.overall;
   return (
     <SiteChrome active="ideas">
       <main className="mx-auto max-w-3xl px-4 pb-20 pt-10 sm:pt-14">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-muted">Free plan</p>
+        <p className="text-sm font-medium text-ink-muted">Free plan</p>
         <h1 className="mt-3 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl">{page.name}</h1>
-        <p className="mt-2 font-mono text-sm text-ink">{o.width}″ W × {o.height}″ H × {o.depth}″ D · {data.pieces} cut pieces · Buy list ~${data.buyUsd.toLocaleString("en-US")}</p>
+        <p className="mt-2 font-mono text-sm text-ink">{dims} · {data.pieces} cut pieces · Buy list ~${data.buyUsd.toLocaleString("en-US")}</p>
         <p className="mt-3 text-base text-ink-muted">{page.blurb}</p>
-        <p className="mt-1 text-sm italic text-ink-muted">{TAGLINE}</p>
+        <p className="mt-1 text-sm text-ink-muted">{TAGLINE}</p>
         <div role="img" aria-label={`Yard model of the ${page.name.toLowerCase()}`} className="yard-sheet mt-6 aspect-[4/3] w-full overflow-hidden rounded-xl border border-rule bg-paper" dangerouslySetInnerHTML={{ __html: data.svg }} />
         <div className="mt-4 flex flex-wrap gap-3">
           <Link to="/workspace" search={{ q: page.prompt }} className="rounded-full bg-ink px-4 py-2 text-sm text-paper max-lg:inline-flex max-lg:min-h-11 max-lg:items-center">Open the 3D model</Link>

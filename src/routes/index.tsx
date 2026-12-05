@@ -251,7 +251,7 @@ function LandingPage() {
           <p className="mt-5 max-w-xl text-balance text-base leading-relaxed text-ink sm:text-lg">
             Plywood or popsicle sticks, PVC or cardboard. One real model. Every part, cut and step.
           </p>
-          <p className="mt-1 text-base italic text-ink">{TAGLINE}</p>
+          <p className="mt-1 text-base text-ink-muted">{TAGLINE}</p>
 
           <form
             className="mt-9 w-full max-w-2xl"
@@ -265,7 +265,7 @@ function LandingPage() {
               What do you want to build?
             </label>
             {/* 4B: no outline and no resting shadow; a lighter fill, and the shadow only while typing. */}
-            <div className="flex flex-col gap-2 rounded-2xl bg-[var(--yard-fill)] p-2 transition-shadow duration-150 focus-within:shadow-[0_1px_0_rgba(0,0,0,0.02),0_12px_32px_-18px_rgba(18,16,14,0.3)] focus-within:ring-2 focus-within:ring-ink/20 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-2 rounded-xl bg-[var(--yard-fill)] p-2 transition-shadow duration-150 focus-within:shadow-[0_1px_0_rgba(0,0,0,0.02),0_12px_32px_-18px_rgba(18,16,14,0.3)] focus-within:ring-2 focus-within:ring-ink/20 sm:flex-row sm:items-center">
               <input
                 id="dream"
                 value={prompt}
@@ -277,7 +277,7 @@ function LandingPage() {
               />
               <button
                 type="submit"
-                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-ink px-6 text-sm font-medium text-paper transition-transform duration-150 ease-out active:scale-[0.96]"
+                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-lg bg-ink px-6 text-sm font-medium text-paper transition-transform duration-150 ease-out active:scale-[0.96]"
               >
                 Build this
                 <ArrowRight className="size-4" />
@@ -390,7 +390,7 @@ function LandingPage() {
                       {shows[h.id]!.pieces} cut pieces · Buy list ~${shows[h.id]!.buyUsd.toLocaleString("en-US")}
                     </span>
                   ) : null}
-                  <span className="mt-1 text-[13px] italic leading-snug text-ink">{SHOWCASE_CAPTION}</span>
+                  <span className="mt-1 text-[13px] leading-snug text-ink-muted">{SHOWCASE_CAPTION}</span>
                 </div>
               </button>
             ))}
@@ -577,7 +577,7 @@ function PlanStrip({ plan, art, onOpen }: { plan: HomePlan; art?: string; onOpen
             <button
               type="button"
               onClick={onOpen}
-              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-medium text-paper transition-transform duration-150 ease-out active:scale-[0.96] lg:min-h-9"
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-ink px-5 text-sm font-medium text-paper transition-transform duration-150 ease-out active:scale-[0.96] lg:min-h-9"
             >
               Build this
               <ArrowRight className="size-4" />

@@ -33,7 +33,7 @@ export function IdeaDrawing({ drawing, title, eager = false }: { drawing: Drawin
     return observe(el);
   }, [drawing]);
   return (
-    <div ref={ref} className="idea-ink relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-[rgb(247,244,238)]">
+    <div ref={ref} className="idea-ink relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[rgb(247,244,238)]">
       {drawing ? (
         <>
           <img src={drawing.src} alt="" aria-hidden width={drawing.w} height={drawing.h} loading={eager ? "eager" : "lazy"} decoding="async" className="idea-pencil absolute inset-0 size-full object-contain" />
