@@ -13,7 +13,7 @@ import { inchFrac } from "./inchText";
 import { partThickness, stockThickness } from "./stockThickness";
 import { seatThickness } from "./weekendStockHonesty";
 import type { Panel, YardProject } from "./types";
-import { peelStockThickness } from "./stockThicknessRead";
+import { peelStockThickness, typedStockThickness } from "./stockThicknessRead";
 
 export { peelStockThickness } from "./stockThicknessRead";
 
@@ -231,6 +231,17 @@ function applyThickness(project: YardProject, thick: number): YardProject {
   return { ...project, notes, panels: seatThickness(was, now) };
 }
 
+/** A third number read as board thickness says so, and says how thick the top really is. */
+function boardThicknessNote(project: YardProject, thick: number): string {
+  const seat = project.panels.find((p) => /^(?:top|seat|desktop)$/i.test(p.name) || p.type === "top");
+  const word = seat && /seat/i.test(seat.name) ? "seat" : "top";
+  const built = seat ? Math.min(seat.size.width, seat.size.height, seat.size.depth) : null;
+  // Only a top that is one piece of its stock is named; a stacked top says nothing about its thickness.
+  const stock = seat ? stockThickness(seat.materialId) : null;
+  const real = built != null && stock != null && Math.abs(built - stock) < 0.06 ? built : null;
+  return `Read ${inchFrac(thick)}" as board thickness, not height.${real ? ` The ${word} is ${inchFrac(real)}" thick.` : ""}`;
+}
+
 /** The ask, applied to the build that was just made. Parts change first; one note says what could not. */
 export function applyTypedAsk(project: YardProject, prompt: string): YardProject {
   const section = sectionAsk(prompt);
@@ -242,6 +253,8 @@ export function applyTypedAsk(project: YardProject, prompt: string): YardProject
   const next = thick && !leggedFrame ? applyThickness(sectioned.project, thick) : sectioned.project;
   const notes = [...(next.notes ?? [])];
   if (sectioned.note && !notes.some((n) => n === sectioned.note)) notes.push(sectioned.note);
+  const frameThick = leggedFrame ? (thick ?? typedStockThickness(prompt)) : null;
+  if (frameThick) notes.push(boardThicknessNote(next, frameThick));
   const missing = materialNote(next, prompt);
   if (missing) notes.push(missing);
   return notes.length === (next.notes ?? []).length ? next : { ...next, notes };

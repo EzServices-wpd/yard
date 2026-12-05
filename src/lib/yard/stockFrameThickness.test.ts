@@ -56,4 +56,35 @@ describe("stock thickness on a frame is not an axis", () => {
     assert.equal(tray.aprons.length, 0);
     assert.doesNotMatch(tray.p.name, /table/i);
   });
+
+  it("the invented height says it is assumed, and the thickness is read back with the real top thickness", () => {
+    for (const q of ["coffee table 40 x 20 x 1.5", "cocktail table 40 x 20 x 1.5", "side table 18 x 18 x 1", "dining table 72 x 36 x 1.5"]) {
+      const got = frame(q);
+      const notes = got.p.notes ?? [];
+      assert.ok(notes.some((n) => /^Assumed [\d ./]+" tall — type a height to lock it\.$/.test(n)), `${q}: ${notes.join(" | ")}`);
+      assert.match(headerTitle(got.p), /\(H assumed\)/, q);
+      const read = notes.find((n) => /as board thickness, not height/.test(n));
+      assert.ok(read, `${q}: ${notes.join(" | ")}`);
+      assert.match(read!, /The top is 3\/4" thick\.$/, read);
+      assert.ok(near(got.top!.size.height, 0.75), JSON.stringify(got.top!.size));
+    }
+    const bench = frame("bench 48 x 14 x 1.5");
+    assert.ok((bench.p.notes ?? []).some((n) => /^Read 1 1\/2" as board thickness, not height\. The seat is 3\/4" thick\.$/.test(n)));
+  });
+
+  it("a stacked top names no thickness, and a true height or a plain table says no thickness note", () => {
+    const ottoman = frame("ottoman 30 x 20 x 1.5");
+    assert.ok((ottoman.p.notes ?? []).some((n) => /^Read 1 1\/2" as board thickness, not height\.$/.test(n)), (ottoman.p.notes ?? []).join(" | "));
+    for (const q of ["table 40 x 20 x 18", "coffee table 40 x 20", "bench 48 x 14 x 17", "desk 48 x 24 x 1.5"]) {
+      assert.ok(!(frame(q).p.notes ?? []).some((n) => /as board thickness/.test(n)), q);
+    }
+  });
+
+  it("inch marks and a stacked 1.5 read the same: assumed height and a thickness note", () => {
+    const got = frame('coffee table 40" x 20" x 1.5"');
+    const notes = got.p.notes ?? [];
+    assert.ok(notes.some((n) => /^Assumed [\d ./]+" tall — type a height to lock it\.$/.test(n)), notes.join(" | "));
+    assert.ok(notes.some((n) => /^Read 1 1\/2" as board thickness, not height\. The top is 3\/4" thick\.$/.test(n)), notes.join(" | "));
+    assert.match(headerTitle(got.p), /\(H assumed\)/);
+  });
 });
