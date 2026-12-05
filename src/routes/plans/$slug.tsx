@@ -2,6 +2,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { SiteChrome } from "@/components/site/chrome";
 import { planBySlug, TAGLINE } from "@/lib/yard/plans";
 import { planHead } from "@/lib/planHead";
+import { cutSize, formatSizeLabelled } from "@/lib/ideas/size";
 
 const host = (import.meta.env.VITE_PUBLIC_HOSTNAME as string | undefined) || "yard.wiki";
 
@@ -11,10 +12,8 @@ export const Route = createFileRoute("/plans/$slug")({
   loader: async ({ params }) => {
     const page = planBySlug(params.slug);
     if (!page) throw notFound();
-    const [{ planPageData }, { fmtDimsWHD }] = await Promise.all([import("@/lib/yard/planPageData"), import("@/lib/yard/pdfFormat")]);
-    const data = planPageData(page.prompt);
-    // The header size in the PDF's format (31 1/2" W × 78" H × 16" D). Formatted here so the page chunk stays light.
-    return { page, data, dims: fmtDimsWHD(data.overall.width, data.overall.height, data.overall.depth) };
+    const { planPageData } = await import("@/lib/yard/planPageData");
+    return { page, data: planPageData(page.prompt) };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return {};
@@ -33,14 +32,14 @@ export const Route = createFileRoute("/plans/$slug")({
 });
 
 function PlanRoute() {
-  const { page, data, dims } = Route.useLoaderData();
+  const { page, data } = Route.useLoaderData();
   const o = data.overall;
   return (
     <SiteChrome active="ideas">
       <main className="mx-auto max-w-3xl px-4 pb-20 pt-10 sm:pt-14">
         <p className="text-sm font-medium text-ink-muted">Free plan</p>
         <h1 className="mt-3 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl">{page.name}</h1>
-        <p className="mt-2 font-mono text-sm text-ink">{dims} · {data.pieces} cut pieces · Buy list ~${data.buyUsd.toLocaleString("en-US")}</p>
+        <p className="mt-2 font-mono text-sm text-ink">{formatSizeLabelled(o)} · {data.pieces} cut pieces · Buy list ~${data.buyUsd.toLocaleString("en-US")}</p>
         <p className="mt-3 text-base text-ink-muted">{page.blurb}</p>
         <p className="mt-1 text-sm text-ink-muted">{TAGLINE}</p>
         <div role="img" aria-label={`Yard model of the ${page.name.toLowerCase()}`} className="yard-sheet mt-6 aspect-[4/3] w-full overflow-hidden rounded-xl border border-rule bg-paper" dangerouslySetInnerHTML={{ __html: data.svg }} />
@@ -50,7 +49,7 @@ function PlanRoute() {
         </div>
         <h2 className="mt-10 font-display text-2xl text-ink">Cut list</h2>
         <ul className="mt-3 space-y-1 font-mono text-sm text-ink">
-          {data.cuts.map((c, i) => <li key={i}>{c.n} × {c.name} · {c.size} · {c.material}</li>)}
+          {data.cuts.map((c, i) => <li key={i}>{c.n} × {c.name} · {cutSize(c.size)} · {c.material}</li>)}
         </ul>
         <h2 className="mt-10 font-display text-2xl text-ink">Questions</h2>
         <dl className="mt-3 space-y-4">

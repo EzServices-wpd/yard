@@ -50,9 +50,9 @@ const WEEKEND = CHIPS.filter((d) => d.group === "weekend");
 
 /** One class row for every build: sheet, board, round, pipe, craft stick, card. A chip names the class, not a brand. */
 const STOCKS = [
-  { id: "sheet", label: "¾″ plywood", say: "¾″ plywood", append: "from 3/4 plywood" },
+  { id: "sheet", label: '3/4" plywood', say: '3/4" plywood', append: "from 3/4 plywood" },
   { id: "board", label: "2×4 lumber", say: "2×4 lumber", append: "from 2x4" },
-  { id: "round", label: "½″ dowel", say: "½″ dowel", append: "from 1/2 inch dowel" },
+  { id: "round", label: '1/2" dowel', say: '1/2" dowel', append: "from 1/2 inch dowel" },
   { id: "pipe", label: "PVC pipe", say: "PVC pipe", append: "from 3/4 inch PVC" },
   { id: "stick", label: "Popsicle sticks", say: "popsicle sticks", append: "from popsicle sticks" },
   { id: "card", label: "Cardboard", say: "cardboard", append: "from cardboard" },
@@ -82,8 +82,8 @@ const PIECES = [
   },
   {
     id: "desk",
-    label: "60″ desk",
-    note: "24″ knee",
+    label: '60" desk',
+    note: '24" knee',
     prompt: "desk 60 inches wide by 30 deep by 29 high with drawers and 24 inch knee space",
     caption: "Drawers plus roomy knee space",
   },

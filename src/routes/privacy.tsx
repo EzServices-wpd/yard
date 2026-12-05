@@ -37,7 +37,7 @@ function PrivacyPage() {
   return (
     <SiteChrome active="privacy">
       <main className="mx-auto max-w-2xl px-4 pb-20 pt-10 sm:pt-14">
-        <p className="text-xs font-medium uppercase tracking-[0.18em] text-ink-muted">Privacy</p>
+        <p className="text-sm font-medium text-ink-muted">Privacy</p>
         <h1 className="mt-3 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl">
           Privacy Policy
         </h1>
