@@ -15,7 +15,8 @@ import { CATALOG_BY_ID, FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { pricedBoardId } from "./pricedStock";
 import { boxGap, projectBoxes, CONTACT_GAP } from "./contact";
 import { detectMaterial, isWireStock } from "./promptHelpers";
-import { promptTypedSheet } from "./namedLumberSpecies";
+import { namedLumberFromPrompt, promptTypedSheet } from "./namedLumberSpecies";
+import { FOOD_BOARD, FRAMING_STOCK, foodPlanPrompt, foodSurfaceText } from "./foodSurface";
 import { findRecipe, lastParseProblem, normalizeNoun, parseRecipe, rememberRecipe, type Recipe, type RecipePart } from "./recipes";
 import type { Panel, PanelType, YardProject } from "./types";
 import { isOutdoorPrompt } from "./outdoor";
@@ -135,15 +136,40 @@ function stockFor(prompt: string, recipe: Recipe, override?: string) {
   const big = Math.max(recipe.size.width, recipe.size.height, recipe.size.depth) > 48;
   const refused = craft && !recipe.craftSize && big ? ok : null;
   if (refused) ok = null;
+  // A food surface takes plywood or framing only when the recipe or a part names that stock.
+  // A typed "plywood" or "2x4", or the sheet default, is not the part's stock.
+  const food = foodSurfaceText(prompt, recipe.title, recipe.key);
+  const framing = !!ok && (FRAMING_STOCK.test(ok.id) || /^pvc-/.test(ok.id));
+  const named = !!ok && (recipe.stock === ok.id || recipe.sheet === ok.id || recipe.parts.some((p) => p.stock === ok!.id));
+  // Said out loud: the typed plywood or framing is not what a food surface is cut from, and the plan says so.
+  const swapped = food && framing && !named && ok ? `A ${recipe.title.toLowerCase()} is cut from hardwood boards, so this is built from hardwood boards instead of the ${ok.name} you typed: ${/^pvc-/.test(ok.id) ? "plastic pipe is not a food-safe surface" : ok.formFactor === "sheet" ? "the glue and cores in sheet goods are not food-safe" : "framing lumber is not sold as food-safe"}.` : null;
+  if (food && framing && !named) ok = null;
   return {
-    member: ok?.id ?? recipe.stock ?? "lumber-2x4-8",
-    sheet: ok?.id ?? recipe.sheet ?? recipe.stock ?? "plywood-3-4-4x8",
+    member: ok?.id ?? recipe.stock ?? (food ? FOOD_BOARD : "lumber-2x4-8"),
+    sheet: ok?.id ?? recipe.sheet ?? recipe.stock ?? (food ? FOOD_BOARD : "plywood-3-4-4x8"),
     craft: !!ok && craft,
     typed: !!ok,
     // Craft stock builds every part; real stock leaves structural sections alone.
     all: !!ok && craft,
+    food,
+    swapped,
     refused: refused ? `${refused.name} can't carry a ${recipe.title.toLowerCase()} this size; it is built in its real stock.` : null,
   };
+}
+
+/** Stock a part itself names. The recipe's stock counts; a prompt word does not. */
+function partOwnStock(recipe: Recipe, part: RecipePart | undefined): string | undefined {
+  if (!part) return undefined;
+  return part.stock || (part.kind === "member" ? recipe.stock : recipe.sheet || recipe.stock);
+}
+
+/**
+ * An unstocked food-surface part is a hardwood board. Plywood and framing stay only when this part,
+ * or the recipe, names them.
+ */
+function foodBoardStock(recipe: Recipe, part: RecipePart, materialId: string, food: boolean): string {
+  if (!food || part.kind === "hardware" || partOwnStock(recipe, part)) return materialId;
+  return FRAMING_STOCK.test(materialId) ? FOOD_BOARD : materialId;
 }
 
 /**
@@ -667,6 +693,28 @@ const laminated = (recipe: Recipe, name: string) => recipe.notes.some((n) => /la
 /** A work or table top doubled to two plies is a real design (a 1 1/2" ply top), not an accidental glue-up. */
 const doubledTop = (name: string, thin: number, t: number) => /\b(?:top|tabletop|desktop|counter|worktop|work surface|bench ?top)\b/i.test(name) && Math.abs(thin - 2 * t) < 0.15;
 const BLOCK_ROLE = /post|leg|plinth|kick|base|block|beam|foot|feet|toe|stand|gnomon|pedestal|hub|axle|rim/i;
+
+/**
+ * A food-surface board that is only a little thicker than its hardwood is one board (the sheet path already
+ * does this for plywood). Two full layers stay a glue-up. Anything the part itself names is left alone.
+ */
+function snapFoodBoards(recipe: Recipe, panels: Panel[], prompt: string): void {
+  if (!foodSurfaceText(prompt, recipe.title, recipe.key)) return;
+  const K = { x: "width", y: "height", z: "depth" } as const;
+  for (const p of panels) {
+    const item = getCatalogItem(p.materialId);
+    if (!item || item.category !== "lumber" || item.formFactor !== "board" || !item.dims.height || !item.dims.width) continue;
+    const part = recipe.parts.find((q) => q.name === p.name || q.name === p.name.replace(/ \d+$/, ""));
+    const own = partOwnStock(recipe, part);
+    if (own && FRAMING_STOCK.test(own)) continue;
+    const boardT = Math.min(item.dims.height, item.dims.width);
+    const a = (["x", "y", "z"] as const).reduce((m, k) => (p.size[K[k]] < p.size[K[m]] ? k : m), "x" as "x" | "y" | "z");
+    const thin = p.size[K[a]];
+    if (thin <= boardT * 1.25 || Math.abs(thin - 2 * boardT) < 0.15 || thin > 2 * boardT + 0.15) continue;
+    if (a !== "y") p.position = { ...p.position, [a]: p.position[a] + (thin - boardT) / 2 };
+    p.size = { ...p.size, [K[a]]: boardT };
+  }
+}
 
 /**
  * A sheet part is one sheet thick: a side, shelf, rail or top modelled thicker than the sheet (a 2" Murphy side,
@@ -1609,7 +1657,8 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
       // part keeps the thickness it has at the recipe's own size — the board or sheet it is cut from.
       // Pipe and tube skip that and take the catalog profile on both short axes (lockFixedSection).
       const pos0 = { x: px * size.width, y: py * size.height, z: pz * size.depth };
-      const materialId = part.kind === "hardware" && !part.catalogId && PIN.test(`${part.role} ${base}`) && !BOUGHT_MECHANISM.test(base) ? pinDowel(stock.member, Math.min(...[pw * size.width, ph * size.height, pd * size.depth].sort((a, b) => a - b).slice(1, 2))) : part.kind === "hardware" || (part.kind === "cover" && !getCatalogItem(stock.sheet)) ? part.catalogId ?? "hardware" : (stock.all ? undefined : part.stock) ?? (part.kind === "member" ? stock.member : stock.sheet);
+      const assigned = part.kind === "hardware" && !part.catalogId && PIN.test(`${part.role} ${base}`) && !BOUGHT_MECHANISM.test(base) ? pinDowel(stock.member, Math.min(...[pw * size.width, ph * size.height, pd * size.depth].sort((a, b) => a - b).slice(1, 2))) : part.kind === "hardware" || (part.kind === "cover" && !getCatalogItem(stock.sheet)) ? part.catalogId ?? "hardware" : (stock.all ? undefined : part.stock) ?? (part.kind === "member" ? stock.member : stock.sheet);
+      const materialId = foodBoardStock(recipe, part, assigned, stock.food);
       const frac = { x: pw, y: ph, z: pd };
       if (!lockFixedSection(part, getCatalogItem(materialId), sz, pos0, own, frac)) {
         const K = { x: "width", y: "height", z: "depth" } as const;
@@ -1668,13 +1717,21 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
     const c = getCatalogItem(p.materialId);
     const [thin, mid] = [p.size.width, p.size.height, p.size.depth].sort((x, y) => x - y);
     const part = recipe.parts.find((q) => q.name === p.name || q.name === p.name.replace(/ \d+$/, ""));
+    // A food surface with no stock of its own stays a hardwood board and is edge-glued. It is not moved onto plywood.
+    const keepBoard = stock.food && !partOwnStock(recipe, part);
     // A member wider than one stick both ways (a sawbuck's 21" leg, a 1.8×4.3 apron) is never one 2x4: it is cut from the sheet, glued up in layers when thick.
-    if (c?.category === "lumber" && p.materialId === stock.member && c.dims.width && c.dims.height && part?.kind === "member" && !stock.typed && thin > c.dims.height + 0.01 && mid > c.dims.width + 0.01) { p.materialId = getCatalogItem(stock.sheet)?.formFactor === "sheet" ? stock.sheet : "plywood-3-4-4x8"; continue; }
+    if (!keepBoard && c?.category === "lumber" && p.materialId === stock.member && c.dims.width && c.dims.height && part?.kind === "member" && !stock.typed && thin > c.dims.height + 0.01 && mid > c.dims.width + 0.01) { p.materialId = getCatalogItem(stock.sheet)?.formFactor === "sheet" ? stock.sheet : "plywood-3-4-4x8"; continue; }
     if (c?.formFactor !== "board" || !c.dims.width) continue;
     if (part?.kind !== "panel" || mid <= c.dims.width + 0.05) continue;
     // An outdoor part named for boards (a bench seat lid) stays edge-glued boards: interior-style plywood never sits out in the rain.
-    if (!stock.typed && !(recipe.outdoor && part.stock)) p.materialId = getCatalogItem(stock.sheet)?.formFactor === "sheet" ? stock.sheet : "plywood-3-4-4x8";
-    else wide.add(`${p.name.replace(/ \d+$/, "")} is ${fmtIn(mid)} wide, more than one ${c.name}: edge-glue boards to width.`);
+    if (!keepBoard && !stock.typed && !(recipe.outdoor && part.stock)) p.materialId = getCatalogItem(stock.sheet)?.formFactor === "sheet" ? stock.sheet : "plywood-3-4-4x8";
+    else {
+      // The same species the plan's Buy line uses, so the note and the Buy name one stock.
+      const species = namedLumberFromPrompt(foodPlanPrompt({ id: `recipe-${recipe.key}`, name: recipe.title, prompt, panels }));
+      const size = c.name.match(/(\d+\s*[×x]\s*\d+)/)?.[1]?.replace(/x/gi, "×");
+      const said = species && size ? `${species.display} ${size}` : c.name;
+      wide.add(`${p.name.replace(/ \d+$/, "")} is ${fmtIn(mid)} wide, more than one ${said}: edge-glue boards to width.`);
+    }
   }
   roundParts(recipe, panels);
   holeArrays(recipe, panels);
@@ -1703,6 +1760,8 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
   }
   rotors(recipe, panels, pins);
   realBoards(recipe, panels);
+  // A food board about one board thick is that board, not a glue-up of a thickness the recipe only rounded.
+  snapFoodBoards(recipe, panels, prompt);
   // Outdoors the flat parts become exterior boards instead (exteriorBoards).
   if (!((recipe.outdoor || isOutdoorPrompt(prompt)) && !promptTypedSheet(prompt) && !materialOverride)) oneSheetThick(recipe, panels);
   bearOnCarriers(recipe, panels);
@@ -1754,7 +1813,7 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
     panels,
     // The stock it is mostly made of (by cut volume), so a plywood wheel on 2x4 posts never reads "2x4".
     primaryMaterialId: mainStock(panels) ?? stock.member,
-    notes: [...rowNotes, ...sized, ...wide, ...(footed ? [`Feet run the full ${fmtIn(size.depth)} depth under each upright so it can't tip.`] : []), `${recipe.title}${counted.length ? `, ${counted.join(", ")}` : ""}: built from its defining parts (${[...new Set(recipe.parts.map((p) => p.role))].join(", ")}).`, ...(recipe.wall ? recipe.notes : recipe.notes.map((n) => n.replace(/\bfootprint\b/gi, "base size"))), ...moving, ...(stock.craft ? ["Glue the joints."] : []), ...(stock.refused ? [stock.refused] : []), ...(recipe.outdoor ? outdoorNoteForStock(panels, prompt, recipe.title) : [])],
+    notes: [...rowNotes, ...sized, ...wide, ...(footed ? [`Feet run the full ${fmtIn(size.depth)} depth under each upright so it can't tip.`] : []), `${recipe.title}${counted.length ? `, ${counted.join(", ")}` : ""}: built from its defining parts (${[...new Set(recipe.parts.map((p) => p.role))].join(", ")}).`, ...(recipe.wall ? recipe.notes : recipe.notes.map((n) => n.replace(/\bfootprint\b/gi, "base size"))), ...moving, ...(stock.craft ? ["Glue the joints."] : []), ...(stock.refused ? [stock.refused] : []), ...(stock.swapped ? [stock.swapped] : []), ...(recipe.outdoor ? outdoorNoteForStock(panels, prompt, recipe.title) : [])],
     sizedByBuilder: true,
     ...(cardNote ? { cardNote } : {}),
     assumptions: { load: "light", units: "inches", installMode: recipe.wall ? "wall" : "freestanding", wallType: "wood_stud" },
