@@ -243,16 +243,25 @@ it("layers that form one modelled thickness get a glue-up step: a 1 1/2in ply to
   assert.equal(plan.cutList.find((c) => c.name === "Post")?.widthIn, 7.25);
 });
 
-it("a food-contact board is hardwood, glued, oiled food-safe: no screws, floor or feet", async () => {
+it("a food-contact board's Buy and steps come from its parts, in hardwood, not plywood or framing", async () => {
   const { buildRecipe } = await import("./recipeBuild.ts");
   const { buildPlan } = await import("./report.ts");
   const r = { key: "t-board", synonyms: [], version: 1, trust: "candidate", learned: true, title: "Cutting board", size: { width: 18, height: 1.5, depth: 12 }, defining: ["board"], notes: [], count: { word: "strips", default: 4 },
     parts: [{ role: "board", name: "Board strip", box: [0, 0, 0, 0.25, 1, 1], kind: "member", repeat: "each" }, { role: "foot", name: "Foot", box: [0.05, 0, 0.05, 0.1, 0.2, 0.1], kind: "member" }] } as unknown as Recipe;
-  const plan = buildPlan(buildRecipe(r, "cutting board").project);
-  const text = JSON.stringify([plan.instructions, plan.bom]);
-  assert.doesNotMatch(text.replace(/No screws or nails/g, ""), /screw|\bfloor\b|\bfeet\b|\bfoot\b/i);
+  const built = buildRecipe(r, "cutting board");
+  const plan = buildPlan(built.project);
+  for (const id of built.project.panels.map((p) => p.materialId)) assert.doesNotMatch(id, /^(?:plywood-|lumber-[24]x)/);
+  const text = JSON.stringify([plan.instructions, plan.bom, plan.cutList]);
+  assert.doesNotMatch(text, /plywood|2×4|2x4/i);
+  assert.match(text, /food-safe oil/i);
+  assert.match(text, /Type II/);
+  assert.doesNotMatch(text.replace(/No screws or nails/g, ""), /screw|predrill|frame is square/i);
   assert.match(text, /Maple/);
-  assert.match(text, /food-safe/i);
+  assert.match(text, /Board strip/);
+  assert.ok(built.project.panels.some((p) => p.name === "Foot"), "the recipe's foot stays a part");
+  // Four loose strips and no glue step of their own: they are glued edge to edge before the sanding and oil.
+  const titles = plan.instructions.map((s) => s.title);
+  assert.ok(titles.indexOf("Glue up the board") > titles.indexOf("Cut the Maple 1×2") && titles.indexOf("Glue up the board") < titles.indexOf("Flatten and sand"), titles.join(" | "));
 });
 
 it("a tall single pedestal gets a foot spreading both ways, and a gnomon is a triangle", async () => {
