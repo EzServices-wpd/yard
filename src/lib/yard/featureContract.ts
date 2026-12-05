@@ -5,7 +5,7 @@
  */
 import type { Panel, YardProject } from "./types";
 import { headPhrase, typedHeadNoun } from "./headNoun";
-import { featureTail } from "./typedFeatures";
+import { featureTail, typedCounts } from "./typedFeatures";
 import { ROLLING, isCasterPart } from "./casterParts";
 import { takesCasters, withCasters } from "./typedModifiers";
 import { inchFrac } from "./inchText";
@@ -32,7 +32,7 @@ const WORD: Record<AskedFeature, RegExp> = {
   handles: /\bhandles?\b/,
   pulls: /\b(?:pulls?|knobs?)\b(?![\s-]*outs?\b)/,
   casters: /\b(?:casters?|castors?|wheels?)\b/,
-  "drawer rails": /\bdrawer\s+(?:rails?|slides?)\b|\b(?:with|on)\s+(?:drawer\s+)?slides?\b/,
+  "drawer rails": /\bdrawer\s+(?:rails?|slides?)\b|\b(?:with|on)\s+(?:drawer\s+)?slides?\b(?![\s-]*outs?\b)/,
   "sliding doors": /\b(?:sliding|bypass)\s+(?:glass\s+)?doors?\b|\bdoors?\s+that\s+slide\b/,
   back: /\bbacks?\b/,
   lid: /\blids?\b/,
@@ -77,6 +77,8 @@ export function askedFeatures(prompt: string): AskedFeature[] {
     if (NEG(m[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(where)) return;
     // "2 feet", "four feet", and "six feet tall" are a length. "with feet" is the feature.
     if (f === "feet" && /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+feet\b|\bfeet\s+(?:tall|high|long|wide|deep|across)\b/.test(where)) return;
+    // "with 0 shelves" asks for none.
+    if (f === "shelf" && typedCounts(lower).shelves === 0) return;
     out.push(f);
   };
   // A compound can sit on the noun ("sliding door cabinet") or after it.
