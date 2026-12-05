@@ -6,6 +6,7 @@ import { leavesIn, swing } from "@/components/home/showcase-doors";
 import { drawerSpecs, drawersIn, setOpen, slide, type DrawerSpec } from "@/components/home/showcase-drawers";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { canonical } from "@/lib/canonical";
+import { HOME_JSON_LD } from "@/lib/seo/homeJsonLd";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
@@ -19,8 +20,18 @@ import type { Showcase } from "@/lib/yard/homeShowcase";
 
 const SHOWCASE_CAPTION = "Live Yard output, not a photo.";
 
+/** The home <title> says what Yard is in the words people search; og:title and twitter:title match. */
+const HOME_TITLE = "Yard: free woodworking plans with a cut list and Buy list";
+
 export const Route = createFileRoute("/")({
-  head: () => canonical("/"),
+  head: () => {
+    const c = canonical("/");
+    return {
+      meta: [{ title: HOME_TITLE }, { property: "og:title", content: HOME_TITLE }, { name: "twitter:title", content: HOME_TITLE }, ...c.meta],
+      links: c.links,
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(HOME_JSON_LD) }],
+    };
+  },
   // F28: the "Made on Yard" cards come from the engine; build them once per server instance, not in the visitor's tab.
   // C2: the plan strip (one real plan: the linen canary) and the chips' baked drawings come from the server too.
   loader: async () => ({ shows: await homeShows(), plan: await homePlan(), chipArt: await homeChipArt() }),
