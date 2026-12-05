@@ -86,7 +86,16 @@ export function typedSize(prompt: string, recipe: Recipe): Partial<Size> {
   } else if (across != null && out.width == null) {
     out.width = across;
   }
-  const pair = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\b(?!\s*x)/);
+  // A trailing thin number is the board's thickness, mapped onto the recipe's thin axis.
+  // "20 x 14 x 1.5" is 20 by 14 by 1.5, not the last pair (14 x 1.5) with the first number dropped.
+  const tri = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\b/);
+  const triNums = tri ? [Number(tri[1]), Number(tri[2]), Number(tri[3])] : null;
+  if (triNums && Math.min(...triNums) <= 2 && out.width == null && out.height == null && out.depth == null && recipe.size) {
+    const axes = (["width", "height", "depth"] as const).slice().sort((a, b) => (recipe.size[b] ?? 0) - (recipe.size[a] ?? 0));
+    const ordered = [...triNums].sort((a, b) => b - a);
+    axes.forEach((ax, i) => { out[ax] = ordered[i]; });
+  }
+  const pair = triNums && Math.min(...triNums) <= 2 ? null : lower.match(/\b(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\b(?!\s*x)/);
   if (pair && !/^[124]$/.test(pair[1]) && out.width == null && out.depth == null) {
     const k = recipe.feet ? 12 : 1;
     out.width = Number(pair[1]) * k;
@@ -1664,7 +1673,13 @@ function buildRecipeBody(recipe0: Recipe, prompt: string, materialOverride?: str
         const K = { x: "width", y: "height", z: "depth" } as const;
         const thin = (["x", "y", "z"] as const).reduce((m, a) => (frac[a] * own[K[a]] < frac[m] * own[K[m]] ? a : m), "x" as "x" | "y" | "z");
         const t0 = frac[thin] * own[K[thin]];
-        if (part.kind !== "hardware" && Math.abs(sz[K[thin]] - t0) > 1e-6 && t0 < Math.min(...(["x", "y", "z"] as const).filter((a) => a !== thin).map((a) => sz[K[a]]))) {
+        // A typed thickness (the thin number of "20 x 14 x 1.5") stays, as whole layers.
+        // A labeled axis ("4 wide") is the object's size, not a thickness, even when it lands on a part's thin side.
+        const typedOnThin = typedSize(prompt, recipe)[K[thin]];
+        const tri = prompt.toLowerCase().match(/\b(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)\b/);
+        const thinAsked = tri ? Math.min(Number(tri[1]), Number(tri[2]), Number(tri[3])) : null;
+        const askedLayers = thinAsked != null && thinAsked <= 2 && typedOnThin != null && Math.abs(typedOnThin - thinAsked) < 0.05 && typedOnThin > t0 + 0.04 && typedOnThin <= t0 * 4 + 0.05;
+        if (!askedLayers && part.kind !== "hardware" && Math.abs(sz[K[thin]] - t0) > 1e-6 && t0 < Math.min(...(["x", "y", "z"] as const).filter((a) => a !== thin).map((a) => sz[K[a]]))) {
           if (thin !== "y") pos0[thin] += (sz[K[thin]] - t0) / 2;
           else seats.push({ top0: pos0.y + sz.height, top: pos0.y + t0, x: [pos0.x, pos0.x + sz.width], z: [pos0.z, pos0.z + sz.depth] });
           sz[K[thin]] = t0;

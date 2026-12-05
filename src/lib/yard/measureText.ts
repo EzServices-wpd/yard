@@ -12,6 +12,7 @@
 import { plainFractions, readLengths, readNumber, releaseReads } from "./lengthReader";
 import { inchFrac } from "./inchText";
 import { withoutCountGrid } from "./countGrid";
+import { peelStockThickness } from "./stockThicknessRead";
 
 // A unit word ends at any non-letter, a digit included: "5ft6in" is 5 ft 6 in ("ft\b" would miss it and read 6").
 const FT = String.raw`(?:'|ft(?![a-z])\.?|feet(?![a-z])|foot(?![a-z]))`;
@@ -122,6 +123,10 @@ export function typedMeasures(prompt: string): TypedMeasures {
     out[k] ??= Number(m[1]) * (m[2] && /^(?:f|')/.test(m[2]) ? 12 : 1);
   }
   const t = s.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:"|in(?![a-z]))?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:"|in(?![a-z]))?\s*[x×]\s*(\d+(?:\.\d+)?)(?![\d.])\s*(?:"|in(?![a-z])|inch(?:es)?(?![a-z]))?(?!\s*(?:ft|feet|foot|'))/);
-  if (t) out.tuple = [Number(t[1]), Number(t[2]), Number(t[3])];
+  if (t) {
+    const split = peelStockThickness(Number(t[1]), Number(t[2]), Number(t[3]));
+    // A trailing stock thickness is not the object's height, so it is not a typed axis.
+    out.tuple = split.thick != null ? [split.a, split.b] : [Number(t[1]), Number(t[2]), Number(t[3])];
+  }
   return out;
 }

@@ -74,6 +74,17 @@ export function formatSize(d: SolvedDims | null | undefined): { text: string; ar
   };
 }
 
+/** The labelled twin of formatSize, in the one order and mark headerAxes prints: `31 1/2" W × 16" D × 78" H`. */
+export function formatSizeLabelled(d: Dims): string {
+  return `${inch(d.width)}" W × ${inch(d.depth)}" D × ${inch(d.height)}" H`;
+}
+
+/** A cut-list size from planPageData ("77.875 × 15.625 × 0.75″", length × width × thickness) in the shop's fractions: `77 7/8 × 15 5/8 × 3/4 in`. */
+export function cutSize(size: string): string {
+  const m = size.match(/^(\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?)″$/);
+  return m ? `${inch(+m[1])} × ${inch(+m[2])} × ${inch(+m[3])} in` : size;
+}
+
 /** A drawing's size: its own dimension labels (what the engine drew), else the model's solved box. */
 export function drawingSize(svg: string, overall: Dims): { text: string; aria: string } {
   return formatSize(drawnDims(svg) ?? overall);

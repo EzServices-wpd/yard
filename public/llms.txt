@@ -1,0 +1,35 @@
+# Yard
+
+> Yard (yard.wiki) is a free woodworking and build planner. You type what you want to build and the size, and Yard draws a real 3D model, then gives you a cut list measured from that model, a Buy list with estimated prices, and plain step-by-step instructions. It works in plywood, 2×4 lumber, dowel, PVC pipe, popsicle sticks and cardboard. Free, no account.
+
+Built from a real model, not a picture. Every cut is measured from the model.
+
+Things to know:
+- Any size: type your own width, height and depth and Yard redraws the model, cut list, Buy list and steps to match.
+- Prices on the Buy list are estimates. Check them at your store before you buy.
+- Each plan can be saved as a printable PDF.
+- Yard is new. Plans are worked out by software, not test-built by a person, so measure twice and check walls, studs and loads yourself. Where a plan has a safety note, follow it (for example, anchor tall bookcases to a wall stud).
+
+## Plans
+
+- [Bookcase plan, 36 × 12 × 72 in](https://yard.wiki/plans/bookcase): A plywood bookcase with a back panel and shelves spaced for books. 16 cut pieces.
+- [Linen closet plan, 31 1/2 × 16 × 78 in](https://yard.wiki/plans/linen-closet): A tall plywood cabinet with adjustable shelves, at exactly the size you type. 11 cut pieces.
+- [Workbench plan, 72 × 30 × 36 in](https://yard.wiki/plans/workbench): A shop bench with a 3/4 inch plywood top on 2×4 legs and aprons. 10 cut pieces.
+- [Nightstand plan, 20 × 16 × 26 in](https://yard.wiki/plans/nightstand): A bedside table with a drawer and an open shelf. 11 cut pieces.
+- [Corner bookshelf plan, 60 × 48 × 84 in](https://yard.wiki/plans/corner-bookshelf): Two wall panels meet in an L and carry triangle shelves that use the dead corner.
+- [Bunk bed plan, 82 × 44 × 65 in](https://yard.wiki/plans/bunk-bed): Two twin bunks on built-up posts, with guard rails round the top bunk and a ladder.
+- [Outdoor bench plan, 60 × 16 × 18 in](https://yard.wiki/plans/outdoor-bench): A garden bench with exterior screws, waterproof glue and an outdoor finish on the Buy list.
+- [Toy chest plan, 36 × 18 × 20 in](https://yard.wiki/plans/toy-chest): A lidded chest for toys or blankets.
+- [Shoe rack plan, 36 × 12 × 30 in](https://yard.wiki/plans/shoe-rack): Open shelves sized for shoes by the door.
+- [Floating shelf plan, 36 × 8 × 2 1/4 in](https://yard.wiki/plans/floating-shelf): A wall shelf on a hidden cleat with no brackets showing.
+
+## Start a build
+
+- [Yard home](https://yard.wiki/): Type what you want to build and pick a material.
+- [Ideas](https://yard.wiki/ideas): Build ideas by kind and material: shelves, benches, toys and weekend projects in popsicle sticks, PVC, cardboard and more.
+
+## Optional
+
+- [About](https://yard.wiki/about): What Yard is and who it's for.
+- [Privacy](https://yard.wiki/privacy)
+- [Terms](https://yard.wiki/terms)
