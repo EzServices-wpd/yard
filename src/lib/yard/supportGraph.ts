@@ -35,7 +35,7 @@ const dist = (A: Box, B: Box) => Math.hypot(...[0, 1, 2].map((k) => Math.max(0, 
 
 export const isDrawerFront = (p: Panel) => /drawer front|false front/i.test(p.name);
 
-const isCaster = (p: Panel) => p.materialId === "hardware" && /^Caster \d+$/.test(p.name);
+const isCaster = (p: Panel) => (p.materialId === "hardware" && /^Caster \d+$/.test(p.name)) || /^Foot \d+$/.test(p.name) || /^Leg \d+$/.test(p.name);
 
 export function panelSupports(panels: Panel[], wall = false): Map<string, SupportInfo> {
   // C13: casters screw under the piece last. The piece is built as it stands on its own bottom; each caster
@@ -70,6 +70,10 @@ export function panelSupports(panels: Panel[], wall = false): Map<string, Suppor
         .slice(0, n)
         .map((q) => q.id);
     // Engine rule (F7): a hinged part hangs on what its hinges name; it never takes a screw into anything.
+    if (p.name === "Sliding door") {
+      out.set(p.id, { key: p.id, name: p.name, how: "slides", on: near(panels.filter(vertical), 1) });
+      continue;
+    }
     if (p.hinged && panels.some((q) => q.id === p.hinged!.to)) {
       out.set(p.id, { key: p.id, name: p.name, how: "hinges", on: [p.hinged.to] });
       continue;

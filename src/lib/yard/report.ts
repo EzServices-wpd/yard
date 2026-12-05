@@ -1583,7 +1583,12 @@ export function hardwareFromNotes(project: YardProject, bom: BuildPlan["bom"]): 
     [/\bstretch cord\b/i, /cord/, { name: "1/32\" clear stretch cord", quantity: 1, estimatedCost: 3.98, unit: "spool", searchQuery: "1mm clear stretch bead cord", notes: "The beads thread on it, as the notes say." }],
     [/\bbed bolts?\b/i, /bolt/, { name: '3/8" × 5 1/2" bed-rail bolts with barrel nuts', quantity: 8, estimatedCost: 1.5 * 8, unit: "each", searchQuery: "3/8 x 5-1/2 bed rail bolt barrel nut", notes: "The bed bolts the notes name." }],
   ];
-  for (const [re, got, row] of named) if (re.test(said) && !got.test(have) && !extra.some((e) => got.test(e.name.toLowerCase()))) extra.push(row);
+  const woodHandles = project.panels.some((p) => /^Handle \d+$/.test(p.name));
+  for (const [re, got, row] of named) {
+    // Wood handles are cut from the board. A note that says "handles" must not also buy a metal pair.
+    if (woodHandles && re.source.includes("handles")) continue;
+    if (re.test(said) && !got.test(have) && !extra.some((e) => got.test(e.name.toLowerCase()))) extra.push(row);
+  }
   // Craft sticks and dowels drawn as panels (recipe builds) are bought by the sticks that tile them.
   const sticksById = new Map<string, number>();
   const dowelCuts = new Map<string, number[]>();
@@ -1868,6 +1873,14 @@ function buildPlanBody(project: YardProject, shape: (p: YardProject, plan: Build
       checkedRow(HARDWARE.screwEye, n, "Twisted into pilot holes in the top; the chain hooks through them."),
       checkedRow(HARDWARE.chain, 3, "3 ft, cut at the store: from the screw eyes to a branch or hook.", "ft"),
     ];
+    if (name === "Sliding track") return [{
+      name: "Bypass door track",
+      quantity: 1,
+      unit: "track",
+      searchQuery: "bypass sliding door track set",
+      estimatedCost: 22.98,
+      notes: "Screw this track to the top. The doors hang in it and slide past each other. Do not screw the doors to the track.",
+    }];
     if (name === "Lid hinge") return [
       { name: '3" stainless butt hinges', quantity: n, unit: "each", searchQuery: '3" stainless butt hinges', estimatedCost: Math.round(n * 5.98 * 100) / 100, notes: "Along the back edge of the lid, into the back boards; stainless so they never rust outdoors." },
       { name: "Lid stay / lid support", quantity: 1, unit: "each", searchQuery: "Lid stay / lid support", estimatedCost: 9.98, notes: "Holds the lid open and keeps it from slamming." },

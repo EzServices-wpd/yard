@@ -518,6 +518,9 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
   out = rotorBeforeSecondSupport(project, out, supports);
   out = hingedLidLast(project, out);
   out = castersLast(project, out);
+  out = bunchParts(project, out, /^Foot \d+$/, "Glue the feet on", "Glue each foot under a corner so the piece sits up off the surface. No screws, so a knife never meets metal.");
+  out = bunchParts(project, out, /^Leg \d+$/, "Glue the legs on", "Glue each leg under a corner.");
+  out = bunchParts(project, out, /^Handle \d+$/, "Screw the handles on", "Screw one handle at each end, on the top, so there is a place to hold it.");
   return renumber(withSlipJoints(project, out));
 }
 
@@ -958,6 +961,17 @@ function rotorBeforeSecondSupport(project: YardProject, steps: AssemblyStep[], s
     out = [...out.slice(0, si), ...out.slice(si + 1, lastR + 1).filter((_, j) => !waits(si + 1 + j)), moved, ...later, ...out.slice(lastR + 1)];
   }
   return out;
+}
+
+/** Feet or handles go on in one step, after the piece they screw to. */
+function bunchParts(project: YardProject, steps: AssemblyStep[], re: RegExp, title: string, description: string): AssemblyStep[] {
+  const names = project.panels.filter((p) => re.test(p.name)).map((p) => p.name);
+  if (names.length < 2) return steps;
+  const only = (st: AssemblyStep) => (st.partsUsed ?? []).length > 0 && (st.partsUsed ?? []).every((n) => names.includes(n));
+  const keep = steps.map((st) => (only(st) ? st : { ...st, partsUsed: st.partsUsed?.filter((n) => !names.includes(n)) })).filter((st) => !only(st));
+  const lastBuild = keep.reduce((m, st, i) => (isBuild(st) ? i : m), -1);
+  const step: AssemblyStep = { step: 0, title, description, partsUsed: names };
+  return [...keep.slice(0, lastBuild + 1), step, ...keep.slice(lastBuild + 1)];
 }
 
 /** C13: casters screw under the finished piece, in one step after every other build step. */
