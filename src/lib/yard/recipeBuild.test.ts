@@ -60,7 +60,10 @@ describe("recipe build and validate", () => {
   });
   it("the retry gets the rest of the bound, not a fixed slice: a slow fix-the-checks retry still lands", async () => {
     let n = 0;
-    const slow = timedLookup(() => new Promise((res) => setTimeout(() => res({ ok: true, recipeJson: n++ ? JSON.stringify(bin) : "null" }), n ? 60 : 10)), 50, 100);
+    // 60ms is longer than the 50ms first slice, so a fixed slice still times out. The total is much
+    // wider than that slice: on a busy runner the first 10ms timer can take most of a 100ms bound
+    // before the retry starts, and the retry would be cut off even though it gets the rest.
+    const slow = timedLookup(() => new Promise((res) => setTimeout(() => res({ ok: true, recipeJson: n++ ? JSON.stringify(bin) : "null" }), n ? 60 : 10)), 50, 2_000);
     const out = await lookupAndBuild("cedar compost bin", slow, rough);
     // The retry is not cut off: call 2 is a gate result, not a timeout. This recipe is not kept.
     assert.equal(out.calls, 2);
