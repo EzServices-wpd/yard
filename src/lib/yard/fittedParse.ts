@@ -45,6 +45,7 @@ import { clothesRodDefaultDepth } from "./hangingClearance";
 import { detectProgram, looksLikeFitted } from "./fittedDetect";
 import { placePair } from "./sizePhrases";
 import { countGrid, withoutCountGrid } from "./countGrid";
+import { peelStockThickness } from "./stockThicknessRead";
 import { isSinkVanityPrompt } from "./sinkVanity";
 import { purposeOf } from "./purpose";
 import {
@@ -87,7 +88,8 @@ export function triple(text: string): { w?: number; h?: number; d?: number } {
     /(\d+(?:\.\d+)?)\s*(?:in|inch|inches|")?\s*(?:long|length|wide|width|deep|depth|tall|high|height)?\s*(?:x|by|×)\s*(\d+(?:\.\d+)?)(?:\s*(?:in|inch|inches|")?\s*(?:long|length|wide|width|deep|depth|tall|high|height)?\s*(?:x|by|×)\s*(\d+(?:\.\d+)?))?/i,
   );
   if (!m) return {};
-  return { w: parseFloat(m[1]), h: parseFloat(m[2]), d: m[3] ? parseFloat(m[3]) : undefined };
+  const split = peelStockThickness(parseFloat(m[1]), parseFloat(m[2]), m[3] ? parseFloat(m[3]) : undefined);
+  return { w: split.a, h: split.b, d: split.c };
 }
 
 /** Mattress class. Width is across the sleeper, length is head to foot. */

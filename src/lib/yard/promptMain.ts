@@ -54,6 +54,7 @@ import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
 import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
 import { notesNameRealStock } from "./noteRealStock";
 import { pickWindow, buildWindowProject, looksLikeDoorFrame, buildDoorProject } from "./windows";
 import { withHome } from "./assembly";
@@ -833,8 +834,9 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   const stood0 = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
   const stoodHeld = args[1] && stood0.fitted ? formSpanStock(prompt, args[1]) : null;
   const stood = withShelfSpanSupports(withLegFrameBraces(stood0), prompt, stoodHeld ?? undefined, true);
+  const asked = applyTypedAsk(stood, prompt);
   const done = withAxisOrderNote(
-    withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(stood, args), prompt), prompt), prompt),
+    withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(asked, args), prompt), prompt), prompt),
     args,
   );
   // The prompt box keeps the person's own words; every build's notes are tidied the same way.
@@ -958,6 +960,8 @@ function generateTyped(...args: Parameters<typeof generateRaw>): YardProject {
   const petScale = petSurfaceHeight(noun) != null && (o.height > 20 || Math.max(o.width, o.depth) > 36);
   // A body with no class is the weakest build: a head noun with a primitive builds that primitive in the typed stock.
   const unmatchedBody = Boolean(core.unmatched);
+  // A flat board is a slab before the unmatched stick body (serving board, a typed board with no recipe).
+  if (isFlatBoardPrompt(prompt) && looksLikeFallback(core, noun)) return buildBoardSlab(prompt);
   const p = stockTyped && !toyBed && !modifier && !petScale && !unmatchedBody ? null : pickPrimitive(noun);
   if (!p || (!petScale && !looksLikeFallback(core, noun))) return core;
   let remapped = primitivePrompt(p, prompt);
