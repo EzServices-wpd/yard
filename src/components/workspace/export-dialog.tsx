@@ -7,11 +7,11 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { planToMarkdown } from "@/lib/yard/report";
-import { buildPlanPdf, headerTitle, slugPlan } from "@/lib/yard/pdf";
+import { buildPlanPdf, headerAxes, headerTitle, slugPlan } from "@/lib/yard/pdf";
 import { PlanStepPlate } from "@/components/workspace/plan-step-plate";
 import { usd } from "@/lib/utils";
 import type { BuildPlan, YardProject } from "@/lib/yard/types";
-import { fmtUnitEnvelopeInches } from "@/lib/yard/voiceHonesty";
+import { fmtUnitEnvelopeInches, isRoundUnitEnvelope } from "@/lib/yard/voiceHonesty";
 import { shortSheetTalk } from "@/lib/yard/pdfFormat";
 import { ideaSignature } from "@/lib/yard/ideaLibrary";
 import { candidateFromPrint, keepPrintedIdea } from "@/lib/yard/ideaKeep";
@@ -139,12 +139,11 @@ export function ExportDialog({
     project.pocket?.unit ??
     project.overall;
   // Shared Dia×H densify — never W×H×W diameter echo on stranger paper/PDF chrome.
-  const sizeLine = fmtUnitEnvelopeInches(unit.width, unit.height, unit.depth, {
-    shape: project.fitted?.unit?.shape,
-    prompt: project.prompt,
-    name: project.name,
-    legs: project.fitted?.unit?.legs,
-  });
+  const env = { shape: project.fitted?.unit?.shape, prompt: project.prompt, name: project.name };
+  // A round unit keeps "dia × H"; everything else says the header's W × D × H (headerAxes), never the old W × H × D.
+  const sizeLine = isRoundUnitEnvelope({ width: unit.width, height: unit.height, depth: unit.depth, ...env })
+    ? fmtUnitEnvelopeInches(unit.width, unit.height, unit.depth, { ...env, legs: project.fitted?.unit?.legs })
+    : headerAxes(project);
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="yard-export-title" className="pointer-events-auto fixed inset-0 z-[60] flex flex-col bg-paper text-ink">
@@ -190,7 +189,7 @@ export function ExportDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <article className="mx-auto max-w-2xl px-5 py-8 sm:px-8">
-          <p className="text-xs uppercase tracking-[0.16em] text-ink-muted">Yard plan</p>
+          <p className="text-sm font-medium text-ink-muted">Yard plan</p>
           <h1 id="yard-export-title" className="mt-2 font-display text-3xl tracking-tight text-ink">{headerTitle(project)}</h1>
           <p className="mt-2 font-mono text-sm tracking-tight text-ink">
             {sizeLine}
