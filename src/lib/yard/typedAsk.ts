@@ -236,7 +236,10 @@ export function applyTypedAsk(project: YardProject, prompt: string): YardProject
   const section = sectionAsk(prompt);
   const sectioned = section ? applySection(project, section) : { project, note: null as string | null };
   const thick = thicknessAsk(prompt);
-  const next = thick ? applyThickness(sectioned.project, thick) : sectioned.project;
+  // A legged frame already used this number as stock, not as its height. Laminating every
+  // sheet face would thicken the top into the legs and shorten the aprons.
+  const leggedFrame = project.fitted?.program === "table" || project.fitted?.program === "bench";
+  const next = thick && !leggedFrame ? applyThickness(sectioned.project, thick) : sectioned.project;
   const notes = [...(next.notes ?? [])];
   if (sectioned.note && !notes.some((n) => n === sectioned.note)) notes.push(sectioned.note);
   const missing = materialNote(next, prompt);

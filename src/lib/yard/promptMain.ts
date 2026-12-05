@@ -55,6 +55,7 @@ import { normalizeUserPrompt, strangerPlainShopTalk } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
 import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
+import { peelStockThickness } from "./stockThicknessRead";
 import { notesNameRealStock } from "./noteRealStock";
 import { pickWindow, buildWindowProject, looksLikeDoorFrame, buildDoorProject } from "./windows";
 import { withHome } from "./assembly";
@@ -1260,6 +1261,8 @@ function honorTableTriple(project: YardProject, prompt: string): YardProject {
   const depth = parseFloat(m[2]);
   const height = parseFloat(m[3]);
   if (!(width > 0 && depth > 0 && height > 0)) return project;
+  // A trailing stock thickness is not the leg height. The frame was already built at its class height.
+  if (peelStockThickness(width, depth, height).thick != null) return project;
   if (Math.abs(project.overall.width - width) < 0.6 && Math.abs(project.overall.depth - depth) < 0.6 && Math.abs(project.overall.height - height) < 0.6) {
     return project;
   }

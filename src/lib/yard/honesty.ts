@@ -81,9 +81,12 @@ function unlabeledTriple(text: string): { a: number; b: number; c?: number } | n
   const b = parseFloat(m[2]);
   const c = m[3] ? parseFloat(m[3]) : undefined;
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-  // A table, bench or stool has a leg height the thin third number would erase, so it keeps release's read.
+  const rawC = c != null && Number.isFinite(c) ? c : undefined;
+  const peeled = peelStockThickness(a, b, rawC);
+  // A third number this small is stock thickness on every frame, a table included. It is not the
+  // leg height and not the depth. A real third number on a legged frame keeps the historical order.
   const legged = /\b(?:tables?|benche?s?|stools?)\b/i.test(text);
-  const split = legged ? { a, b, c: c != null && Number.isFinite(c) ? c : undefined } : peelStockThickness(a, b, c != null && Number.isFinite(c) ? c : undefined);
+  const split = peeled.thick != null ? { a: peeled.a, b: peeled.b } : legged ? { a, b, c: rawC } : peeled;
   if (split.a <= 4 && split.b <= 12 && (split.c == null || split.c <= 16)) return null;
   return { a: split.a, b: split.b, c: split.c };
 }
