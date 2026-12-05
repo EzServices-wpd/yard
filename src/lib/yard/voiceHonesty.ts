@@ -1,7 +1,7 @@
 /** Voice/PDF honesty helpers — hardware↔Buy class match, species title/stock, footprint talk, plain shop words, parts-plate + one-join densify. */
 
 import { getCatalogItem, searchCatalog } from "./catalog";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { feetLengthAt, releaseReads } from "./lengthReader";
 import { placePair } from "./sizePhrases";
 import { canonicalMeasures } from "./measureText";
@@ -1169,6 +1169,8 @@ export function stampTypedAxesTitle(
     if (labeled.height) return `${base} ${parts[0]} tall`;
     return `${base} ${parts[0]} deep`;
   }
+  // A full box is the header's order. A partial keeps the order of the axes that were typed.
+  if (labeled.width && labeled.height && labeled.depth) return `${base} ${boxPhrase(w, d, h)}`;
   return `${base} ${parts.join(" × ")}`;
 }
 
@@ -1289,7 +1291,7 @@ export function classDefaultDensifyTitle(
 ): string {
   const base = stem.trim() || "Unit";
   if (!isClassDefaultDensifyPrompt(prompt)) {
-    return `${base} ${overall.width}" × ${overall.height}" × ${overall.depth}"`;
+    return `${base} ${boxPhrase(overall.width, overall.depth, overall.height)}`;
   }
   return stampTypedAxesTitle(base, typedClassDefaultAxes(prompt), overall);
 }
@@ -1434,7 +1436,7 @@ export function fmtUnitEnvelopeInches(
     const axes = typedClassDefaultAxes(prompt);
     const any = axes.width || axes.height || axes.depth;
     // Bare class-default densify (no digits): every build shows a size, marked assumed — never as typed.
-    if (!any) return `${fmt(width)}" × ${fmt(height)}" × ${fmt(depth)}" assumed`;
+    if (!any) return `${boxPhrase(width, depth, height)} assumed`;
     if (axes.width && !axes.height && !axes.depth) {
       return `${fmt(width)}" wide`;
     }
@@ -1451,7 +1453,7 @@ export function fmtUnitEnvelopeInches(
       return `${fmt(depth)}" deep`;
     }
     if (axes.width && axes.height && axes.depth) {
-      return `${fmt(width)}" × ${fmt(height)}" × ${fmt(depth)}"`;
+      return boxPhrase(width, depth, height);
     }
     // Mixed partials (e.g. H+D without W)
     const parts: string[] = [];
@@ -1460,7 +1462,7 @@ export function fmtUnitEnvelopeInches(
     if (axes.depth) parts.push(`${fmt(depth)}"`);
     return parts.join(" × ");
   }
-  return `${fmt(width)}" × ${fmt(height)}" × ${fmt(depth)}"`;
+  return boxPhrase(width, depth, height);
 }
 
 /**

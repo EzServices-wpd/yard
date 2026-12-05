@@ -9,7 +9,7 @@ import { leafDoor, sheetT } from "./face";
 import { usesHotGlue, HOT_GLUE_HOLD } from "./adhesive";
 import { hookCount, SCREWS_PER_HOOK } from "./hookCount";
 import { stoolRiseRunTalk, stoolStepCount } from "./climb";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { faceScrewInches } from "./shopJoin";
 import { templatePanelSteps, templateSteps } from "./formTemplates";
 import {
@@ -3139,7 +3139,7 @@ function uniqueRecastCarcaseSteps(project: YardProject): AssemblyStep[] {
   steps.push({
     step: n++,
     title: whole ? `Read this ${project.name} before you glue` : `Read this ${project.name} before you cut`,
-    description: `${countWord(project.instances.length, "piece")} of ${stockLabel}. Same ${project.name}, every face in that stock. About ${project.overall.width.toFixed(0)}" × ${project.overall.height.toFixed(0)}" × ${project.overall.depth.toFixed(0)}".`,
+    description: `${countWord(project.instances.length, "piece")} of ${stockLabel}. Same ${project.name}, every face in that stock. About ${boxPhrase(project.overall.width, project.overall.depth, project.overall.height)}.`,
     tips: whole ? "Full pieces. Do not cut." : "The cut list has every length. Nothing is left off.",
     partsUsed: ["*"],
   });
@@ -3300,7 +3300,7 @@ function uniqueForgeSteps(project: YardProject): AssemblyStep[] {
   steps.push({
     step: n++,
     title: whole ? `Read this ${project.name} before you glue` : `Read this ${project.name} before you cut`,
-    description: `${cutSummary(project.instances, stockLabel)} Envelope about ${project.overall.width.toFixed(0)}" × ${project.overall.height.toFixed(0)}" × ${project.overall.depth.toFixed(0)}".${mechNote}`,
+    description: `${cutSummary(project.instances, stockLabel)} Envelope about ${boxPhrase(project.overall.width, project.overall.depth, project.overall.height)}.${mechNote}`,
     tips: whole
       ? "Trust the stick list — full pieces, no cuts."
       : "Trust the cut list.",

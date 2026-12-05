@@ -3,7 +3,7 @@
  */
 import { footprintFeet } from "./honesty";
 import { featureBay } from "./heldObjects";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { asksDoors } from "./frontSections";
 import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
@@ -1486,7 +1486,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
             typedAxes,
             { width, height, depth },
           )
-      : `${shapePrefix}${titleStem} ${width}" × ${height}" × ${depth}"`;
+      : `${shapePrefix}${titleStem} ${boxPhrase(width, depth, height)}`;
 
   return {
     program,

@@ -4,7 +4,7 @@
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
 import { countGrid, openingGridOf, withoutCountGrid } from "./countGrid";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
 import { heldCollection } from "./heldObjects";
@@ -312,7 +312,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           spec.opening.height = u.height;
           spec.opening.depth = u.depth;
         }
-        spec.name = `Bookcase ${u.width}" × ${u.height}" × ${u.depth}"`;
+        spec.name = `Bookcase ${boxPhrase(u.width, u.depth, u.height)}`;
       }
     }
   }
@@ -443,7 +443,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         P,
       ),
     );
-    const name = `Ironing cabinet ${W}" × ${H}" × ${D}"`;
+    const name = `Ironing cabinet ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -497,7 +497,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(door);
     // Set in a rabbet in the door face: flush, inside the door's edges.
     panels.push({ ...panel("mirror", "Mirror", x0 + 1.1, 1.1, face.mirrorZ, W - 2.2, H - 2.2, face.mirrorT), joints: [{ with: door.id, kind: "rabbet" }] });
-    const name = `Medicine cabinet ${W}" × ${H}" × ${D}"`;
+    const name = `Medicine cabinet ${boxPhrase(W, D, H)}`;
     const studNote = backReachesTwoStuds(innerW)
       ? "Hang the carcase on studs through the back."
       : `The back is ${innerW}" wide, so it cannot hit two studs at ${STUD_CENTER_IN}" centers. Drive structural screws into the stud you can reach and use rated wall anchors at the others — not four corner screws into studs.`;
@@ -558,7 +558,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         const y = P + (innerH * i) / (shelfN + 1);
         panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, P, innerW, P, D - P));
       }
-      const name = `Over-toilet ${W}" × ${H}" × ${D}"`;
+      const name = `Over-toilet ${boxPhrase(W, D, H)}`;
       return {
         id: createId("proj"),
         name,
@@ -598,7 +598,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, 0.1, innerW, P, D - 0.2));
     }
     panels.push(panel("back", "Upper back", x0 + P, tankClear, 0, innerW, H - tankClear, backT));
-    const name = `Over-toilet ${W}" × ${H}" × ${D}"`;
+    const name = `Over-toilet ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -645,7 +645,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       panels.push(panel("divider", `Slot ${i}`, x, P, backT, P, H - 2 * P, D - backT));
     }
     const bayW = inch16(bay);
-    const name = `${stem} ${W}" × ${H}" × ${D}"`;
+    const name = `${stem} ${boxPhrase(W, D, H)}`;
     const slotWord = slotN === 3 ? "three" : slotN === 2 ? "two" : String(slotN);
     return {
       id: createId("proj"),
@@ -658,7 +658,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       primaryMaterialId: PLY,
       notes: [
         `${name}. Open ${stem.toLowerCase()} with ${slotN} plate slots (${slotWord} slots, ~${bayW}" bays) and dividers — not a hollow Storage box. ¾" plywood.`,
-        `Glue and screw each of the ${slotN - 1} plate slot dividers (Slot 1–${slotN - 1}) into the top, bottom, and back — ${slotN} slots between the uprights, no extra board against the right upright. Hit studs if wall-lagged. Guidance only — confirm the ${W}" × ${H}" × ${D}" opening.`,
+        `Glue and screw each of the ${slotN - 1} plate slot dividers (Slot 1–${slotN - 1}) into the top, bottom, and back — ${slotN} slots between the uprights, no extra board against the right upright. Hit studs if wall-lagged. Guidance only — confirm the ${boxPhrase(W, D, H)} opening.`,
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: H, depth: D, kind: "room" },
@@ -686,7 +686,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       panels.push(panel("rail", `Jar lip ${i + 1}`, x0 + P, y + P, D - P, innerW, 1.25, P));
     }
     panels.push(panel("back", "Back", x0 + P, 0, 0, innerW, H, backT));
-    const name = `Spice rack ${W}" × ${H}" × ${D}"`;
+    const name = `Spice rack ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -798,7 +798,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       }
     }
     panels.push(panel("back", "Back", x0 + P, 0, 0, innerW, HR, backT));
-    const name = `Wine rack ${W}" × ${HR}" × ${D}"`;
+    const name = `Wine rack ${boxPhrase(W, D, HR)}`;
     const inch = inch16;
     const slotVoice = wineCapacityVoice(layout, spokenBottles, HR);
     const openingVoice = grid
@@ -1170,7 +1170,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     }
     panels.push(panel("rail", "Coat rod", x0 + P, rodY, D * 0.45, W - P * 2, 1.25, 1.25));
     const bayW = Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
-    const name = `Coat and cubby wall ${W}" × ${H}" × ${D}"`;
+    const name = `Coat and cubby wall ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -1183,7 +1183,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       notes: [
         `${name}. Dual affordance: ${cubbyN} cubbies (~${bayW}" bays) and a full-width coat rod — not Coat rod–only. Fitted depth ${D}". ¾" plywood.`,
         `Full-width coat rod spans the ${W}" opening at ${rodY}" up. Glue and screw each cubby divider into the shelves and back.`,
-        `Dividers split it into four cubbies. Hit studs if wall-lagged. Guidance only — confirm the ${W}" × ${H}" × ${D}" opening.`,
+        `Dividers split it into four cubbies. Hit studs if wall-lagged. Guidance only — confirm the ${boxPhrase(W, D, H)} opening.`,
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: H, depth: D },
@@ -1291,7 +1291,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       : { drawers: 0, doors: false };
     const bayCount = openingGrid ? openingGrid.cols * openingGrid.rows : cubbyN;
     const bayW = openingGrid ? Math.round(cellW * 10) / 10 : Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
-    const name = `${stem} ${W}" × ${H}" × ${D}"`;
+    const name = `${stem} ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -1303,7 +1303,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       primaryMaterialId: PLY,
       notes: [
         `${name}. ${front.drawers > 0 || front.doors ? "Cubby wall" : "Open cubby wall"} with ${bayCount} bays (~${bayW}" wide) and dividers — not a hollow Storage box and not a sit bench. ¾" plywood.`,
-        `Glue and screw each cubby divider into the shelves and back. Hit studs if wall-lagged. Guidance only — confirm the ${W}" × ${H}" × ${D}" opening.`,
+        `Glue and screw each cubby divider into the shelves and back. Hit studs if wall-lagged. Guidance only — confirm the ${boxPhrase(W, D, H)} opening.`,
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: H, depth: D },
@@ -1588,7 +1588,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const x = x0 + P + (i * (bayW + P));
       panels.push(panel("bay", `Bin ${i + 1}`, x, P, backT, bayW, H - 2 * P, Math.min(4, innerD)));
     }
-    const name = `Laundry sorter ${W}" × ${H}" × ${D}"`;
+    const name = `Laundry sorter ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -1625,7 +1625,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const y = rungs === 1 ? H * 0.5 : (i * (H - P * 2)) / (rungs - 1) + P;
       panels.push(panel("rail", `Rung ${i + 1}`, x0 + P, y, 0, W - P * 2, P, D));
     }
-    const name = `Drying rack ${W}" × ${H}" × ${D}"`;
+    const name = `Drying rack ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -1662,7 +1662,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const y = arms === 1 ? H * 0.5 : (i * (H - P * 2)) / (arms - 1) + P;
       panels.push(panel("rail", `Arm ${i + 1}`, x0 + P, y, 0, W - P * 2, P, D));
     }
-    const name = `Lumber rack ${W}" × ${H}" × ${D}"`;
+    const name = `Lumber rack ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -1757,7 +1757,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(panel("back", "Peg rail", x0, 0, 0, W, railH, P));
     panels.push(panel("top", "Mail shelf", x0, railH, 0, W, P, shelfD));
     const stackH = railH + P;
-    const name = `Key and mail shelf ${W}" × ${stackH}" × ${shelfD}"`;
+    const name = `Key and mail shelf ${boxPhrase(W, shelfD, stackH)}`;
     return {
       id: createId("proj"),
       name,
@@ -1995,7 +1995,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         ? /rod/.test(coatLower) && /coat/.test(coatLower)
           ? `${label} ${portalW}" portal · full width`
           : `${label} ${portalW}" portal · ${hooks} hooks`
-        : `${label} ${portalW}" × ${stackH}" × ${shelfD}"`,
+        : `${label} ${boxPhrase(portalW, shelfD, stackH)}`,
       prompt,
       kind: "closet",
       overall: { width: portalW, height: portal ? portalH : stackH, depth: shelfD },
@@ -2028,7 +2028,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           ? /rod/.test(coatLower) && /coat/.test(coatLower)
             ? `${label} ${portalW}" portal · full width`
             : `${label} ${portalW}" portal · ${hooks} hooks`
-          : `${label} ${portalW}" × ${stackH}" × ${shelfD}"`,
+          : `${label} ${boxPhrase(portalW, shelfD, stackH)}`,
         affordances: affordances.includes("hooks") ? affordances : [...affordances, "hooks"],
       },
       assumptions: {
@@ -2060,7 +2060,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       panels.push(panel("top", "Chimney top", cx + P, canopyH + chimneyH - P, 0, chimneyW - P * 2, P, chimneyD));
     }
     const stackH = canopyH + (chimneyH >= 4 ? chimneyH : 0);
-    const name = `Range hood ${W}" × ${stackH}" × ${D}"`;
+    const name = `Range hood ${boxPhrase(W, D, stackH)}`;
     return {
       id: createId("proj"),
       name,
@@ -2124,7 +2124,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const chestAxes = typedClassDefaultAxes(prompt);
       const name =
         chestAxes.width && chestAxes.height && chestAxes.depth
-          ? `${stem} ${W}" × ${H}" × ${D}"`
+          ? `${stem} ${boxPhrase(W, D, H)}`
           : stampTypedAxesTitle(stem, chestAxes, { width: W, height: H, depth: D });
       const chestAssumed: string[] = [];
       if (!chestAxes.width) {
@@ -2229,7 +2229,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A bed sits on the soil it holds: four sides, open below. A box carried on a deck or sill keeps its bottom.
     const onSoil = /\b(?:raised|garden|flower)\s*(?:garden\s*)?bed\b/.test(prompt.toLowerCase());
     if (!onSoil) panels.push(panel("bottom", "Bottom", x0 + P, 0, P, innerW, P, D - P * 2));
-    const name = `Planter box ${W}" × ${H}" × ${D}"`;
+    const name = `Planter box ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -2320,7 +2320,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const dog = /dog/.test(crateLower);
     // The head word typed names it: a dog crate stays a crate, a dog house a house.
     const headWord = /kennel/.test(crateLower) ? "Kennel" : /\bcrates?\b/.test(crateLower) ? "crate" : "house";
-    const name = `${headWord === "Kennel" ? "Kennel" : dog ? `Dog ${headWord}` : headWord === "crate" ? "Crate" : "Dog house"} ${W}" × ${cH}" × ${cD}"`;
+    const name = `${headWord === "Kennel" ? "Kennel" : dog ? `Dog ${headWord}` : headWord === "crate" ? "Crate" : "Dog house"} ${boxPhrase(W, cD, cH)}`;
     return {
       id: createId("proj"),
       name,
@@ -2389,7 +2389,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const fronts = [nDrawers ? `${nDrawers} drawer${nDrawers === 1 ? "" : "s"} under the counter` : "", nDoors ? `${nDoors === 1 ? "a door" : `${nDoors} doors`} below${nDrawers ? " them" : ""}` : ""].filter(Boolean).join(" and ");
     return {
       id: createId("proj"),
-      name: `Kitchen island ${W}" × ${stackH}" × ${D}"`,
+      name: `Kitchen island ${boxPhrase(W, D, stackH)}`,
       prompt,
       kind: "closet",
       overall: { width: W, height: stackH, depth: D },
@@ -2398,8 +2398,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       primaryMaterialId: PLY,
       notes: [
         closed
-          ? `Kitchen island ${W}" × ${stackH}" × ${D}". ${fronts[0].toUpperCase()}${fronts.slice(1)} on the front face, a ¼" back. ¾" plywood carcase; ${counterPlies(panels.find((p) => p.type === "counter"))}; 3½" toekick.`
-          : `Kitchen island ${W}" × ${stackH}" × ${D}". Open both sides — no back. ¾" plywood carcase; ${counterPlies(panels.find((p) => p.type === "counter"))}; 3½" toekick.`,
+          ? `Kitchen island ${boxPhrase(W, D, stackH)}. ${fronts[0].toUpperCase()}${fronts.slice(1)} on the front face, a ¼" back. ¾" plywood carcase; ${counterPlies(panels.find((p) => p.type === "counter"))}; 3½" toekick.`
+          : `Kitchen island ${boxPhrase(W, D, stackH)}. Open both sides — no back. ¾" plywood carcase; ${counterPlies(panels.find((p) => p.type === "counter"))}; 3½" toekick.`,
         shelfY > 0 ? `Bottom shelf and one middle shelf are glued in.` : "The bottom shelf is glued in.",
         "Guidance only — level it on the floor. Confirm the real kitchen.",
       ],
@@ -2407,7 +2407,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       opening: { ...spec.opening, width: W, height: stackH, depth: D, kind: "room" },
       fitted: {
         ...spec,
-        name: `Kitchen island ${W}" × ${stackH}" × ${D}"`,
+        name: `Kitchen island ${boxPhrase(W, D, stackH)}`,
         unit: { ...u, height: stackH, depth: D, doors: nDoors > 0, shelfCount: shelfY > 0 ? 1 : 0, drawersPerBank: nDrawers || undefined, counterH: stackH },
       },
       assumptions: {
@@ -2454,7 +2454,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A typed thickness is the typed height (48x8x2); otherwise the height is the cleat and the shelf on it.
     const Ho = shelfThick != null ? T : cleatH + T;
     panels.push(panel("shelf", "Shelf", x0, cleatH, 0, W, T, Do));
-    const name = `Wall shelf ${inchFrac(W)}" × ${inchFrac(Ho)}" × ${inchFrac(Do)}"`;
+    const name = `Wall shelf ${boxPhrase(W, Do, Ho)}`;
     return {
       id: createId("proj"),
       name,
@@ -2624,7 +2624,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       // A bare "floating shelf" keeps the stem (every axis is a class default, said in the notes).
       const ax = typedClassDefaultAxes(prompt);
       const bare = isClassDefaultDensifyPrompt(prompt) && !ax.width && !ax.height && !ax.depth && !shelfFace;
-      const name = bare ? floatStem : `${floatStem} ${inchFrac(W)}" × ${inchFrac(outHm)}" × ${inchFrac(Do)}"`;
+      const name = bare ? floatStem : `${floatStem} ${boxPhrase(W, Do, outHm)}`;
       // Wall shelf legacy stamped W×D×P — densify gate only covers floating shelf class.
       const floatAssumed = classDefaultAssumedNotes(prompt, floatStem, { width: W, height: outHm, depth: Do }).filter((n) => !shelfFace || !/" deep \(/.test(n));
       return {
@@ -2704,8 +2704,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     void lipH;
     const stackH = heightTypedStack ? envelopeH : stackTop;
     const name = /floating/.test(lowerPrompt)
-      ? `Floating shelves ${W}" × ${stackH}" × ${Df}"`
-      : `Wall shelves ${W}" × ${stackH}" × ${Df}"`;
+      ? `Floating shelves ${boxPhrase(W, Df, stackH)}`
+      : `Wall shelves ${boxPhrase(W, Df, stackH)}`;
     return {
       id: createId("proj"),
       name,
@@ -2781,7 +2781,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const rise = doorRise(0, shelfY + P / 2);
       panels.push(panel("door", leaf.name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
     }
-    const name = `Nightstand ${W}" × ${H}" × ${D}"`;
+    const name = `Nightstand ${boxPhrase(W, D, H)}`;
     return {
       id: createId("proj"),
       name,
@@ -3317,7 +3317,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
                 : "Solid carcase with door(s).",
             ].join(" ")
           : climbStepShelf
-            ? `One weight-bearing climb step-shelf at mid height to reach the top — freeze dims stay ${W}" × ${H}" × ${D}".`
+            ? `One weight-bearing climb step-shelf at mid height to reach the top — freeze dims stay ${boxPhrase(W, D, H)}.`
           : isFilingShelf(prompt.toLowerCase())
             ? (() => {
                 const bayN = Math.max(2, shelves + 1);
@@ -3408,7 +3408,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const stampFull = (stem: string) =>
     storagePartial
       ? stampTypedAxesTitle(stem, storageAxes!, { width: W, height: H, depth: D })
-      : `${stem} ${W}" × ${H}" × ${D}"`;
+      : `${stem} ${boxPhrase(W, D, H)}`;
   const name = mediaStem
     ? stampFull(mediaStem)
     : kitchenBase && !/base|kitchen/i.test(spec.name)

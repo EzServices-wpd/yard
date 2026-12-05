@@ -32,6 +32,15 @@ export function inchDims(...ns: number[]): string {
   return `${ns.map(inchFrac).join(" × ")}"`;
 }
 
+/**
+ * The one unlabeled size of a finished box, in the header's order: width × depth × height.
+ * Name, notes, PDF title and share title all print a box through this. A part's own
+ * width × height × thickness stays on inchDims — that is the board, not the box.
+ */
+export function boxPhrase(width: number, depth: number, height: number): string {
+  return `${inchFrac(width)}" × ${inchFrac(depth)}" × ${inchFrac(height)}"`;
+}
+
 /** Picked-part card on the bench: W × H × D in shop fractions. */
 export function partCardDims(size: { width: number; height: number; depth: number }): string {
   return inchDims(size.width, size.height, size.depth);

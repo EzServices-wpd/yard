@@ -7,7 +7,7 @@
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
 import { pricedBoardId } from "./pricedStock";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { STOP, sentenceCase, typedHeadNoun, headPhrase as nounPhrase } from "./headNoun";
 import type { Purpose } from "./purpose";
 import type { Panel, YardProject } from "./types";
@@ -441,7 +441,7 @@ function buildCarryTote(prompt: string, size?: { width: number; height: number; 
       .filter((w) => w.length > 1 && !STOP.test(w))
       .join(" ") || "Tote",
   );
-  const name = `${title} ${inchFrac(W)}" × ${inchFrac(wall)}" × ${inchFrac(D)}"`;
+  const name = `${title} ${boxPhrase(W, D, wall)}`;
   return project(prompt, name, panels, W, wall, D, [
     `Glue and screw the sides between the ends, then screw the 1/2" plywood bottom in from the sides and ends. A hand hold in each end makes it a carry crate.`,
   ], board.id);
@@ -469,7 +469,7 @@ export function buildItemCrate(prompt: string, purpose: Purpose): YardProject {
   panels.push(panel("side", "Front side", t, 0, D - t, run, wall, t, id));
   panels.push(panel("bottom", "Bottom", t, 0, t, run, 0.5, across, "plywood-1-2-4x8"));
   const word = purpose.word.charAt(0).toUpperCase() + purpose.word.slice(1);
-  const name = `${word} crate ${inchFrac(W)}" × ${inchFrac(wall)}" × ${inchFrac(D)}"`;
+  const name = `${word} crate ${boxPhrase(W, D, wall)}`;
   const notes = [
     `${name}: open top, ${inchFrac(across)}" inside across for ${purpose.item.label} (${inchFrac(d)}" deep) and ${inchFrac(run)}" inside along the row; ${inchFrac(wall)}" walls hold them upright with the tops standing clear to flip through.`,
     `Glue and screw the sides between the ends, then screw the 1/2" plywood bottom in from the sides and ends. A hand hold in each end makes it a carry crate.`,

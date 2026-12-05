@@ -6,6 +6,7 @@ import { xaiFetch } from "./xai.server";
 import { createServerFn } from "@tanstack/react-start";
 import { parseModelJson } from "@/lib/yard/parseJson";
 import { detectHouseFamily } from "@/lib/yard/family";
+import { boxPhrase } from "@/lib/yard/inchText";
 
 async function chat(
   messages: { role: "system" | "user"; content: string }[],
@@ -621,7 +622,7 @@ ${examples}`,
       const house = detectHouseFamily(data.prompt);
       const brief = {
         program: house?.program ?? program,
-        name: String(parsed.name || `${program} ${W}" × ${H}" × ${D}"`),
+        name: String(parsed.name || `${program} ${boxPhrase(W, D, H)}`),
         opening: { width: W, height: H, depth: D, kind },
         family: house?.family,
         affordances: house?.affordances,
