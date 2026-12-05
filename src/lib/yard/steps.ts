@@ -133,7 +133,7 @@ function drawerBoxSteps(drawers: Panel[], panels: Panel[], slide: number, onDivi
 function withFrontSteps(project: YardProject, steps: AssemblyStep[]): AssemblyStep[] {
   const panels = project.panels;
   const drawers = drawerBoxes(panels);
-  const doors = panels.filter((p) => p.type === "door" && !isBoughtHardwareName(p.name));
+  const doors = panels.filter((p) => p.type === "door" && p.name !== "Sliding door" && !isBoughtHardwareName(p.name));
   const titles = steps.map((st) => st.title ?? "");
   const needDrawers = drawers.length > 0 && !titles.some((t) => /\bdrawers?\b/i.test(t) && /\b(?:build|hang|slide|fit)\b/i.test(t));
   const needDoors = doors.length > 0 && !titles.some((t) => /\bdoors?\b/i.test(t));
@@ -646,7 +646,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
   const shelves = of("shelf");
   // One box per drawer (a hollow drawer's five parts read back as one drawer).
   const drawers = drawerBoxes(panels);
-  const doors = of("door");
+  const doors = of("door").filter((p) => p.name !== "Sliding door");
   const kicks = of("kick");
   const mirrors = of("mirror");
   const rails = of("rail");
