@@ -47,7 +47,7 @@ def check(page, path, W):
         if LOOSE.search(NOTE_OK.sub("", t)): fails.append(f"{tag}: stray size text {t.strip()!r}")
     # 6B targets: chips, material chips, nav links, Show all.
     want = 44 if W < 1024 else 36
-    hs = page.evaluate("""() => [...document.querySelectorAll('header nav a, [data-yard-home-material] button, main section button.rounded-full:not([data-ideas-hero-build]):not([type=submit]), main [aria-expanded]')]
+    hs = page.evaluate("""() => [...document.querySelectorAll('header nav a, [data-yard-home-material] button, main section button.rounded-full:not([data-ideas-hero-build]):not([type=submit]), [data-yard-plan-strip] button, main [aria-expanded]')]
       .filter(e => e.offsetParent).map(e => [e.textContent.trim().slice(0, 24), Math.round(e.getBoundingClientRect().height)])""")
     for name, h in hs:
         if h != want: fails.append(f"{tag}: target {name!r} is {h}px (want {want})")

@@ -3,7 +3,7 @@ import { IdeaDrawing } from "./IdeaDrawing";
 
 /**
  * "W × D × H in" in the measure face (spelled out for screen readers), then the note in the text face. The measure never
- * breaks; on a card (`fit`) it is 13px with tight spaces (yard-measure-fit) and the note takes its own line, so the
+ * breaks; on a card (`fit`) it is 12px with slightly tight spaces (yard-measure-fit) and the note takes its own line, so the
  * longest size any drawn card shows fits the narrowest card (scripts/e2e/ideas-card-fit.py).
  */
 export function CardSize({ card, className = "", fit = false }: { card: Pick<Card, "slug" | "size" | "sizeAria" | "stock">; className?: string; fit?: boolean }) {
@@ -50,7 +50,7 @@ export function IdeaCard({ card, href, onOpen, onIntent, eager, showCount = fals
       onTouchStart={onIntent}
       data-idea={card.slug}
       data-build-type={card.buildType}
-      className="yard-paper yard-sheet group flex h-full min-h-11 w-full flex-col rounded-xl border border-rule bg-paper p-2.5 text-left hover:border-ink/35 sm:p-3"
+      className="yard-paper yard-sheet group flex h-full min-h-11 w-full flex-col rounded-xl border border-rule bg-paper p-3 text-left hover:border-ink/35"
     >
       <IdeaDrawing drawing={card.drawing} title={card.title} eager={eager} />
       <span className="mt-2 flex items-baseline gap-2">
