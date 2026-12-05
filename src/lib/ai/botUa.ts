@@ -5,7 +5,7 @@
  * (the Yandex search app "YandexSearch/…", an in-app "WhatsApp/…", "Perplexity/…" or an Anthropic app stay people).
  */
 const BOT_UA = new RegExp([
-  "[a-z]bot/\\d", "googlebot", "bingbot", "gptbot", "claudebot", "perplexitybot", "perplexity-user", "ccbot", "applebot", "yandex\\w*bot", "yandex(?:images|video|favicons|metrika|webmaster)", "duckduckbot", "bytespider",
+  "[a-z]bot/\\d", "googlebot", "bingbot", "gptbot", "claudebot", "perplexitybot", "perplexity-user", "ccbot", "applebot", "yandex\\w*bot", "yandex(?:images|video|favicons|metrika|webmaster)", "yandex\\.com/bots", "duckduckbot", "bytespider",
   "facebookexternalhit", "facebot", "chatgpt-user", "oai-searchbot", "anthropic-ai", "claude-web", "claude-user", "claude-searchbot", "meta-externalagent", "amazonbot", "petalbot", "baiduspider",
   "semrush", "ahrefs", "mj12bot", "slackbot", "twitterbot", "linkedinbot", "^whatsapp/", "telegrambot", "discordbot",
   "headless", "phantomjs", "puppeteer", "playwright", "crawler", "spider", "scraper",

@@ -19,6 +19,13 @@ test("Yandex: its crawlers are bots, its browser and search app are people", () 
     "Mozilla/5.0 (compatible; YandexAccessibilityBot/3.0; +http://yandex.com/bots)",
     "Mozilla/5.0 (compatible; YandexRenderResourcesBot/1.0; +http://yandex.com/bots)",
   ]) assert.equal(isBotUa(ua), true, ua);
+  // Every robot on Yandex's own list (yandex.com/support/webmaster/en/robot-workings/check-yandex-robots) signs "+http://yandex.com/bots",
+  // including the ones whose token has no "bot" (Direct, RCA previews, Pagechecker, Userproxy, Metrika…): all stay bots, as on release.
+  for (const t of ["YandexAdNet/1.0", "YandexBlogs/0.99; robot", "YandexCalendar/1.0", "YandexDirect/3.0", "YandexDirectDyn/1.0", "YandexFeed/1.0",
+    "YaDirectFetcher/1.0; Dyatel", "YandexImageResizer/2.0", "YandexMarket/2.0", "YandexMedia/3.0", "YandexOntoDB/1.0", "YandexOntoDBAPI/1.0",
+    "YandexPagechecker/1.0", "YandexPartner/3.0", "YandexRCA/1.0", "YandexSearchShop/1.0", "YandexSitelinks; Dyatel", "YandexTracker/1.0",
+    "YandexUserproxy; robot", "YandexVertis/3.0", "YandexVerticals/1.0", "YandexAdditional/1.0"])
+    assert.equal(isBotUa(`Mozilla/5.0 (compatible; ${t}; +http://yandex.com/bots)`), true, t);
   for (const ua of [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 YaBrowser/24.4.0.0 Safari/537.36",
     "Mozilla/5.0 (Linux; Android 13; SM-A536B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 YaApp_Android/24.10.1 YaSearchBrowser/24.10.1 BroPP/1.0 SA/3 Mobile Safari/537.36",
