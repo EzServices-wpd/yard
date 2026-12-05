@@ -83,9 +83,8 @@ test("outside a web request (scripts, tests) nothing changes", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("robots.txt keeps crawlers out of /workspace but leaves /plans/ and the sitemap", () => {
+test("robots.txt leaves /workspace and /api/og crawlable: a shared build's link preview (X, LinkedIn, Facebook) reads its og tags", () => {
   const lines = readFileSync(new URL("../public/robots.txt", import.meta.url), "utf8").split("\n").map((l) => l.trim());
-  assert.ok(lines.includes("Disallow: /workspace"));
-  assert.ok(!lines.some((l) => /^Disallow:\s*\/(plans|)\s*$/.test(l)), "never disallow / or /plans/");
+  assert.ok(!lines.some((l) => /^Disallow:\s*\/(workspace|api|plans|)\s*$/.test(l)), "never disallow /, /plans, /workspace or /api");
   assert.ok(lines.includes("Sitemap: https://yard.wiki/sitemap.xml"));
 });
