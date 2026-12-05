@@ -13,7 +13,8 @@ import { isHingedLidChest, isLiftOffLidPrompt, isToyChest } from "./family";
 import { isNoLidPrompt } from "./cueRules";
 import { doorHingesLeft, isHingedLidPanel } from "./operateFaces";
 import { getCatalogItem } from "./catalog";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
+import { stripSizeStamp } from "./voiceHonesty";
 import { catalogLengthIn } from "./listings";
 import { restateOverall } from "./modelSize";
 
@@ -747,8 +748,7 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
   const depth = Math.max(project.overall.depth, r8(z1));
   const overall = { ...project.overall, height, depth };
   const built = restateOverall({ ...project, panels: next, notes, overall }, project.overall, overall);
-  const pretty = `${inchFrac(overall.width)}" × ${inchFrac(overall.height)}" × ${inchFrac(overall.depth)}"`;
-  const name = built.name.replace(/\d+(?:\.\d+)?" × \d+(?:\.\d+)?" × \d+(?:\.\d+)?"/, pretty);
+  const name = `${stripSizeStamp(built.name)} ${boxPhrase(overall.width, overall.depth, overall.height)}`.trim();
   return name === built.name ? built : { ...built, name };
 }
 

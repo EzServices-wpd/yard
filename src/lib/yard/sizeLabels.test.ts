@@ -28,12 +28,12 @@ function labeled(text: string) {
   const m = text.match(new RegExp(`${N}"\\s*(wide|long)\\s*[×x]\\s*${N}"\\s*(deep|long|wide)\\s*[×x]\\s*${N}"\\s*(?:high|tall)\\b`));
   return m ? { a: num(m[1]), b: num(m[3]), h: num(m[5]) } : null;
 }
-/** The title's size: 'Kitchen island 36" × 39" × 16"' (W × H × D) or a labeled one. */
+/** The title's size: 'Kitchen island 36" × 16" × 39"' (W × D × H, the header's order) or a labeled one. */
 function titleSize(name: string) {
   const l = labeled(name);
   if (l) return l;
   const m = name.match(new RegExp(`${N}"\\s*[×x]\\s*${N}"\\s*[×x]\\s*${N}"\\s*$`));
-  return m ? { a: num(m[1]), b: num(m[3]), h: num(m[2]) } : null;
+  return m ? { a: num(m[1]), b: num(m[2]), h: num(m[3]) } : null;
 }
 function disagree(p: ReturnType<typeof generateFromPrompt>): string[] {
   const hd = header(p);

@@ -1,6 +1,6 @@
 import { aabbOfPanels } from "./geometry";
 import { frac } from "./pdfKit";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import type { Panel } from "./types";
 import { isCasterPart } from "./casterParts";
 
@@ -88,12 +88,9 @@ const said = (n: number) => [String(n), inchFrac(n)];
 export function restateOverall<T extends { name: string; notes?: string[]; fitted?: { name: string } }>(p: T, from: Box, to: Box): T {
   if (from.width === to.width && from.height === to.height && from.depth === to.depth) return p;
   const swap = (text: string) => {
-    for (const w of said(from.width)) for (const h of said(from.height)) for (const d of said(from.depth)) {
-      const old = `${w}" × ${h}" × ${d}"`;
-      if (text.includes(old)) {
-        const f = w === String(from.width) && h === String(from.height) ? String : inchFrac;
-        return text.split(old).join(`${f(to.width)}" × ${f(to.height)}" × ${f(to.depth)}"`);
-      }
+    for (const w of said(from.width)) for (const d of said(from.depth)) for (const h of said(from.height)) {
+      const old = `${w}" × ${d}" × ${h}"`;
+      if (text.includes(old)) return text.split(old).join(boxPhrase(to.width, to.depth, to.height));
     }
     return text;
   };

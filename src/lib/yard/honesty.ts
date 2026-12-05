@@ -7,7 +7,8 @@
 import { createId } from "@/lib/utils";
 import { aabbOfPanels, aabbSize, type Aabb3 } from "./geometry";
 import { detectProgram, parseBrief } from "./fitted";
-import { detectHouseFamily, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard } from "./family";
+import { detectHouseFamily, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard, isFoldingTable } from "./family";
+import { boxPhrase } from "./inchText";
 import { hasExplicitSize } from "./promptHelpers";
 import { figureIdentityLabel } from "./weekendFamily";
 import { mattressDeck } from "./fittedParse";
@@ -219,10 +220,11 @@ export function typedExtents(prompt: string): TypedExtents | null {
   };
 
   if (!saidAxis && trip) {
-    // Rect tables stay W×H×D (laundry folding 48x36x24). Desk/media/storage/vanity are W×D×H.
-    // Oval/square bare triples are long×wide×tall → plan W×D×H (display W×H×D).
-    // Closet / wardrobe / pantry / vanity stay W×H×D (opening order).
-    // Fitted-to-opening unlabeled triples are also W×H×D (bookshelf 36×84×12 opening).
+    // One unlabeled order: width × depth × height, the same order the header prints.
+    // A folding table is the exception the laundry guard pins (48×36×24 is 36 tall × 24 deep).
+    // Oval/square bare triples are already long × wide × tall → W × D × H.
+    // Closet / wardrobe / pantry stay opening order (W × H × D).
+    // Fitted-to-opening unlabeled triples are also W × H × D (bookshelf 36×84×12 opening).
     const openingFit =
       /fitted\s+to/.test(lower) ||
       /\b(?:the\s+)?opening\s+is\b/.test(lower) ||
@@ -247,10 +249,15 @@ export function typedExtents(prompt: string): TypedExtents | null {
             out.depth = trip.b;
             out.height = trip.c;
           }
-        } else {
+        } else if (isFoldingTable(lower)) {
+          // Pinned with the laundry folding table: the middle number is the height.
           out.width = trip.a;
           out.height = trip.b;
           out.depth = trip.c;
+        } else {
+          out.width = trip.a;
+          out.depth = trip.b;
+          out.height = trip.c;
         }
       } else if (furniture) {
         out.width = trip.a;
@@ -706,7 +713,7 @@ function snapName(
   if (typed && !allLabeled && anyLabeled) {
     return stampTypedAxesTitle(label, typed.labeled, { width: w, height: h, depth: d }, typed);
   }
-  return `${label} ${w}" × ${h}" × ${d}"`;
+  return `${label} ${boxPhrase(w, d, h)}`;
 }
 
 function injectRackRails(project: YardProject): YardProject {
@@ -753,7 +760,7 @@ function injectRackRails(project: YardProject): YardProject {
   const W = u?.width ?? project.overall.width;
   const H = u?.height ?? project.overall.height;
   const D = u?.depth ?? project.overall.depth;
-  const name = project.name.match(/spice|wine|rack/i) ? project.name : `${kind} ${W}" × ${H}" × ${D}"`;
+  const name = project.name.match(/spice|wine|rack/i) ? project.name : `${kind} ${boxPhrase(W, D, H)}`;
   return {
     ...project,
     name,
@@ -809,7 +816,7 @@ function snapHud(project: YardProject, typed: TypedExtents): YardProject {
     fitted: { ...project.fitted, name, unit, opening: opening ?? project.fitted.opening },
     notes: [
       ...project.notes.filter((n) => !/honesty: typed size/i.test(n)),
-      `Honesty: typed size wins — HUD ${overall.width}" × ${overall.height}" × ${overall.depth}".`,
+      `Honesty: typed size wins — HUD ${boxPhrase(overall.width, overall.depth, overall.height)}.`,
     ],
   };
 }

@@ -5,6 +5,7 @@
  * Buy still names the unit you purchase (the sheet, the brick pack).
  */
 import { createId } from "@/lib/utils";
+import { boxPhrase } from "./inchText";
 import { isWholeStock, toPrimitive } from "./geometry";
 import { uncataloguedJoints } from "./joints";
 import { frameCollapsed, frameSpan, onePlaneShelf, outlineRoles, rigidSlipPipe, seatPipeRack, unlistedFrameFitting } from "./pipeRackFrame";
@@ -147,7 +148,7 @@ function openMemberRack(project: YardProject, item: CatalogItem): YardProject {
     instances.push(member(`arm ${i + 1}`, { x: W, y, z: 0 }, { x: W, y, z: D }));
   }
   const name = /^Storage unit\b/i.test(project.name)
-    ? `Rack ${r(W)}" × ${r(H)}" × ${r(D)}"`
+    ? `Rack ${boxPhrase(r(W), r(D), r(H))}`
     : project.name;
   return {
     ...project,

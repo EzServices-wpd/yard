@@ -44,11 +44,11 @@ describe("the size line matches the model", () => {
   it("oak 1x12 bench keeps 2×4 legs and a 16 inch deep header", () => {
     const { p, notes } = build("oak 1x12 bench 40 wide");
     assert.equal(p.overall.depth, 16);
-    assert.match(p.notes?.[0] ?? "", /^Bench 40" × 18" × 16"/);
+    assert.match(p.notes?.[0] ?? "", /^Bench 40" × 16" × 18"/);
     assert.match(notes, /four Oak 2×4 legs/);
     assert.ok(p.panels.filter((x) => /\bleg\b/i.test(x.name)).every((x) => x.materialId === "lumber-2x4-8"));
   });
-  it("every golden: the first W × H × D in the name and first note equals the overall", () => {
+  it("every golden: the first W × D × H in the name and first note equals the overall", () => {
     const goldens = JSON.parse(readFileSync(new URL("./promptSnapshots.goldens.json", import.meta.url), "utf8")) as { prompt: string }[];
     const extra = [...STRESS_PROMPTS, "oak 1x12 bench 40 wide", "toy chest no lid 30 wide", "cedar 1x8 planter box 24 long", "3 step stool", "workbench from 1x6"];
     const num = (s: string) => {
@@ -62,11 +62,11 @@ describe("the size line matches the model", () => {
       for (const s of [p.name, p.notes?.[0] ?? ""]) {
         const m = s.match(TRI);
         if (!m) continue;
-        const [w, h, d] = [num(m[1]), num(m[2]), num(m[3])];
+        const [w, d, h] = [num(m[1]), num(m[2]), num(m[3])];
         const o = p.overall;
         const proud = /stand proud/.test(s) && d > o.depth && d - o.depth <= 1;
         if (Math.abs(w - o.width) > 0.07 || Math.abs(h - o.height) > 0.07 || (Math.abs(d - o.depth) > 0.07 && !proud)) {
-          bad.push(`${prompt}: "${s.slice(0, 60)}" vs ${o.width}×${o.height}×${o.depth}`);
+          bad.push(`${prompt}: "${s.slice(0, 80)}" vs ${o.width}×${o.depth}×${o.height}`);
         }
       }
     }

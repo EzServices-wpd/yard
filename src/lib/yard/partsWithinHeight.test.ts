@@ -60,7 +60,7 @@ describe("no part rises above the stated height (doors and fronts with a proud n
       assert.ok(gaps.every((g) => Math.abs(g - gaps[0]) < 1e-9), `${q}: shelf pitch ${gaps.join(", ")}`);
       assert.deepEqual(partsAboveStatedHeight(p), []);
       assert.ok(headerTitle(p).includes(size), `${q}: header ${headerTitle(p)}`);
-      assert.match(p.name, new RegExp(`${size.split(" × ")[0].replace(/ W$/, "")} × ${H}"`), `${q}: title ${p.name}`);
+      assert.ok(p.name.includes(size.replace(/ ([WDH])/g, "")), `${q}: title ${p.name}`);
       const s1 = buildPlan(p).instructions[0]?.description ?? "";
       const m = s1.match(/(\d+(?: \d+\/\d+)?)" (?:high|tall)\b/);
       if (m) assert.equal(m[1], String(H), `${q}: step 01 ${s1}`);

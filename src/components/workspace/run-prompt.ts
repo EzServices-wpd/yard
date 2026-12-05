@@ -20,6 +20,7 @@ import { detectMaterial, hasExplicitStock } from "@/lib/yard/promptHelpers";
 import { isBareProductPrompt } from "@/lib/yard/productModel";
 import { detectWeekendMech, wantsMediaTipHold } from "@/lib/yard/weekendFamily";
 import { tableSpanFromPrompt } from "@/lib/yard/voiceHonesty";
+import { boxPhrase } from "@/lib/yard/inchText";
 import type { FittedSpec, YardProject } from "@/lib/yard/types";
 import { readPromptSpec } from "@/lib/ai/readPrompt";
 import { chooseBuildPrompt } from "@/lib/yard/aiReader/rewrite";
@@ -57,12 +58,12 @@ function mergeHouseBrief(prompt: string, parsed: FittedSpec | null, brief: Fitte
       // Scrub naked "Media" / "Media unit" even when no better stem is known.
       if (brief.name && /^Media(\s+unit)?(\s|\d|$)/i.test(brief.name.trim())) {
         const { width, height, depth } = brief.unit;
-        return { ...brief, name: `Media console ${width}" × ${height}" × ${depth}"` };
+        return { ...brief, name: `Media console ${boxPhrase(width, depth, height)}` };
       }
       return brief;
     }
     const { width, height, depth } = brief.unit;
-    return { ...brief, name: `${identity} ${width}" × ${height}" × ${depth}"` };
+    return { ...brief, name: `${identity} ${boxPhrase(width, depth, height)}` };
   }
   const saidWide = /wide|width/.test(lower);
   const saidDeep = /deep|depth/.test(lower);
@@ -271,7 +272,7 @@ function mergeHouseBrief(prompt: string, parsed: FittedSpec | null, brief: Fitte
   const name =
     unit.shape === "round"
       ? `${shapePrefix}${label} ${unit.width}" × ${unit.height}"`
-      : `${shapePrefix}${label} ${unit.width}" × ${unit.height}" × ${unit.depth}"`;
+      : `${shapePrefix}${label} ${boxPhrase(unit.width, unit.depth, unit.height)}`;
   // Prefer local parseBrief table title when the prompt named a top shape / long axis.
   const tableLocalName =
     parsed.program === "table" && (tableShapeSaid || saidTableSpan || lockFootprint) && parsed.name ? parsed.name : null;

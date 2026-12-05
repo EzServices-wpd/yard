@@ -6690,7 +6690,7 @@ console.log("STRANGER PLAN OK", {
   ) {
     failHonesty("typed linen H still honored", typedH.overall);
   }
-  if (!/31 1\/2"\s*×\s*78"\s*×\s*16"/.test(typedH.name)) {
+  if (!/31 1\/2"\s*×\s*16"\s*×\s*78"/.test(typedH.name)) {
     failHonesty("typed linen full stamp", typedH.name);
   }
   const twin = generateFromPrompt("36 inch linen closet");

@@ -95,14 +95,14 @@ describe("tier counts are honored and the title is the model", () => {
     const shelves = p.panels.filter((x) => /^Shelf \d/.test(x.name));
     assert.equal(shelves.length, 2);
     const o = p.overall;
-    assert.ok(p.name.includes(`30" × ${inchFrac(o.height)}" × ${inchFrac(o.depth)}"`), `${p.name} vs ${o.width}×${o.height}×${o.depth}`);
+    assert.ok(p.name.includes(`30" × ${inchFrac(o.depth)}" × ${inchFrac(o.height)}"`), `${p.name} vs ${o.width}×${o.depth}×${o.height}`);
   });
 });
 
 describe("cheap leftovers", () => {
   it("2x4x8 bench reads the stock, not a 2 × 4 × 8 bench", () => {
     const { p } = build("2x4x8 bench");
-    assert.equal(p.name, 'Bench 48" × 18" × 16"');
+    assert.equal(p.name, 'Bench 48" × 16" × 18"');
     assert.equal(p.overall.width, 48);
   });
   it("picnic table legs name the typed species", () => {
