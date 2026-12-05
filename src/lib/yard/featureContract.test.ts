@@ -24,6 +24,9 @@ test("features are read once: wheels means casters, knobs means pulls, a near-mi
   assert.deepEqual(askedFeatures("rolling pin"), []);
   assert.deepEqual(askedFeatures("glass cabinet knobs"), []);
   assert.deepEqual(askedFeatures("cutting board 2 feet wide"), []);
+  assert.deepEqual(askedFeatures("stool with four feet"), []);
+  assert.deepEqual(askedFeatures("end table with 1 shelf, six feet tall"), ["shelf"]);
+  assert.deepEqual(askedFeatures("coffee table with four feet"), []);
 });
 
 test("cutting board with feet is a board on four feet, with a step", () => {

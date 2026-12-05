@@ -519,7 +519,7 @@ export function placeEveryPart(project: YardProject, steps: AssemblyStep[]): Ass
   out = hingedLidLast(project, out);
   out = castersLast(project, out);
   out = bunchParts(project, out, /^Foot \d+$/, "Glue the feet on", "Glue each foot under a corner so the piece sits up off the surface. No screws, so a knife never meets metal.");
-  out = bunchParts(project, out, /^Leg \d+$/, "Glue the legs on", "Glue each leg under a corner.");
+  out = bunchParts(project, out, /^Stand leg \d+$/, "Glue the legs on", "Glue each leg under a corner.");
   out = bunchParts(project, out, /^Handle \d+$/, "Screw the handles on", "Screw one handle at each end, on the top, so there is a place to hold it.");
   return renumber(withSlipJoints(project, out));
 }

@@ -75,8 +75,8 @@ export function askedFeatures(prompt: string): AskedFeature[] {
     const m = where.match(re);
     if (!m) return;
     if (NEG(m[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(where)) return;
-    // "2 feet" is a length. "with feet" is the feature.
-    if (f === "feet" && new RegExp(`\\d\\s*${m[0]}\\b`).test(where)) return;
+    // "2 feet", "four feet", and "six feet tall" are a length. "with feet" is the feature.
+    if (f === "feet" && /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+feet\b|\bfeet\s+(?:tall|high|long|wide|deep|across)\b/.test(where)) return;
     out.push(f);
   };
   // A compound can sit on the noun ("sliding door cabinet") or after it.
@@ -144,7 +144,7 @@ function liftOnBlocks(p: YardProject, o: { word: string; h: number; face: number
     [x1 - o.face, z0],
   ];
   const blocks: Panel[] = corners.map(([x, z], i) => ({
-    id: `${p.id}-${o.word.toLowerCase()}-${i + 1}`,
+    id: `${p.id}-${o.word.toLowerCase().replace(/\s+/g, "-")}-${i + 1}`,
     type: "cleat",
     name: `${o.word} ${i + 1}`,
     materialId: mat,
@@ -213,8 +213,8 @@ export function withFeatureContract(p: YardProject, prompt: string): YardProject
       next = withCasters(next, prompt);
       continue;
     }
-    if (f === "legs" && next.overall.height <= 12) {
-      const stood = liftOnBlocks(next, { word: "Leg", h: 4, face: 1.5 });
+    if (f === "legs" && next.overall.height <= 12 && !next.panels.some((x) => /\blegs?\b/i.test(x.name))) {
+      const stood = liftOnBlocks(next, { word: "Stand leg", h: 4, face: 1.5 });
       if (stood) {
         next = stood;
         continue;

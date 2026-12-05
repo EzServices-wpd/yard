@@ -75,7 +75,7 @@ function sameLay(A: Box, B: Box): boolean {
 
 /** Joints between panels. `noScrew(a, b)` marks pairs held some other way (shelf pins). */
 export function panelJoints(panels: Panel[], noScrew: (a: Panel, b: Panel) => boolean = () => false): ModelJoint[] {
-  const parts = panels.filter((p) => !HARDWARE_TYPES.has(p.type) && !isBoughtHardwareName(p.name) && !hangsInTrack(p, panels) && !/^Foot \d+$/.test(p.name) && !/^Leg \d+$/.test(p.name) && !/drawer front|false front/i.test(p.name) && thinnest(p) > 0.1);
+  const parts = panels.filter((p) => !HARDWARE_TYPES.has(p.type) && !isBoughtHardwareName(p.name) && !hangsInTrack(p, panels) && !/^Foot \d+$/.test(p.name) && !/^Stand leg \d+$/.test(p.name) && !/drawer front|false front/i.test(p.name) && thinnest(p) > 0.1);
   const boxes = parts.map(boxOf);
   const out: ModelJoint[] = [];
   const tol = 0.07;
