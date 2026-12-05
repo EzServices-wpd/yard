@@ -21,6 +21,7 @@ import { ExportDialog } from "@/components/workspace/export-dialog";
 import { planSheetNest, sheetSizeLabel } from "@/lib/yard/nesting";
 import type { BuildPlan } from "@/lib/yard/types";
 import { shopWordsChipTalk, fmtUnitEnvelopeInches, assumedDensifyNotes } from "@/lib/yard/voiceHonesty";
+import { stockSwapNotes } from "@/lib/yard/typedAsk";
 import { shortSheetTalk } from "@/lib/yard/pdfFormat";
 import { backerRowIds } from "@/lib/plan/backer";
 
@@ -489,6 +490,16 @@ function PlanBody({
                 >
                   Switch to {getCatalogItem(project.holdStockId)?.name ?? "stock that holds"}
                 </button>
+              </div>
+            )}
+            {stockSwapNotes(project.notes).length > 0 && (
+              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                <p className="font-medium text-fg">Stock</p>
+                {stockSwapNotes(project.notes).map((n) => (
+                  <p key={n} className="mt-1">
+                    {userText(n)}
+                  </p>
+                ))}
               </div>
             )}
             {assumedDensifyNotes(project.notes).length > 0 && (

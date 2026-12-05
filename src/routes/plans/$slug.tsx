@@ -42,6 +42,11 @@ function PlanRoute() {
         <h1 className="mt-3 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl">{page.name}</h1>
         <p className="mt-2 font-mono text-sm text-ink">{dims} · {data.pieces} cut pieces · Buy list ~${data.buyUsd.toLocaleString("en-US")}</p>
         <p className="mt-3 text-base text-ink-muted">{page.blurb}</p>
+        {data.stockNotes.length > 0 && (
+          <div className="mt-4 rounded-md border border-rule bg-paper px-3 py-2 text-sm text-ink">
+            {data.stockNotes.map((n) => <p key={n} className="mt-1 first:mt-0">{n}</p>)}
+          </div>
+        )}
         <p className="mt-1 text-sm text-ink-muted">{TAGLINE}</p>
         <div role="img" aria-label={`Yard model of the ${page.name.toLowerCase()}`} className="yard-sheet mt-6 aspect-[4/3] w-full overflow-hidden rounded-xl border border-rule bg-paper" dangerouslySetInnerHTML={{ __html: data.svg }} />
         <div className="mt-4 flex flex-wrap gap-3">

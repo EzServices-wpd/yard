@@ -14,6 +14,7 @@ import { mattressDeck } from "./fittedParse";
 import { deskWidthFromPrompt, tableSpanFromPrompt, openingWidthFromPrompt, stampTypedAxesTitle, stripSizeStamp, isOpeningStoragePrompt, isClassDefaultDensifyPrompt, typedClassDefaultAxes, normalizeUserPrompt, spokenDiameterInches } from "./voiceHonesty";
 import { placePair } from "./sizePhrases";
 import { withoutCountGrid } from "./countGrid";
+import { peelStockThickness } from "./stockThicknessRead";
 import { lippedShelfYs } from "./shelfLips";
 import type { BuildPlan, FittedSpec, Panel, YardProject } from "./types";
 
@@ -80,8 +81,9 @@ function unlabeledTriple(text: string): { a: number; b: number; c?: number } | n
   const b = parseFloat(m[2]);
   const c = m[3] ? parseFloat(m[3]) : undefined;
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-  if (a <= 4 && b <= 12 && (c == null || c <= 16)) return null;
-  return { a, b, c: c != null && Number.isFinite(c) ? c : undefined };
+  const split = peelStockThickness(a, b, c != null && Number.isFinite(c) ? c : undefined);
+  if (split.a <= 4 && split.b <= 12 && (split.c == null || split.c <= 16)) return null;
+  return { a: split.a, b: split.b, c: split.c };
 }
 
 /** A ground-plan bed sold by the foot ("4x8 raised bed") reads a bare small pair as feet; 1x/2x names and "from 4x4" stay stock. */
