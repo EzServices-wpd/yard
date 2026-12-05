@@ -8,7 +8,7 @@
  */
 import { createId } from "@/lib/utils";
 import { FORGE_CATALOG, getCatalogItem } from "./catalog";
-import { FOOD_BOARD } from "./foodSurface";
+import { FOOD_BOARD, FOOD_SURFACE } from "./foodSurface";
 import { inchFrac } from "./inchText";
 import { partThickness, stockThickness } from "./stockThickness";
 import { seatThickness } from "./weekendStockHonesty";
@@ -19,7 +19,7 @@ export { peelStockThickness } from "./stockThicknessRead";
 
 /** Notes the plan shows: a typed stock that was kept on some parts, or a material we cannot buy. */
 export function stockSwapNotes(notes: readonly string[] | null | undefined): string[] {
-  return (notes ?? []).filter((n) => /\bNot [\d¼½¾A-Z]/.test(n) || /isn't a stock Yard can buy/i.test(n));
+  return (notes ?? []).filter((n) => /\bNot [\d¼½¾A-Z]/.test(n) || /isn't a stock Yard can buy|aren't stocks Yard can buy|Yard buys (?:glass|acrylic) only as/i.test(n));
 }
 
 /** Material words that name the build, with a drinking glass and steel wool taken out. */
@@ -31,31 +31,53 @@ function stockHay(prompt: string): string {
     .replace(/\b(?:a|an|the|my|your)\s+glass(?:es)?\b/gi, " ");
 }
 
-const MATERIAL_WORDS: { re: RegExp; said: string }[] = [
+const MATERIAL_WORDS: { re: RegExp; said: string; pane?: RegExp }[] = [
   { re: /medium[-\s]density fib(?:re|er)boards?/i, said: "Medium density fiberboard" },
   { re: /oriented strand boards?/i, said: "Oriented strand board" },
   { re: /\bmdf\b/i, said: "MDF" },
   { re: /\bosb\b/i, said: "OSB" },
-  { re: /\b(?:plexi(?:glass)?|perspex|acrylic)\b/i, said: "Acrylic" },
+  { re: /\b(?:plexi(?:glass)?|perspex|acrylic)\b/i, said: "Acrylic", pane: /acrylic/ },
   { re: /\balumin(?:um|ium)\b/i, said: "Aluminum" },
   { re: /\bsteel\b/i, said: "Steel" },
   { re: /\bmetal\b/i, said: "Metal" },
-  { re: /\bglass\b/i, said: "Glass" },
+  { re: /\bglass\b/i, said: "Glass", pane: /glass|mirror/ },
 ];
 
-function missingMaterials(prompt: string): string[] {
+/** Hardware named in a material ("metal hinges", "steel brackets") is bought, not cut from that material. */
+const HARDWARE_AFTER = /^\s*(?:hinges?|handles?|pulls?|knobs?|brackets?|screws?|bolts?|nails?|casters?|wheels?|hardware|slides?|latch(?:es)?|hooks?|rods?|braces?|corner\s+braces?|wool)\b/i;
+/** A part named in a material ("glass top", "metal hairpin legs"): the note says what that part is cut from. */
+const PART_AFTER = /^\s*(?:hairpin\s+)?(legs?|tops?|frames?|base|doors?|lids?|fronts?|shel(?:f|ves)|roof|sides?|posts?|rails?)\b/i;
+
+type MissingWord = { said: string; pane: boolean; part?: string };
+
+function missingMaterials(prompt: string, project: YardProject): MissingWord[] {
   const hay = stockHay(prompt);
-  const said: string[] = [];
+  const ids = project.panels.map((p) => p.materialId ?? "");
+  const out: MissingWord[] = [];
   for (const row of MATERIAL_WORDS) {
-    if (!row.re.test(hay)) continue;
-    if (said.some((s) => row.said.toLowerCase().includes(s.toLowerCase()) || s.toLowerCase().includes(row.said.toLowerCase()))) continue;
-    said.push(row.said);
+    const hits = [...hay.matchAll(new RegExp(row.re.source, "gi"))];
+    if (!hits.length) continue;
+    if (out.some((s) => row.said.toLowerCase().includes(s.said.toLowerCase()) || s.said.toLowerCase().includes(row.said.toLowerCase()))) continue;
+    // A material only on bought hardware is not a stock swap, unless that hardware was built as cut parts.
+    // A pane the build already buys is that material.
+    const builtAs = (m: RegExpMatchArray) => {
+      const hw = hay.slice((m.index ?? 0) + m[0].length).match(HARDWARE_AFTER)?.[0].trim().toLowerCase().replace(/(?:es|s)$/, "");
+      return hw ? project.panels.some((p) => p.materialId !== "hardware" && new RegExp(`\\b${hw}`, "i").test(p.name)) : false;
+    };
+    const live = hits.filter((m) => !HARDWARE_AFTER.test(hay.slice((m.index ?? 0) + m[0].length)) || builtAs(m));
+    if (!live.length) continue;
+    if (row.pane && ids.some((id) => row.pane!.test(id))) continue;
+    // "glass top table" and "with steel legs" name a part; "steel shelf" is the whole build.
+    const at = (live[0].index ?? 0) + live[0][0].length;
+    const pm = hay.slice(at).match(PART_AFTER) ?? hay.slice(at).match(HARDWARE_AFTER)?.[0].match(/(\w+)$/);
+    const isPart = pm && (hay.slice(at + pm[0].length).trim() !== "" || /\bwith\s+(?:\w+\s+){0,2}$/i.test(hay.slice(0, live[0].index ?? 0)));
+    const part = isPart ? pm[1].toLowerCase() : undefined;
+    out.push({ said: row.said, pane: !!row.pane, part });
   }
-  return said;
+  return out;
 }
 
-function usedWords(project: YardProject): string {
-  const id = project.primaryMaterialId ?? "";
+function idWords(id: string): string {
   if (/^plywood-3-4/.test(id)) return "3/4 inch plywood";
   if (/^plywood-1-2/.test(id)) return "1/2 inch plywood";
   if (/^plywood-1-4/.test(id)) return "1/4 inch plywood";
@@ -68,13 +90,37 @@ function usedWords(project: YardProject): string {
   return /^[A-Z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
 }
 
+function joinWords(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/** The stock the cut parts use (only the named parts when given). */
+function usedWords(project: YardProject, parts?: Panel[]): string {
+  const pool = (parts ?? project.panels).filter((p) => p.materialId && p.materialId !== "hardware" && !/glass|mirror|acrylic/.test(p.materialId));
+  const ids = [...new Set(pool.map((p) => p.materialId))];
+  if (!ids.length) return idWords(project.primaryMaterialId ?? "");
+  return joinWords([...new Set(ids.map(idWords))].slice(0, 3));
+}
+
 function materialNote(project: YardProject, prompt: string): string | null {
-  const said = missingMaterials(prompt);
+  const said = missingMaterials(prompt, project);
   if (!said.length) return null;
-  if ((project.notes ?? []).some((n) => /isn't a stock Yard can buy/i.test(n))) return null;
-  const list = said.length === 1 ? said[0] : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
-  const verb = said.length === 1 ? "isn't a stock" : "aren't stocks";
-  return `${list} ${verb} Yard can buy, so this is cut from ${usedWords(project)}.`;
+  if ((project.notes ?? []).some((n) => /isn't a stock Yard can buy|aren't stocks Yard can buy|Yard buys (?:glass|acrylic) only as/i.test(n))) return null;
+  const stem = (w: string) => w.replace(/ves$/, "f").replace(/s$/, "");
+  const tail = (m: MissingWord) => {
+    const parts = m.part ? project.panels.filter((p) => new RegExp(`\\b${stem(m.part!)}`, "i").test(p.name)) : [];
+    if (!parts.length) return `so this is cut from ${usedWords(project)}`;
+    const w = stem(m.part!);
+    const named = parts.length > 1 ? `${w === "shelf" ? "shelves" : `${w}s`} are` : `${w} is`;
+    return `so the ${named} cut from ${usedWords(project, parts)}`;
+  };
+  const out: string[] = [];
+  const none = said.filter((m) => !m.pane);
+  if (none.length) out.push(`${joinWords(none.map((m) => m.said))} ${none.length === 1 ? "isn't a stock" : "aren't stocks"} Yard can buy, ${tail(none[0])}.`);
+  for (const m of said.filter((x) => x.pane)) {
+    out.push(`Yard buys ${m.said.toLowerCase()} only as ${m.said === "Glass" ? "a clear pane for a door or frame" : "a small clear sheet"}, ${tail(m)}.`);
+  }
+  return out.join(" ");
 }
 
 const NOMINAL_A = new Set([1, 2, 4]);
@@ -152,7 +198,7 @@ function applySection(project: YardProject, ask: SectionAsk): { project: YardPro
   const item = id ? getCatalogItem(id) : undefined;
   const note = id && item
     ? `The ${ask.word} are ${inchFrac(ask.a)} by ${inchFrac(ask.b)} inches, bought as ${item.name.replace(/\s*\(.*\)\s*$/, "")}.`
-    : `The ${ask.word} at ${inchFrac(ask.a)} by ${inchFrac(ask.b)} inches are not a board Yard sells, so those parts stay ${usedWords(project)}.`;
+    : `The ${ask.word} at ${inchFrac(ask.a)} by ${inchFrac(ask.b)} inches are not a board Yard sells, so those parts stay ${usedWords(project, project.panels.filter((p) => ask.part.test(p.name)))}.`;
   const touched = panels.some((p, i) => p !== project.panels[i]);
   if (!touched && id) return { project, note: null };
   return { project: touched ? { ...project, panels } : project, note };
@@ -179,7 +225,10 @@ function applyThickness(project: YardProject, thick: number): YardProject {
     return { ...p, size: { ...p.size, [thin]: thick } };
   });
   if (now.every((p, i) => p === was[i])) return project;
-  return { ...project, panels: seatThickness(was, now) };
+  // The unit line says "¾" plywood"; the glued parts are the typed thickness, so it says that instead.
+  const layers = Math.round(thick / 0.75);
+  const notes = (project.notes ?? []).map((n) => n.replace(/¾" plywood\./, `${inchFrac(thick)}" plywood parts, ${layers} layers of ¾" glued face to face.`));
+  return { ...project, notes, panels: seatThickness(was, now) };
 }
 
 /** The ask, applied to the build that was just made. Parts change first; one note says what could not. */
@@ -240,7 +289,7 @@ export function buildBoardSlab(prompt: string): YardProject {
     instances: [],
     panels: [panel],
     primaryMaterialId: FOOD_BOARD,
-    notes: [`${name} is one hardwood board, ${inchFrac(box.width)} by ${inchFrac(box.depth)} inches and ${inchFrac(box.thick)} inch thick.${thickTalk}`],
+    notes: [`${name} is one ${FOOD_SURFACE.test(prompt) ? "hardwood " : ""}board, ${inchFrac(box.width)} by ${inchFrac(box.depth)} inches and ${inchFrac(box.thick)} inch thick.${thickTalk}`],
     historic: false,
     assumptions: { load: "light", units: "inches", installMode: "freestanding", wallType: "wood_stud" },
   };

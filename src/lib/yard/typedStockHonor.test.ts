@@ -69,18 +69,54 @@ describe("typed stock is resolved once", () => {
       ["osb doghouse", "OSB"],
       ["metal frame side table", "Metal"],
       ["steel frame side table", "Steel"],
-      ["glass top coffee table", "Glass"],
-      ["acrylic side table", "Acrylic"],
     ] as const) {
       const { notes, plan } = build(q);
       assert.match(notes, new RegExp(`${said} isn't a stock Yard can buy`, "i"), q);
       assert.match(notes, /cut from/i, q);
       assert.ok(plan.bom.some((b) => /plywood|board|stud/i.test(b.name)), q);
     }
+    // Glass and acrylic are sold as panes, so the note says that, not that Yard cannot buy them.
+    for (const [q, said] of [["glass top coffee table", "glass"], ["acrylic side table", "acrylic"]] as const) {
+      const { notes } = build(q);
+      assert.match(notes, new RegExp(`Yard buys ${said} only as`, "i"), q);
+      assert.doesNotMatch(notes, /isn't a stock Yard can buy/i, q);
+      assert.match(notes, /cut from/i, q);
+    }
+    // A build that already buys the pane, or names the material only on bought hardware, says nothing.
+    for (const q of ["picture frame with glass", "cabinet with glass doors", "toy box with metal hinges", "tray with metal handles", "cabinet with stainless steel hinges"]) {
+      assert.doesNotMatch(build(q).notes, /isn't a stock Yard can buy|Yard buys (?:glass|acrylic) only as/i, q);
+    }
+    assert.ok(build("picture frame with glass").plan.bom.some((b) => /glass/i.test(b.name)));
+    // A typed part names the stock that part is cut from.
+    assert.match(build("table with metal hairpin legs").notes, /the legs are cut from 2×2 lumber/);
     const water = build("glass of water holder");
     assert.doesNotMatch(water.notes, /isn't a stock Yard can buy/i);
     assert.ok(!/glass|acrylic/.test(water.p.primaryMaterialId));
     assert.ok(!water.p.panels.some((x) => /glass|acrylic/.test(x.materialId)));
+  });
+
+  it("a thin third number on a table or bench keeps the leg height", () => {
+    for (const q of ["coffee table 40 x 20 x 1.5", "table top 48 x 30 x 1.5"]) {
+      const legs = build(q).p.panels.filter((x) => /\bleg\b/i.test(x.name));
+      assert.ok(legs.length >= 4, q);
+      for (const leg of legs) assert.ok(Math.max(leg.size.width, leg.size.height, leg.size.depth) >= 12, `${q} ${JSON.stringify(leg.size)}`);
+    }
+  });
+
+  it("an unsold leg section names the stock the legs are really cut from", () => {
+    const { notes, p } = build("table with 2.5x2.5 legs");
+    const legs = p.panels.filter((x) => /\bleg\b/i.test(x.name));
+    assert.ok(legs.every((x) => x.materialId === "lumber-2x2-8"));
+    assert.match(notes, /stay 2×2 lumber/);
+    assert.doesNotMatch(notes, /stay 3\/4 inch plywood/);
+  });
+
+  it("a board that is not a food board is not called hardwood; laminated parts are not called 3/4 plywood", () => {
+    assert.doesNotMatch(build("bulletin board").notes, /hardwood/i);
+    assert.match(build("serving board").notes, /one hardwood board/i);
+    const bc = build("bookcase 14x10x1.5").notes;
+    assert.doesNotMatch(bc, /¾" plywood\. Front/);
+    assert.match(bc, /1 1\/2" plywood parts, 2 layers/);
   });
 
   it("the stock swap note is on the plan the maker reads", () => {
