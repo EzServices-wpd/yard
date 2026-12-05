@@ -42,12 +42,21 @@ function stockPhrase(prompt: string, id: string): string {
   const item = getCatalogItem(id);
   if (!item) return id;
   const shown = namedStockDisplayName(prompt, item);
+  // Only lumber carries a nominal "N×M" size. Any other stock (cardboard, chipboard, acrylic, pallet board)
+  // is named by what it is: a dimension in its Buy name ("8 1/2×11", "48×96") is a sheet size, not a stock.
+  if (!/^lumber/.test(id) && item.category !== "lumber") return plainStockName(shown);
   const size = shown.match(/(\d+)\s*[x×]\s*(\d+)/);
-  if (!size) return shown;
+  if (!size) return plainStockName(shown);
   const nominal = `${size[1]}×${size[2]}`;
   const species = namedLumberFromPrompt(prompt)?.display;
   if (species && shown.toLowerCase().startsWith(species.toLowerCase())) return `${species} ${nominal}`;
   return nominal;
+}
+
+/** "Chipboard sheet 8 1/2×11" names the stock "chipboard sheet": the size is dropped and the noun reads mid-sentence. */
+function plainStockName(shown: string): string {
+  const bare = shown.replace(/\s*\(.*\)\s*$/, "").replace(/\s+[\d\s/.]+\s*[x×]\s*[\d\s/.]+$/, "").trim();
+  return /^[A-Z][a-z]/.test(bare) ? bare.charAt(0).toLowerCase() + bare.slice(1) : bare;
 }
 
 /** "2×" is the note's name for any 2× board. "3/4\" sheet" is the note's name for ¾" plywood. */
@@ -74,7 +83,7 @@ function allMatch(claim: string, parts: Panel[], prompt: string): boolean {
 
 const SEAT_APRONS = /((?:3\/4|¾)["″]?\s*plywood)(\s+seat and aprons)\b/gi;
 const TWO_BY_LEGS = /\b2[×x](?=\s+legs?\b)/g;
-const APRON_SHEET = /Aprons nest on the ((?:3\/4|¾)["″]?\s*sheet)\b/g;
+const APRON_NEST = /Aprons nest on the ([^.]+)\./g;
 
 function alignNote(note: string, panels: Panel[], prompt: string): string {
   const seats = panels.filter((p) => /\bseat\b/i.test(p.name));
@@ -101,10 +110,10 @@ function alignNote(note: string, panels: Panel[], prompt: string): string {
     const phrase = unanimous(legs, prompt);
     return phrase ?? claim;
   });
-  next = next.replace(APRON_SHEET, (m, claim: string) => {
+  next = next.replace(APRON_NEST, (m, claim: string) => {
     if (!aprons.length || allMatch(claim, aprons, prompt)) return m;
     const phrase = unanimous(aprons, prompt);
-    return phrase ? `Aprons nest on the ${phrase}` : m;
+    return phrase ? `Aprons nest on the ${phrase}.` : m;
   });
   return next;
 }

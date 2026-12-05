@@ -106,3 +106,23 @@ describe("notes name the stock the parts are cut from", () => {
     assert.equal(oak?.estimatedCost, 60);
   });
 });
+
+describe("the apron note after a stock switch", () => {
+  it("non-wood sheets are named by what they are, never by a size in their Buy name", () => {
+    for (const [id, want] of [
+      ["cardboard-corrugated-sheet", /Aprons nest on the corrugated cardboard sheet\./],
+      ["chipboard-sheet", /Aprons nest on the chipboard sheet\./],
+      ["acrylic-sheet", /Aprons nest on the clear acrylic sheet\./],
+    ] as const) {
+      const line = stockLine("coffee table", id);
+      assert.match(line, want);
+      assert.doesNotMatch(line, /nest on the \d/);
+    }
+  });
+
+  it("a board recut of a bar cart leaves no default apron sentence behind", () => {
+    for (const id of ["lumber-1x3-8", "lumber-1x4-8", "lumber-1x6-8"]) {
+      assert.doesNotMatch(stockLine("bar cart", id), /Aprons nest on/);
+    }
+  });
+});
