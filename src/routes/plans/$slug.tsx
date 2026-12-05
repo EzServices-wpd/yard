@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { SiteChrome } from "@/components/site/chrome";
 import { planBySlug, TAGLINE } from "@/lib/yard/plans";
+import { planHead } from "@/lib/planHead";
 
 const host = (import.meta.env.VITE_PUBLIC_HOSTNAME as string | undefined) || "yard.wiki";
 
@@ -19,8 +20,7 @@ export const Route = createFileRoute("/plans/$slug")({
     if (!loaderData) return {};
     const { page, data } = loaderData;
     const url = `https://${host}/plans/${page.slug}`;
-    const title = `${page.name} plan, ${data.overall.width}×${data.overall.height} · Yard`;
-    const desc = `${page.blurb} Free plan: 3D model, ${data.pieces} cut pieces, Buy list and steps. ${TAGLINE}`;
+    const { title, desc } = planHead(page, data.overall, data.pieces);
     const howTo = { "@context": "https://schema.org", "@type": "HowTo", name: `How to build a ${page.name.toLowerCase()}`, description: page.blurb, step: data.steps.map((s, i) => ({ "@type": "HowToStep", position: i + 1, name: s.title, text: s.text })) };
     const faq = { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: page.faqs.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) };
     return {
