@@ -34,7 +34,7 @@ const WORD: Record<AskedFeature, RegExp> = {
   pulls: /\b(?:pulls?|knobs?)\b(?![\s-]*outs?\b)/,
   casters: /\b(?:casters?|castors?|wheels?)\b/,
   "drawer rails": /\bdrawer\s+(?:rails?|slides?)\b|\b(?:with|on)\s+(?:drawer\s+)?slides?\b(?![\s-]*outs?\b)/,
-  "sliding doors": /\b(?:sliding|bypass)\s+(?:glass\s+)?doors?\b|\bdoors?\s+that\s+slide\b/,
+  "sliding doors": /\b(?:sliding|bypass|slider)\s+(?:glass\s+)?doors?\b|\bdoors?\s+that\s+slide\b/,
   back: /\bbacks?\b/,
   lid: /\blids?\b/,
   shelf: /\bshel(?:f|ves)\b/,
