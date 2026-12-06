@@ -79,3 +79,19 @@ test("a sliding drawer and hinged doors are not a sliding-door face", () => {
     assert.doesNotMatch(textOf(q), /slide past each other/, q);
   }
 });
+
+test("shelf pins sit behind the inset sliding leaves, under the shelf", () => {
+  for (const q of ["bookcase 36x72x12 with sliding doors", "cabinet with sliding doors", "cabinet 24 wide 30 tall 12 deep with a sliding door"]) {
+    const p = generateFromPrompt(q);
+    const pin = buildPlan(p).instructions.find((s) => /pin holes/.test(s.description ?? ""));
+    assert.ok(pin, q);
+    const m = /at those marked heights, ([\d ./]+)" from the front/.exec((pin.description ?? "").replace(/(\d)¼/g, "$1 1/4"));
+    assert.ok(m, `${q}: ${pin.description}`);
+    const inches = m[1].trim().split(" ").reduce((a, t) => a + (t.includes("/") ? Number(t.split("/")[0]) / Number(t.split("/")[1]) : Number(t)), 0);
+    const front = Math.max(...p.panels.filter((x) => x.type === "upright").map((x) => x.position.z + x.size.depth));
+    const leafBack = Math.min(...p.panels.filter((x) => x.name === "Sliding door").map((x) => x.position.z));
+    const shelfFront = Math.max(...p.panels.filter((x) => x.type === "shelf").map((x) => x.position.z + x.size.depth));
+    assert.ok(front - inches < leafBack - 1 / 16, `${q}: pin ${inches}" from the front is in the leaf path`);
+    assert.ok(front - inches < shelfFront, `${q}: pin ${inches}" from the front is in front of the shelf`);
+  }
+});
