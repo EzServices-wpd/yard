@@ -15,7 +15,7 @@ import { doorHingesLeft, isHingedLidPanel } from "./operateFaces";
 import { getCatalogItem } from "./catalog";
 import { inchFrac } from "./inchText";
 import { catalogLengthIn } from "./listings";
-import { restateOverall } from "./modelSize";
+import { notesWithFinishedDepth, restateOverall } from "./modelSize";
 
 type Bom = BuildPlan["bom"];
 type BomLine = Bom[number];
@@ -626,7 +626,7 @@ export function doorRise(y: number, h: number): { y: number; h: number } {
 
 // ---- Sliding track and glass lite (every family that already hung a wood door slab) ----
 // Door phrases only. Barn doors are not included: Yard does not already build them as sliding.
-const SLIDING_HIT = /\b(?:sliding|bypass)\s+(?:glass\s+)?doors?\b|\bbypass\s+doors?\b|\bdoors?\s+that\s+slide\b/;
+const SLIDING_HIT = /\b(?:sliding|bypass|slider)\s+(?:glass\s+)?doors?\b|\bbypass\s+doors?\b|\bdoors?\s+that\s+slide\b/;
 const GLASS_HIT = /\bglass(?:-|\s+)front(?:ed)?\b|\b(?:glass|glazed)\s+doors?\b/;
 
 /** Sliding or bypass doors, and glass doors or a glass front. A sliding drawer, a glass top, or a glass knob is not a door face. */
@@ -696,31 +696,104 @@ function glassLeaf(door: Panel, sliding: boolean, mates: Panel[]): Panel[] | nul
   ];
 }
 
+/** One bypass leaf passes the other. A single sliding door does not. */
+export function slidingTrackCopy(count: number): { note: string; buy: string; step: string } {
+  const pass = count >= 2;
+  const hang = pass ? "The doors hang in the track and slide past each other." : "The door hangs in the track and slides.";
+  const bare = pass ? "The doors hang in a track and slide past each other." : "The door hangs in a track and slides.";
+  return {
+    note: `${bare} Screw the track to the top. ${pass ? "Do not screw the doors." : "Do not screw the door."}`,
+    buy: `Screw this track to the top. ${pass ? "The doors hang in it and slide past each other. Do not screw the doors to the track." : "The door hangs in it and slides. Do not screw the door to the track."}`,
+    step: `${hang} ${pass ? "Do not screw the doors to the track or the box." : "Do not screw the door to the track or the box."}`,
+  };
+}
+
+const PASS_GAP = 0.125;
+const LEAF_OVERLAP = 0.875;
+
+/** Side uprights: the opening between them, and the carcass front and top the typed envelope already names. */
+function carcassOpening(project: YardProject): { left: number; right: number; front: number; top: number } | null {
+  const sides = project.panels.filter((p) => p.type === "upright");
+  if (sides.length < 2) return null;
+  const left = sides.reduce((a, b) => (a.position.x <= b.position.x ? a : b));
+  const right = sides.reduce((a, b) => (a.position.x >= b.position.x ? a : b));
+  const leftInner = left.position.x + left.size.width;
+  const rightInner = right.position.x;
+  if (!(rightInner - leftInner > 8) || left === right) return null;
+  // The envelope front is the depth already named, not the upright face when the doors stand in that last thickness (a wall cabinet is 12" with 11 1/4" sides).
+  const z0 = Math.min(...sides.map((p) => p.position.z));
+  return {
+    left: leftInner,
+    right: rightInner,
+    front: z0 + project.overall.depth,
+    top: Math.max(...sides.map((p) => p.position.y + p.size.height), project.overall.height),
+  };
+}
+
+/** The underside the doors run up to: a shelf or rail at the door head, otherwise the top. */
+function headUnderside(project: YardProject, slabs: Panel[], cap: number): number {
+  const doorTop = Math.max(...slabs.map((s) => s.position.y + s.size.height));
+  const x0 = Math.min(...slabs.map((s) => s.position.x));
+  const x1 = Math.max(...slabs.map((s) => s.position.x + s.size.width));
+  const spans = (p: Panel) => Math.min(p.position.x + p.size.width, x1) - Math.max(p.position.x, x0) > Math.max(4, (x1 - x0) * 0.4);
+  const horizontals = project.panels.filter((p) => p.type !== "door" && (p.type === "top" || p.type === "shelf" || p.type === "rail" || p.type === "bottom") && p.size.height <= 4 && spans(p));
+  const near = horizontals.filter((p) => Math.abs(p.position.y - doorTop) <= 2);
+  const pool = near.length ? near : horizontals.filter((p) => p.type === "top");
+  if (!pool.length) return cap;
+  pool.sort((a, b) => Math.abs(a.position.y - doorTop) - Math.abs(b.position.y - doorTop));
+  return Math.min(pool[0].position.y, cap);
+}
+
+/** The finished-depth stamp was written while the leaves still stood proud. Put the box depth back, then stamp what is true now. */
+function undoDoorProudStamp(notes: string[], boxDepth: number): string[] {
+  const was = inchFrac(boxDepth + TRACK_T);
+  const box = inchFrac(boxDepth);
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const w = esc(was);
+  return notes.map((n) => n
+    .replace(new RegExp(`(×\\s*)${w}(["″])`, "g"), `$1${box}$2`)
+    .replace(new RegExp(`(^|[^\\d/])${w}(["″])\\s*(D\\b|deep\\b)`, "g"), `$1${box}$2 $3`)
+    .replace(/ \(finished depth — [^)]+\)/g, ""));
+}
+
+const axisOverlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+
 /**
- * Two leaves pass when they ride in two planes. Odd leaves step forward by one thickness
- * plus a gap, so a closed pair can slide past each other on one track.
+ * Two leaves pass when they ride in two planes inside the opening. The track screws to the
+ * underside of the head, and neither it nor a leaf stands proud of the carcass, so the typed
+ * width, depth and height stay the size that was already built.
  */
 function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): YardProject {
   const ordered = [...slabs].sort((a, b) => a.position.x - b.position.x || a.position.z - b.position.z);
   const next = project.panels.filter((p) => !slabs.includes(p));
-  const notes = [...(project.notes ?? [])];
+  let notes = [...(project.notes ?? [])];
   let glassLeftOut = false;
-  const step = ordered[0].size.depth + 0.125;
-  // Neighbouring leaves overlap 7/8" where they meet, so a closed pair shows no gap between the two planes.
-  const OVERLAP = 0.875;
-  const widened = ordered.map((slab, i) => {
-    const prev = ordered[i - 1];
-    const nextSlab = ordered[i + 1];
-    const growL = prev ? Math.max(0, slab.position.x - (prev.position.x + prev.size.width)) / 2 + OVERLAP / 2 : 0;
-    const growR = nextSlab ? Math.max(0, nextSlab.position.x - (slab.position.x + slab.size.width)) / 2 + OVERLAP / 2 : 0;
-    const r3 = (v: number) => Math.round(v * 1000) / 1000;
-    return { ...slab, position: { ...slab.position, x: r3(slab.position.x - growL) }, size: { ...slab.size, width: r3(slab.size.width + growL + growR) } };
+  const opening = carcassOpening(project);
+  const n = ordered.length;
+  const t = ordered[0].size.depth;
+  const planes = n >= 2 ? 2 : 1;
+  const reveal = LEAF_GAP.reveal;
+  const openL = opening ? opening.left + reveal : Math.min(...ordered.map((s) => s.position.x));
+  const openR = opening ? opening.right - reveal : Math.max(...ordered.map((s) => s.position.x + s.size.width));
+  const overlap = n >= 2 ? LEAF_OVERLAP : 0;
+  const leafW = opening ? (openR - openL + (n - 1) * overlap) / n : ordered[0].size.width;
+  const front = opening?.front ?? Math.max(...ordered.map((s) => s.position.z + s.size.depth));
+  const cap = opening?.top ?? project.overall.height;
+  const head = headUnderside(project, ordered, cap);
+  const trackBottom = Math.min(head, cap) - TRACK_T;
+  const zOf = (i: number) => front - t - (planes === 1 || i % 2 === 1 ? 0 : t + PASS_GAP);
+  const placed = ordered.map((slab, i) => {
+    const y = slab.position.y;
+    // makePanel rounds a height up to the next 1/8", which would push the leaf into the track.
+    const room = trackBottom - y;
+    const h = Math.min(slab.size.height, Math.max(4, Math.floor(room * 8) / 8));
+    const x = opening ? openL + i * (leafW - overlap) : slab.position.x;
+    const w = opening ? leafW : slab.size.width;
+    return { ...slab, position: { ...slab.position, x, y, z: zOf(i) }, size: { ...slab.size, width: w, height: h }, hinged: undefined };
   });
-  widened.forEach((slab, i) => {
-    const z = r8(slab.position.z + (i % 2) * step);
-    const door = { ...slab, position: { ...slab.position, z }, hinged: undefined };
+  placed.forEach((door) => {
     if (glass) {
-      const parts = glassLeaf(door, true, widened);
+      const parts = glassLeaf(door, true, placed);
       if (parts) next.push(...parts);
       else glassLeftOut = true;
     } else {
@@ -730,24 +803,38 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
     }
   });
   const leaves = next.filter((p) => p.name === "Sliding door" || p.name === "Glass stile" || p.name === "Glass rail" || p.type === "glass_panel");
-  const span = leaves.length ? leaves : ordered;
+  const span = leaves.length ? leaves : placed;
   const x0 = Math.min(...span.map((d) => d.position.x));
   const x1 = Math.max(...span.map((d) => d.position.x + d.size.width));
-  const y1 = Math.max(...span.map((d) => d.position.y + d.size.height));
-  const z0 = Math.min(...span.map((d) => d.position.z));
-  const z1 = Math.max(...span.map((d) => d.position.z + d.size.depth));
-  // The track screws down on the top and reaches forward over the doors it carries.
-  const boxFront = Math.max(...project.panels.filter((p) => p.type === "top" || p.type === "upright").map((p) => p.position.z + p.size.depth), z0);
-  const tz0 = Math.min(z0, boxFront - 1.5);
-  const ty = Math.max(y1, ...project.panels.filter((p) => p.type === "top").map((p) => p.position.y + p.size.height));
-  next.push(makePanel("rail", "Sliding track", x0, r8(ty), r8(tz0), r8(x1 - x0), TRACK_T, r8(Math.max(TRACK_T, z1 - tz0)), "hardware"));
-  if (!notes.some((n) => /sliding track/i.test(n))) notes.push("The doors hang in a track and slide past each other. Screw the track to the top. Do not screw the doors.");
+  const z0 = Math.min(...placed.map((d) => d.position.z));
+  // Anything the inset leaves would pass through gives up the front of its depth. The sides and the back stay: they are the envelope.
+  const doorY0 = Math.min(...placed.map((d) => d.position.y));
+  const doorY1 = Math.max(...placed.map((d) => d.position.y + d.size.height));
+  const doorX0 = Math.min(...placed.map((d) => d.position.x));
+  const doorX1 = Math.max(...placed.map((d) => d.position.x + d.size.width));
+  for (const p of next) {
+    if (p.type === "upright" || p.type === "back" || p.type === "door" || p.type === "glass_panel") continue;
+    if (/^(?:Sliding door|Sliding track|Glass stile|Glass rail|Glass pane)$/.test(p.name)) continue;
+    if (axisOverlap(p.position.x, p.position.x + p.size.width, doorX0, doorX1) <= 1 / 16) continue;
+    if (axisOverlap(p.position.y, p.position.y + p.size.height, doorY0, doorY1) <= 1 / 16) continue;
+    const limit = z0;
+    if (p.position.z + p.size.depth <= limit + 1 / 16) continue;
+    // A part that starts behind the leaves loses only its front. A part that already lives in the leaf zone slides back whole.
+    if (p.position.z < limit - 0.5) p.size = { ...p.size, depth: Math.max(0.25, limit - p.position.z) };
+    else {
+      const z = limit - p.size.depth;
+      p.position = { ...p.position, z: z < 0 ? 0 : z };
+      if (z < 0) p.size = { ...p.size, depth: Math.max(0.25, limit) };
+    }
+  }
+  next.push(makePanel("rail", "Sliding track", x0, trackBottom, z0, x1 - x0, TRACK_T, Math.max(TRACK_T, front - z0), "hardware"));
+  const copy = slidingTrackCopy(n);
+  if (!notes.some((note) => /slide past each other|hangs in a track and slides/i.test(note))) notes.push(copy.note);
   if (glassLeftOut && !notes.includes("The glass is left out.")) notes.push("The glass is left out.");
-  const height = Math.max(project.overall.height, r8(ty + TRACK_T));
-  const depth = Math.max(project.overall.depth, r8(z1));
-  const overall = { ...project.overall, height, depth };
-  const built = restateOverall({ ...project, panels: next, notes, overall }, project.overall, overall);
-  const pretty = `${inchFrac(overall.width)}" × ${inchFrac(overall.height)}" × ${inchFrac(overall.depth)}"`;
+  notes = notesWithFinishedDepth(undoDoorProudStamp(notes, project.overall.depth), next, project.overall.depth);
+  // The track and the leaves sit inside the carcass, so the typed box is not restated.
+  const built = restateOverall({ ...project, panels: next, notes, overall: project.overall }, project.overall, project.overall);
+  const pretty = `${inchFrac(project.overall.width)}" × ${inchFrac(project.overall.height)}" × ${inchFrac(project.overall.depth)}"`;
   const name = built.name.replace(/\d+(?:\.\d+)?" × \d+(?:\.\d+)?" × \d+(?:\.\d+)?"/, pretty);
   return name === built.name ? built : { ...built, name };
 }
@@ -781,7 +868,7 @@ export function slideDoorsStep(parts: Panel[]): { title: string; description: st
   const names = [...new Set(parts.map((p) => p.name))].join(", ");
   return {
     title: n > 1 ? `Slide ${n} doors on the sliding track` : "Slide the door on the sliding track",
-    description: `${names}. Screw the track to the top. The doors hang in the track and slide past each other. Do not screw the doors to the track or the box.`,
+    description: `${names}. Screw the track to the top. ${slidingTrackCopy(n).step}`,
   };
 }
 
