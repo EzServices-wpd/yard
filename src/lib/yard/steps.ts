@@ -2602,7 +2602,11 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
   if (kicks.length) {
     // Row 626: the kick strip names the sheet it is cut from (½" in a ½" build).
     const kickSheet = getCatalogItem(kicks[0].materialId);
-    const kickPly = kickSheet?.dims.thickness && Math.abs(kickSheet.dims.thickness - 0.75) > 0.02 ? kickSheet.name : '¾" plywood';
+    // A kick strip recast in a board ("2x4 frame") while the box stays sheet goods names that board, not the sheet.
+    const kickBoard = kickSheet?.category === "lumber" && getCatalogItem(project.primaryMaterialId)?.category === "sheet_goods";
+    const kickPly = kickBoard
+      ? `${kickSheet!.name.replace(/\s*\(.*\)$/, "")} boards`
+      : kickSheet?.dims.thickness && Math.abs(kickSheet.dims.thickness - 0.75) > 0.02 ? kickSheet.name : '¾" plywood';
     steps.push({
       step: n++,
       title: pocket || u?.kneeW ? "Kick strip on the banks only" : "Add the kick strip",

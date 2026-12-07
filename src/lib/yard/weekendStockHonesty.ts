@@ -433,10 +433,12 @@ function stickToBoard(p: Panel, item: CatalogItem): Panel {
   return { ...p, materialId: item.id, size, position };
 }
 
-function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardScope): YardProject {
+function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardScope): YardProject | null {
   const prompt = project.prompt ?? "";
   if (!project.panels.length) return project;
   const take = (p: Panel) => panelInBoardScope(p.name, prompt, item.id, scope);
+  // A cut-shape part (a triangle shelf) is not recast one board at a time; the whole-build read keeps the Buy whole.
+  if (project.panels.some((p) => take(p) && (p.polygon || p.outline))) return null;
   if (!project.panels.some(take)) return project;
   const all = project.panels.map((p) => panelBox(p));
   const box = {
@@ -460,7 +462,10 @@ function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardS
 export function applyExplicitBoardCarcase(project: YardProject, item: CatalogItem): YardProject {
   if (item.category !== "lumber" || item.formFactor !== "board") return project;
   const scope = boardScope(project.prompt ?? "", item.id);
-  if (scope !== "build") return applyScopedBoard(project, item, scope);
+  if (scope !== "build") {
+    const scoped = applyScopedBoard(project, item, scope);
+    if (scoped) return scoped;
+  }
   const thick = item.dims.thickness ?? item.dims.height ?? 0.75;
   const all = project.panels.map((p) => panelBox(p));
   const box = {

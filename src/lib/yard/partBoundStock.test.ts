@@ -45,12 +45,30 @@ describe("part-bound stock and thickness", () => {
     }
   });
 
-  it("2x4 and plywood is a 2x4 frame with plywood panels", () => {
-    const { p } = build("tv stand 60 x 20 x 16 from 2x4 and plywood");
-    const frame = named(p, /upright|divider|toekick/i);
-    const panels = named(p, /shelf|^top$|bottom|^back$/i);
-    assert.ok(frame.length >= 3 && frame.every((x) => x.materialId === "lumber-2x4-8"), frame.map((x) => `${x.name}:${x.materialId}`).join());
-    assert.ok(panels.length >= 3 && panels.every((x) => /plywood/.test(x.materialId)), panels.map((x) => `${x.name}:${x.materialId}`).join());
+  it("2x4 and plywood keeps the whole-build 2x4 read, and a species keeps the build", () => {
+    const tv = build("tv stand 60 x 20 x 16 from 2x4 and plywood");
+    assert.equal(tv.p.primaryMaterialId, "lumber-2x4-8");
+    assert.ok(named(tv.p, /upright/i).every((x) => x.materialId === "lumber-2x4-8"));
+    assert.ok(tv.plan.bom.some((b) => /#8 x 2-1\/2"/.test(b.name)), "1 1/2\" sides take a 2 1/2\" screw");
+
+    const pine = build("coffee table with pine top and 2x4 legs");
+    assert.match(pine.p.name ?? "", /Pine/);
+    assert.ok(!pine.p.panels.some((x) => /^top$/i.test(x.name) && /plywood/.test(x.materialId)));
+
+    const framed = build("tv stand 60x20x16 with 2x4 frame");
+    assert.ok(framed.plan.bom.some((b) => /#8 x 2-1\/2"/.test(b.name)), "2x4 uprights take a 2 1/2\" screw");
+    assert.ok(!framed.plan.instructions.some((st) => /kick strip/i.test(st.description ?? "") && /same ¾" plywood/.test(st.description ?? "")));
+
+    const thickPly = build("bookcase 30x12x48 from 1.5 inch thick plywood");
+    const ys = thickPly.p.panels.map((x) => x.position.y);
+    assert.ok(Math.min(...ys) >= -0.01, "nothing below the floor");
+    const xs = thickPly.p.panels.flatMap((x) => [x.position.x, x.position.x + x.size.width]);
+    assert.ok(Math.max(...xs) - Math.min(...xs) <= 30.01, "typed width holds");
+    assert.match(thickPly.notes, /Not 1\.5 inch:/);
+
+    const corner = build("corner bookshelf, 24 inches along each wall, 60 tall, five shelves from 2x2");
+    const shelfBoards = corner.plan.bom.find((b) => b.catalogId === "lumber-2x2-8");
+    assert.ok(!shelfBoards || shelfBoards.quantity > 1, JSON.stringify(shelfBoards));
   });
 
   it("2x2 legs stay on the legs, and a rectangle keeps 4", () => {

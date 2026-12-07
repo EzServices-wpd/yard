@@ -6,7 +6,8 @@
 import { FORGE_CATALOG } from "./catalog";
 import { readNumber } from "./lengthReader";
 import { partThickness, stockThickness } from "./stockThickness";
-import { lumberNominalRe, stockSizeToken } from "./stockToken";
+import { stockSizeToken } from "./stockToken";
+import { namedLumberFromPrompt } from "./namedLumberSpecies";
 import type { Panel, YardProject } from "./types";
 
 export type BoardScope = "build" | "frame" | "parts";
@@ -47,17 +48,16 @@ function mentions(prompt: string, id: string): Mention[] {
   return out;
 }
 
-function splitsFrameAndPanel(prompt: string): boolean {
-  return /\band\b/i.test(prompt) && lumberNominalRe().test(prompt) && /\b(?:plywood|ply|sheet goods)\b/i.test(prompt);
-}
-
 /** How this board was named: the whole build, the frame beside a sheet, or one part. */
 export function boardScope(prompt: string, id: string): BoardScope {
   const found = mentions(prompt || "", id);
   if (!found.length) return "build";
+  // "pine top and 2x4 legs": the species names the rest of the build, so the board is not one part's alone.
+  if (namedLumberFromPrompt(prompt || "")) return "build";
   if (found.every((m) => m.role)) return "parts";
   if (found.some((m) => m.role)) return "build";
-  if (splitsFrameAndPanel(prompt || "")) return "frame";
+  // "2x4 and plywood" stays the whole-build read: a recast frame beside sheet parts mixes 1 1/2" sides with
+  // sheet-length screws, posts that grow past the typed box, and leg talk that names stock not on the Buy list.
   return "build";
 }
 
@@ -183,6 +183,13 @@ function thickenFlat(panels: Panel[], index: number, thick: number): Panel[] {
   });
 }
 
+/** A flat part grows downward only when it lies flat and stays off the floor; a standing side would grow past the typed box. */
+function layersFit(p: Panel, thick: number): boolean {
+  const axes = (["width", "height", "depth"] as const);
+  const thin = axes.reduce((m, k) => (p.size[k] < p.size[m] ? k : m));
+  return thin === "height" && p.position.y - (thick - p.size.height) >= -0.01;
+}
+
 function layerCount(materialId: string, thick: number): number | null {
   const t = stockThickness(materialId);
   if (t == null || !(t > 0)) return null;
@@ -222,6 +229,10 @@ export function applySpokenThickness(project: YardProject, prompt: string): { pr
     if (!targets.length) {
       const ok = pool.length > 0 && pool.every((p) => Math.abs(partThickness(p) - ask.thick) < 0.08);
       if (!ok) unhonored.push(ask.said);
+      continue;
+    }
+    if (!targets.every((p) => layersFit(p, stockThickness(p.materialId)! * layerCount(p.materialId, ask.thick)!))) {
+      unhonored.push(ask.said);
       continue;
     }
     for (const target of targets) {
