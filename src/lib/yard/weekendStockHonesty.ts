@@ -50,6 +50,7 @@ import {
   namedLumberFromPrompt,
 } from "./namedLumberSpecies";
 import { honorSpeciesInTitle } from "./voiceHonesty";
+import { boardScope, panelInBoardScope, type BoardScope } from "./partBoundStock";
 import type { BuildPlan, CatalogItem, CutLine, JoinMethod, Panel, YardInstance, YardProject } from "./types";
 
 export type WeekendGuard = "stock" | "whole" | "join" | "size" | "anatomy";
@@ -386,27 +387,85 @@ export function typedStockKeptNote(project: YardProject, prompt: string): YardPr
     if (nominal && usedNames.includes(nominal)) continue;
     const said = `${species && item.category !== "sheet_goods" ? `${species.display} ` : ""}${t.said.replace(/\s*[x×]\s*/g, "×")}`;
     if (notes.some((n) => n.startsWith(`Not ${said}`))) continue;
-    const parts = new Map<string, string[]>();
-    for (const p of project.panels) {
-      const other = getCatalogItem(p.materialId);
-      if (!other || (other.category !== "lumber" && other.category !== "sheet_goods") || Math.min(p.size.width, p.size.height, p.size.depth) <= 0.26) continue;
-      const label = p.name.replace(/\s*\d+$/, "").toLowerCase();
-      const list = parts.get(p.materialId) ?? [];
-      if (!list.includes(label)) list.push(label);
-      parts.set(p.materialId, list);
-    }
     const round = item.formFactor === "dowel" || /dowel|rod/.test(item.id);
-    const what = [...parts.entries()]
-      .map(([id, names]) => `${names.length > 4 ? `${names.slice(0, 4).join(", ")} and the rest` : names.join(", ").replace(/, ([^,]*)$/, " and $1")} ${names.length === 1 ? "is" : "are"} ${namedStockDisplayName(prompt, getCatalogItem(id))}`)
-      .join("; ");
-    const why = round ? `those are flat parts and a ${t.said} is round` : `this form draws those parts from that stock`;
-    notes.push(`Not ${said}: ${what || `this build uses ${namedStockDisplayName(prompt, getCatalogItem(project.primaryMaterialId))}`} — ${why}.${round ? ` Cut pegs or rods from the ${said} if you want it in the build.` : ""}`);
+    notes.push(notUsedStockNote(project, prompt, said, round, t.said));
   }
   return notes.length === (project.notes ?? []).length ? project : { ...project, notes };
 }
 
+/** The "Not {stock}:" sentence. Same words for a catalog size and for a thickness the boards are not. */
+export function notUsedStockNote(project: YardProject, prompt: string, said: string, round = false, raw = said): string {
+  const parts = new Map<string, string[]>();
+  for (const p of project.panels) {
+    const other = getCatalogItem(p.materialId);
+    if (!other || (other.category !== "lumber" && other.category !== "sheet_goods") || Math.min(p.size.width, p.size.height, p.size.depth) <= 0.26) continue;
+    const label = p.name.replace(/\s*\d+$/, "").toLowerCase();
+    const list = parts.get(p.materialId) ?? [];
+    if (!list.includes(label)) list.push(label);
+    parts.set(p.materialId, list);
+  }
+  const what = [...parts.entries()]
+    .map(([id, names]) => `${names.length > 4 ? `${names.slice(0, 4).join(", ")} and the rest` : names.join(", ").replace(/, ([^,]*)$/, " and $1")} ${names.length === 1 ? "is" : "are"} ${namedStockDisplayName(prompt, getCatalogItem(id))}`)
+    .join("; ");
+  const why = round ? `those are flat parts and a ${raw} is round` : `this form draws those parts from that stock`;
+  return `Not ${said}: ${what || `this build uses ${namedStockDisplayName(prompt, getCatalogItem(project.primaryMaterialId))}`} — ${why}.${round ? ` Cut pegs or rods from the ${said} if you want it in the build.` : ""}`;
+}
+
+function isStickPart(p: Panel): boolean {
+  const [t, w, len] = [p.size.width, p.size.height, p.size.depth].sort((a, b) => a - b);
+  return w <= 5.6 && len >= w * 2 && t <= 3.6;
+}
+
+/** A stick takes the board's real section. A wide part takes its thickness and keeps its face. */
+function stickToBoard(p: Panel, item: CatalogItem): Panel {
+  const a = item.dims.width ?? 1.5;
+  const b = item.dims.height ?? item.dims.thickness ?? a;
+  const boardT = Math.min(a, b);
+  const boardF = Math.max(a, b);
+  const axes = (["width", "height", "depth"] as const).slice().sort((x, y) => p.size[x] - p.size[y]);
+  const size = { ...p.size, [axes[0]]: boardT, [axes[1]]: boardF };
+  const position = { ...p.position };
+  for (const axis of [axes[0], axes[1]]) {
+    if (axis === "height") continue;
+    const key = axis === "width" ? "x" : "z";
+    position[key] = p.position[key] + (p.size[axis] - size[axis]) / 2;
+  }
+  return { ...p, materialId: item.id, size, position };
+}
+
+function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardScope): YardProject | null {
+  const prompt = project.prompt ?? "";
+  if (!project.panels.length) return project;
+  const take = (p: Panel) => panelInBoardScope(p.name, prompt, item.id, scope);
+  // A cut-shape part (a triangle shelf) is not recast one board at a time; the whole-build read keeps the Buy whole.
+  if (project.panels.some((p) => take(p) && (p.polygon || p.outline))) return null;
+  if (!project.panels.some(take)) return project;
+  const all = project.panels.map((p) => panelBox(p));
+  const box = {
+    min: { width: Math.min(...all.map((b) => b.x0)), height: Math.min(...all.map((b) => b.y0)), depth: Math.min(...all.map((b) => b.z0)) },
+    max: { width: Math.max(...all.map((b) => b.x1)), height: Math.max(...all.map((b) => b.y1)), depth: Math.max(...all.map((b) => b.z1)) },
+  };
+  const thick = item.dims.thickness ?? item.dims.height ?? 0.75;
+  const panels = project.panels.map((p) => {
+    if (!take(p) || Math.min(p.size.width, p.size.height, p.size.depth) <= 0.26) return p;
+    if (isStickPart(p)) return stickToBoard(p, item);
+    const recast = { ...p, materialId: item.id, size: sectionSize(p.size, item) };
+    return thick > 0.9 ? atBoardThickness(recast, thick, box) : recast;
+  }).map((p, i, now) => refitBetween(p, project.panels, now));
+  const same = panels.every((p, i) => {
+    const was = project.panels[i];
+    return p.materialId === was.materialId && p.size.width === was.size.width && p.size.height === was.size.height && p.size.depth === was.size.depth && p.position.x === was.position.x && p.position.y === was.position.y && p.position.z === was.position.z;
+  });
+  return same ? project : { ...project, panels };
+}
+
 export function applyExplicitBoardCarcase(project: YardProject, item: CatalogItem): YardProject {
   if (item.category !== "lumber" || item.formFactor !== "board") return project;
+  const scope = boardScope(project.prompt ?? "", item.id);
+  if (scope !== "build") {
+    const scoped = applyScopedBoard(project, item, scope);
+    if (scoped) return scoped;
+  }
   const thick = item.dims.thickness ?? item.dims.height ?? 0.75;
   const all = project.panels.map((p) => panelBox(p));
   const box = {

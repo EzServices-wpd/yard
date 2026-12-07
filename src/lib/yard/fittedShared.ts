@@ -130,11 +130,27 @@ export function isStorageInOpening(lower: string): boolean {
   return OPENING_SPACE.test(lower) && /\bbook\s*(?:shel(?:f|ves)|cases?)\b|\bshelving\s+unit\b|\bcabinet\b|\bpantry\b|\bcupboard\b|\blinen\b|\bstorage\b/.test(lower);
 }
 
+/** A compact stock token's second number ("2x2 legs") is not a count of that part. A spaced "2 x 4 drawers" still is. */
+function stockTailCount(text: string, m: RegExpExecArray): boolean {
+  const rel = m[0].indexOf(m[1]);
+  if (rel < 0) return false;
+  const start = m.index + rel;
+  if (!/[124][x×]$/i.test(text.slice(Math.max(0, start - 3), start))) return false;
+  return /^\s*(?:-?\s*)?(?:legs?|posts?|shel(?:f|ves)|doors?|drawers?|cubb(?:y|ies)|rails?|aprons?|stretchers?|stiles?|uprights?)\b/i.test(m[0].slice(rel + m[1].length));
+}
+
 export function pick(text: string, re: RegExp, fallback: number) {
-  const m = text.match(re);
-  if (!m?.[1]) return fallback;
-  const n = parseFloat(m[1]);
-  return Number.isFinite(n) ? n : fallback;
+  const flags = re.flags.includes("g") ? re.flags : `${re.flags}g`;
+  const reG = new RegExp(re.source, flags);
+  let m: RegExpExecArray | null;
+  while ((m = reG.exec(text))) {
+    if (m[1] && !stockTailCount(text, m)) {
+      const n = parseFloat(m[1]);
+      if (Number.isFinite(n)) return n;
+    }
+    if (reG.lastIndex === m.index) reG.lastIndex++;
+  }
+  return fallback;
 }
 
 /**
