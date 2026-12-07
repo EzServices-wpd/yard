@@ -16,7 +16,7 @@ import { buyListCart } from "./amazonCart";
 import { drawQr } from "./pdfQr";
 import { cutListName } from "./shopPlural";
 import { headerShelfCount } from "./shelfSpan";
-import { countGrid } from "./countGrid";
+import { countGrid, typedLayout } from "./countGrid";
 import { KIT, GRID, clean, frac, sentences, type RGB } from "./pdfKit";
 import {
   TOOL_LABEL,
@@ -1269,7 +1269,11 @@ export function headerFeatures(project: YardProject): string[] {
     // A count grid ("3 by 3 cubbies") is columns × rows. Otherwise dividers split one run into dividers + 1 openings.
     const grid = countGrid(lower);
     const dividers = count(/^cubby divider$/);
+    // A typed "2 rows of 4 cubbies" is the same columns × rows grid, when the build has its dividers.
+    const layout = grid ? null : typedLayout(lower);
+    const laid = layout?.family === "opening" && /cubb/.test(layout.noun) && layout.cols != null && layout.rows != null && dividers === layout.cols - 1 && count(/^cubby shelf$/) === layout.rows - 1 ? layout : null;
     if (grid && grid.family === "opening" && /cubb/.test(grid.noun) && dividers) out.push(plural(grid.cols * grid.rows, "cubby", "cubbies"));
+    else if (laid) out.push(plural(laid.cols! * laid.rows!, "cubby", "cubbies"));
     else if (dividers) out.push(plural(dividers + 1, "cubby", "cubbies"));
     else if (count(/cubby/)) out.push("cubbies");
   }
