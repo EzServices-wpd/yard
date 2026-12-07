@@ -94,15 +94,23 @@ function sectionHeight(o: SectionBox, rows: number): number {
   return o.shares ? Math.round(Math.min(clear / 2, rows * (o.rowIn ?? SHARED_DRAWER_ROW_IN)) * 8) / 8 : clear;
 }
 
-/** A typed column count that still makes a real drawer: no box past one column, no front past one row. */
+/** A drawer box narrower than this (about 6" inside two 3/4" sides) is a sliver, not a drawer. */
+const DRAWER_BOX_MIN_IN = 7.5;
+
+/**
+ * A typed column count that still makes a real drawer: no box past one column or under a sliver,
+ * and no front past one row in any column (an uneven split's short column has the tallest fronts).
+ */
 function columnsFit(o: SectionBox, cols: number): boolean {
-  const rows = Math.max(...splitCount(o.count, cols));
+  const split = splitCount(o.count, cols);
+  const rows = Math.max(...split);
+  const fewest = Math.min(...split);
   const secH = sectionHeight(o, rows);
   const colW = (o.innerW - (cols - 1) * P) / cols;
   const runners = o.depth - BACK_T < SLIDE_LENGTHS_IN[0];
   const boxW = colW - (runners ? 0.125 : 1);
-  const frontH = Math.round((secH / rows - 0.125) * 8) / 8;
-  return boxW <= DRAWER_COLUMN_MAX_IN + 1e-6 && frontH <= DRAWER_ROW_MAX_IN + 1e-6;
+  const frontH = Math.round((secH / fewest - 0.125) * 8) / 8;
+  return boxW <= DRAWER_COLUMN_MAX_IN + 1e-6 && boxW >= DRAWER_BOX_MIN_IN - 1e-6 && frontH <= DRAWER_ROW_MAX_IN + 1e-6;
 }
 
 /**
@@ -158,7 +166,7 @@ export function ignoredLayoutNote(
     if (!divs) return null;
     const shelves = project.panels.filter((x) => x.type === "shelf").length;
     if (divs + 1 === layout.cols && shelves + 1 === layout.rows) return null;
-    return say(divs + 1);
+    return say(layout.axis === "rows" ? shelves + 1 : divs + 1);
   }
   return null;
 }

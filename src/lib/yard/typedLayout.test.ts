@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateFromPrompt } from "./promptMain.ts";
+import { headerTitle } from "./pdf.ts";
 import { buildPlan } from "./report.ts";
 import { i31, i32 } from "./invariants.ts";
 import type { Panel, YardProject } from "./types.ts";
@@ -179,5 +180,47 @@ describe("a count with no layout word, and a size, do not move", () => {
     assert.equal(cubes.price, 142.73);
     assert.equal(cubes.pl.totals.pieces, 9);
     assert.equal(cubes.p.panels.filter((x) => x.type === "divider").length, 2);
+  });
+});
+
+describe("a typed grid the build cannot use keeps the build and says so (Critic split-X #578)", () => {
+  it("a short column never gets a front past one row, and no drawer box is a sliver", () => {
+    for (const [q, cols] of [
+      ["storage cabinet 36 wide 30 tall 16 deep with 3 drawers in 2 columns", 1],
+      ["nightstand 24 wide 26 tall 16 deep with 3 drawers in 2 columns", 1],
+      ["nightstand 18 wide 26 tall 16 deep with 4 drawers in 2 columns", 1],
+      ["bathroom vanity 36 wide with 4 drawers in 2 columns", 1],
+    ] as const) {
+      const { p } = usd(q);
+      const f = fronts(p);
+      for (const front of f) assert.ok(front.size.height <= 15, `${q} front ${front.size.height}`);
+      assert.equal(colsOf(f), cols, q);
+      assert.match((p.notes ?? []).join("\n"), /You asked for 2 columns; this \w+ has 1\./, q);
+    }
+  });
+
+  it("a bench with a typed cubby row stays a sittable cubby bench", () => {
+    for (const q of ["bench with 3 cubbies in 1 row", "shoe bench with 3 cubbies in 1 row", "storage bench with 3 columns of cubbies"]) {
+      const { p } = usd(q);
+      assert.ok(p.panels.some((x) => x.name === "Seat"), q);
+      assert.ok(p.panels.some((x) => x.name === "Front apron"), q);
+      assert.doesNotMatch((p.notes ?? []).join("\n"), /not a sit bench/, q);
+      assert.match(headerTitle(p), /· 3 cubbies$/, q);
+    }
+    const { p } = usd("bench with 2 rows of 3 cubbies");
+    assert.ok(p.panels.some((x) => x.name === "Seat"));
+    assert.match((p.notes ?? []).join("\n"), /You asked for 2 rows; this bench has 1\./);
+    assert.match(headerTitle(p), /· 3 cubbies$/);
+  });
+
+  it("the header counts a typed cubby grid as columns × rows", () => {
+    for (const [q, n] of [
+      ["2 rows of 4 cubbies", 8],
+      ["cubby organizer with 12 cubbies in 3 rows", 12],
+      ["toy box with 2 rows of 3 cubbies", 6],
+    ] as const) {
+      const { p } = usd(q);
+      assert.match(headerTitle(p), new RegExp(`· ${n} cubbies$`), q);
+    }
   });
 });

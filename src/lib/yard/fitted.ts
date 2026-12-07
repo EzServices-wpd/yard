@@ -48,6 +48,8 @@ export { fittedFromPocketProject };
 /** An opening grid ("2 rows of 4 cubbies") rides the typed size. Drawers are solved in `drawerSection`. */
 function withOpeningLayout(spec: FittedSpec, prompt: string): FittedSpec {
   if (!prompt || spec.unit.grid) return spec;
+  // A bench or seat keeps its sit-load cubby bench (seat, apron, dividers under the seat); the open cubby wall is not a seat.
+  if (/\bbench\b|\bseat\b|window seat|banquette/i.test(prompt)) return spec;
   const layout = typedLayout(prompt);
   if (!layout || layout.family !== "opening" || layout.cols == null || layout.rows == null) return spec;
   return {
