@@ -1,5 +1,6 @@
 import { UNIT_SIZES } from "./unitSizes";
 import { lumberNominalRe, stockSizeSource, stockSizeToken } from "./stockToken";
+import { boardScope } from "./partBoundStock";
 import { checkParts } from "./partCeiling";
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
@@ -525,9 +526,12 @@ export function detectStructure(lower: string): StructureKind {
   return detectForm(lower, parseSize(lower)).kind;
 }
 
-/** True when the prompt names a catalog stock detectMaterial can bind. */
+/** True when the prompt names a catalog stock for the whole build. A board named only on a part is not that. */
 export function hasExplicitStock(prompt: string): boolean {
-  return !isWireStock(detectMaterial(prompt));
+  const item = detectMaterial(prompt);
+  if (isWireStock(item)) return false;
+  if (item.category === "lumber" && item.formFactor === "board" && boardScope(prompt, item.id) !== "build") return false;
+  return true;
 }
 
 const HOME_CHIP_CLAUSE = /\s+from\s+(?:3\/4(?:\s+inch)?\s+plywood|popsicle sticks|1\/2 inch dowel|3\/4 inch PVC|2x4)\b/gi;

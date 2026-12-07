@@ -12,7 +12,7 @@ import { ownEveryPart } from "./ownEveryPart";
 import { unitSizeById } from "./unitSizes";
 import { isUnitItem } from "./unitItems";
 import { isNoLidPrompt } from "./cueRules";
-import { foldDownBuy, hingeContext, hingedBuy } from "./hingedLeaf";
+import { foldDownBuy, hingeContext, hingedBuy, slidingTrackCopy } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
 import { hookCount, SCREWS_PER_HOOK } from "./hookCount";
 import { stepsDriveJointScrews, stepsStateJointScrews, BUY_JOINTS } from "./stepJointScrews";
@@ -1880,7 +1880,7 @@ function buildPlanBody(project: YardProject, shape: (p: YardProject, plan: Build
       unit: "track",
       searchQuery: "bypass sliding door track set",
       estimatedCost: 22.98,
-      notes: "Screw this track to the top. The doors hang in it and slide past each other. Do not screw the doors to the track.",
+      notes: slidingTrackCopy(project.panels.filter((p) => p.name === "Sliding door").length).buy,
     }];
     if (name === "Lid hinge") return [
       { name: '3" stainless butt hinges', quantity: n, unit: "each", searchQuery: '3" stainless butt hinges', estimatedCost: Math.round(n * 5.98 * 100) / 100, notes: "Along the back edge of the lid, into the back boards; stainless so they never rust outdoors." },

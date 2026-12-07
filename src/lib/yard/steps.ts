@@ -2602,7 +2602,11 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
   if (kicks.length) {
     // Row 626: the kick strip names the sheet it is cut from (½" in a ½" build).
     const kickSheet = getCatalogItem(kicks[0].materialId);
-    const kickPly = kickSheet?.dims.thickness && Math.abs(kickSheet.dims.thickness - 0.75) > 0.02 ? kickSheet.name : '¾" plywood';
+    // A kick strip recast in a board ("2x4 frame") while the box stays sheet goods names that board, not the sheet.
+    const kickBoard = kickSheet?.category === "lumber" && getCatalogItem(project.primaryMaterialId)?.category === "sheet_goods";
+    const kickPly = kickBoard
+      ? `${kickSheet!.name.replace(/\s*\(.*\)$/, "")} boards`
+      : kickSheet?.dims.thickness && Math.abs(kickSheet.dims.thickness - 0.75) > 0.02 ? kickSheet.name : '¾" plywood';
     steps.push({
       step: n++,
       title: pocket || u?.kneeW ? "Kick strip on the banks only" : "Add the kick strip",
@@ -2623,6 +2627,11 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
   const fixedSpanShelves = shelves.filter((p) => isFixedSpanShelf(p));
   if (looseShelves.length) {
     const fixedGlue = wantsFixedGlueShelves(project);
+    // Inset sliding leaves ride in front of the shelves. The front pin goes 1¼" behind the shelf edge, not 1¼" from the upright front, or it stands in the leaf path.
+    const uprightFront = Math.max(...uprights.map((u) => u.position.z + u.size.depth));
+    const shelfFront = Math.max(...looseShelves.map((s) => s.position.z + s.size.depth));
+    const pinSetback = uprights.length && panels.some((p) => p.name === "Sliding door") ? uprightFront - shelfFront : 0;
+    const pinFromFront = pinSetback > 0.5 ? `${inchFrac(Math.round((pinSetback + 1.25) * 8) / 8)}" from the front of the uprights (1¼" behind the shelf's front edge, clear of the sliding doors)` : `1¼" from the front`;
     steps.push(
       fixedGlue
         ? {
@@ -2635,7 +2644,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         : {
             step: n++,
             title: `Pin ${adjustableShelfTalk(panels).phrase} — 4 pins each`,
-            description: `${looseShelves.map(cutLine).join("; ")}. ${shelfHeights(looseShelves)} Drill 13/64" pin holes (a snug fit for 3/16" pins) in both uprights (and dividers if the bay is split) at those marked heights, 1¼" from the front, 1¼" apart — the standard shelf-pin spacing. Four pins per shelf${looseShelves.length === shelfLineCount(looseShelves) ? "" : " piece"} (${looseShelves.length * 4} pins total). Do not glue the shelves; the pins hold them so you can move them later.`,
+            description: `${looseShelves.map(cutLine).join("; ")}. ${shelfHeights(looseShelves)} Drill 13/64" pin holes (a snug fit for 3/16" pins) in both uprights (and dividers if the bay is split) at those marked heights, ${pinFromFront}, 1¼" apart — the standard shelf-pin spacing. Four pins per shelf${looseShelves.length === shelfLineCount(looseShelves) ? "" : " piece"} (${looseShelves.length * 4} pins total). Do not glue the shelves; the pins hold them so you can move them later.`,
             tips: "A pegboard jig or a shelf-pin jig beats measuring every hole twice.",
             partsUsed: names([...uprights, ...backs, ...bottoms, ...of("top"), ...looseShelves]),
           },

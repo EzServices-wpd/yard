@@ -40,8 +40,19 @@ export function faceScrewInches(thickness: number): number {
 /** Catalog #8 lengths. A round frame's screw crosses the rim and the 1/4" backer; a longer one comes out the back. */
 const FACE_SCREW_LENGTHS = [1, 1.25, 2.5];
 
+/** A sheet build whose sides were recast in 1 1/2" boards ("2x2 frame") drives its face screws through those boards. */
+function throughBoardThickness(project: YardProject): number {
+  if (getCatalogItem(project.primaryMaterialId)?.category !== "sheet_goods") return 0;
+  let t = 0;
+  for (const p of project.panels ?? []) {
+    if (!/^(?:left |right )?(?:upright|side)s?(?: \d+)?$/i.test(p.name.trim()) || getCatalogItem(p.materialId)?.category !== "lumber") continue;
+    t = Math.max(t, Math.min(p.size.width, p.size.height, p.size.depth));
+  }
+  return t;
+}
+
 export function projectFaceScrewInches(project: YardProject): number {
-  const stock = faceScrewInches(stockThickness(project));
+  const stock = faceScrewInches(Math.max(stockThickness(project), throughBoardThickness(project)));
   const back = project.panels.find((p) => p.type === "back" && p.polygon?.plane === "xz");
   const rim = project.panels.find((p) => /^Rim \d+$/.test(p.name));
   if (!back || !rim) return stock;
