@@ -21,7 +21,7 @@ import { findRecipe, lastParseProblem, normalizeNoun, parseRecipe, rememberRecip
 import type { Panel, PanelType, YardProject } from "./types";
 import { isOutdoorPrompt } from "./outdoor";
 import { riderFloor, rodArrayFailures, rodArrays, ROW_CLEAR } from "./rodArrays";
-import { askedDrawerCount, drawerSection, SHARED_DRAWER_ROW_IN } from "./frontSections";
+import { askedDrawerCount, bindLayoutPrompt, drawerSection, ignoredLayoutNote, SHARED_DRAWER_ROW_IN } from "./frontSections";
 import { CONTACT } from "./materialForUse";
 import { inchFrac } from "./inchText";
 import { fixedProfile } from "./geometry";
@@ -1522,7 +1522,7 @@ function buildRecipeOnce(recipe0: Recipe, prompt: string, materialOverride?: str
   const T = r8(thick[Math.floor(thick.length / 2)] ?? 0.75);
   for (const q of body) q.position = { ...q.position, y: q.position.y + secH };
   const part = (type: Panel["type"], name: string, x: number, y: number, z: number, w: number, h: number, d: number, m = mat): Panel => ({ id: `recipe-${recipe0.key}-case-${name.toLowerCase().replace(/\W+/g, "-")}`, type, name, position: { x, y, z }, size: { width: w, height: h, depth: d }, materialId: m });
-  const sec = drawerSection({ x0: minX + T, innerW: W - 2 * T, yBottom: T, yTop: secH, depth: D, count, width: W, shares: false });
+  const sec = bindLayoutPrompt(prompt, () => drawerSection({ x0: minX + T, innerW: W - 2 * T, yBottom: T, yTop: secH, depth: D, count, width: W, shares: false }));
   const kase = [
     part("upright", "Left case side", minX, 0, minZ, T, secH, D),
     part("upright", "Right case side", maxX - T, 0, minZ, T, secH, D),
@@ -1532,7 +1532,8 @@ function buildRecipeOnce(recipe0: Recipe, prompt: string, materialOverride?: str
   ];
   p.panels = [...kase, ...body];
   p.overall = { ...p.overall, height: typedH ?? r8(p.overall.height + secH) };
-  p.notes = [...(p.notes ?? []), `${count === 1 ? "One drawer" : `${count} drawers`} in a case under the ${p.name.toLowerCase()}, inside its ${fmtIn(W)}" × ${fmtIn(D)}" footprint. Each drawer is a front, a back, two sides and a 1/4" bottom.`];
+  const layoutNote = ignoredLayoutNote(p, prompt);
+  p.notes = [...(p.notes ?? []), `${count === 1 ? "One drawer" : `${count} drawers`} in a case under the ${p.name.toLowerCase()}, inside its ${fmtIn(W)}" × ${fmtIn(D)}" footprint. Each drawer is a front, a back, two sides and a 1/4" bottom.`, ...(layoutNote ? [layoutNote] : [])];
   return finishRecipe(built, prompt, sizeOverride, recipe0);
 }
 

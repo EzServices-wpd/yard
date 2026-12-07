@@ -7,6 +7,7 @@ import { inchFrac } from "./inchText";
 import { frontCue } from "./cueRules";
 export { frontCue, formChangeNotes, frontCueNotes } from "./cueRules";
 import { isSideEndTable, wantsShoes } from "./family";
+import { typedLayout } from "./countGrid";
 
 export const PLY = "plywood-3-4-4x8";
 export const PLY_BACKER = "plywood-1-4-4x8";
@@ -205,6 +206,12 @@ export function spokenDrawerCount(text: string): number | null {
 /** Spoken/typed door-leaf count — digits or words; null → width/bay heuristic. */
 export function typedDoorCount(text: string): number | null {
   const lower = text.toLowerCase();
+  // "3 columns of doors" is that many leaves in one row. Two rows of doors is a grid this count is not.
+  const layout = typedLayout(lower);
+  if (layout?.family === "door" && layout.cols != null && !(layout.rows != null && layout.rows > 1)) {
+    const n = layout.cols;
+    if (n >= 1 && n <= 8) return n;
+  }
   const digit = lower.match(/\b(\d+)\s*-?\s*doors?\b/);
   if (digit) {
     const n = parseInt(digit[1], 10);
