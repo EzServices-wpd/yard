@@ -11,7 +11,8 @@ import { FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { FOOD_BOARD, FOOD_SURFACE } from "./foodSurface";
 import { inchFrac } from "./inchText";
 import { partThickness, stockThickness } from "./stockThickness";
-import { seatThickness } from "./weekendStockHonesty";
+import { applySpokenThickness } from "./partBoundStock";
+import { notUsedStockNote, seatThickness } from "./weekendStockHonesty";
 import type { Panel, YardProject } from "./types";
 import { peelStockThickness, typedStockThickness } from "./stockThicknessRead";
 
@@ -244,6 +245,8 @@ function boardThicknessNote(project: YardProject, thick: number): string {
 
 /** The ask, applied to the build that was just made. Parts change first; one note says what could not. */
 export function applyTypedAsk(project: YardProject, prompt: string): YardProject {
+  const spoken = applySpokenThickness(project, prompt);
+  project = spoken.project;
   const section = sectionAsk(prompt);
   const sectioned = section ? applySection(project, section) : { project, note: null as string | null };
   const thick = thicknessAsk(prompt);
@@ -252,6 +255,10 @@ export function applyTypedAsk(project: YardProject, prompt: string): YardProject
   const leggedFrame = project.fitted?.program === "table" || project.fitted?.program === "bench";
   const next = thick && !leggedFrame ? applyThickness(sectioned.project, thick) : sectioned.project;
   const notes = [...(next.notes ?? [])];
+  for (const said of spoken.unhonored) {
+    const line = notUsedStockNote(next, prompt, said);
+    if (!notes.some((n) => n === line || n.startsWith(`Not ${said}:`))) notes.push(line);
+  }
   if (sectioned.note && !notes.some((n) => n === sectioned.note)) notes.push(sectioned.note);
   const frameThick = leggedFrame ? (thick ?? typedStockThickness(prompt)) : null;
   if (frameThick) notes.push(boardThicknessNote(next, frameThick));
