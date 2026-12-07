@@ -2,6 +2,8 @@ import type { Panel } from "./types";
 import { frontCue } from "./cueRules";
 import { createId } from "@/lib/utils";
 import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
+import { typedLayout } from "./countGrid";
+import { typedHeadNoun } from "./headNoun";
 
 /**
  * Front sections (class F17 doors-drawers, 10-17). A carcase's front is split into sections, and each section owns its
@@ -54,7 +56,111 @@ export function doorsKept(lower: string, unitDoors: boolean): boolean {
 /** Drawers per column: one column up to DRAWER_COLUMN_MAX_IN wide, more past it; the left columns take any extra. */
 export function drawerColumns(count: number, width: number): number[] {
   const cols = Math.max(1, Math.min(count, Math.ceil(width / DRAWER_COLUMN_MAX_IN - 1e-6)));
+  return splitCount(count, cols);
+}
+
+/** The left columns take the extra drawer when the count does not divide. */
+function splitCount(count: number, cols: number): number[] {
   return Array.from({ length: cols }, (_, k) => Math.floor(count / cols) + (k < count % cols ? 1 : 0));
+}
+
+/** The prompt whose drawer grid `drawerSection` is solving. Empty outside a build. */
+let layoutPrompt = "";
+
+/** Run `fn` while drawer sections read `prompt` for a typed column or row count. */
+export function bindLayoutPrompt<T>(prompt: string, fn: () => T): T {
+  const prev = layoutPrompt;
+  layoutPrompt = prompt;
+  try {
+    return fn();
+  } finally {
+    layoutPrompt = prev;
+  }
+}
+
+type SectionBox = {
+  count: number;
+  width: number;
+  innerW: number;
+  depth: number;
+  yBottom: number;
+  yTop: number;
+  shares: boolean;
+  rowIn?: number;
+};
+
+function sectionHeight(o: SectionBox, rows: number): number {
+  const clear = o.yTop - o.yBottom;
+  return o.shares ? Math.round(Math.min(clear / 2, rows * (o.rowIn ?? SHARED_DRAWER_ROW_IN)) * 8) / 8 : clear;
+}
+
+/** A typed column count that still makes a real drawer: no box past one column, no front past one row. */
+function columnsFit(o: SectionBox, cols: number): boolean {
+  const rows = Math.max(...splitCount(o.count, cols));
+  const secH = sectionHeight(o, rows);
+  const colW = (o.innerW - (cols - 1) * P) / cols;
+  const runners = o.depth - BACK_T < SLIDE_LENGTHS_IN[0];
+  const boxW = colW - (runners ? 0.125 : 1);
+  const frontH = Math.round((secH / rows - 0.125) * 8) / 8;
+  return boxW <= DRAWER_COLUMN_MAX_IN + 1e-6 && frontH <= DRAWER_ROW_MAX_IN + 1e-6;
+}
+
+/**
+ * Columns a typed layout asks of this section, or 0 to keep `drawerColumns`.
+ * A knee bank holds half the drawers, so the whole-case count is not applied twice.
+ * A count the opening cannot hold (a 60" drawer, a 25" front) keeps the width split.
+ */
+function layoutColumns(o: SectionBox): number {
+  if (!layoutPrompt) return 0;
+  const layout = typedLayout(layoutPrompt);
+  if (!layout || layout.family !== "drawer") return 0;
+  if (layout.total != null && layout.total !== o.count) return 0;
+  const cols = layout.cols ?? (layout.rows ? Math.ceil(o.count / layout.rows) : 0);
+  if (cols < 1) return 0;
+  const use = Math.max(1, Math.min(o.count, Math.round(cols)));
+  return columnsFit(o, use) ? use : 0;
+}
+
+/**
+ * The layout the build did not follow, in the count note every other missed count uses.
+ * Null when nothing was typed, or the grid matches it.
+ */
+export function ignoredLayoutNote(
+  project: { panels: { type: string; name: string; position: { x: number; y: number } }[] },
+  prompt: string,
+): string | null {
+  const layout = typedLayout(prompt);
+  if (!layout) return null;
+  const head = typedHeadNoun(prompt) ?? "build";
+  const say = (built: number) => `You asked for ${layout.words}; this ${head} has ${built || "none"}.`;
+  if (layout.family === "drawer" && (layout.cols != null || layout.rows != null)) {
+    const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
+    if (!fronts.length) return null;
+    const byX = new Map<number, number>();
+    for (const f of fronts) {
+      const x = Math.round(f.position.x * 8);
+      byX.set(x, (byX.get(x) ?? 0) + 1);
+    }
+    const built = layout.axis === "rows" ? Math.max(...byX.values()) : byX.size;
+    const want =
+      layout.axis === "rows"
+        ? layout.rows!
+        : Math.max(1, Math.min(fronts.length, layout.cols ?? Math.ceil(fronts.length / (layout.rows || 1))));
+    return built === want ? null : say(built);
+  }
+  if (layout.family === "door" && layout.rows != null && layout.rows > 1) {
+    const doors = project.panels.filter((x) => x.type === "door");
+    const built = new Set(doors.map((d) => Math.round(d.position.y * 8))).size;
+    return built === layout.rows ? null : say(built);
+  }
+  if (layout.family === "opening" && layout.cols != null && layout.rows != null) {
+    const divs = project.panels.filter((x) => /cubby divider/i.test(x.name)).length;
+    if (!divs) return null;
+    const shelves = project.panels.filter((x) => x.type === "shelf").length;
+    if (divs + 1 === layout.cols && shelves + 1 === layout.rows) return null;
+    return say(divs + 1);
+  }
+  return null;
 }
 
 const COLUMN_WORD = (k: number, cols: number) =>
@@ -77,13 +183,11 @@ export type DrawerSection = {
  * height at the top and sits on its own floor, so the doors or shelves below have their own opening.
  */
 export function drawerSection(o: { x0: number; innerW: number; yBottom: number; yTop: number; depth: number; count: number; width: number; shares: boolean; rowIn?: number; atFoot?: boolean; columns?: number }): DrawerSection {
-  const forced = o.columns != null && o.columns >= 1 ? Math.max(1, Math.min(o.count, Math.round(o.columns))) : 0;
-  const columns = forced
-    ? Array.from({ length: forced }, (_, k) => Math.floor(o.count / forced) + (k < o.count % forced ? 1 : 0))
-    : drawerColumns(o.count, o.width);
+  const fromPrompt = o.columns == null ? layoutColumns({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }) : 0;
+  const forced = o.columns != null && o.columns >= 1 ? Math.max(1, Math.min(o.count, Math.round(o.columns))) : fromPrompt;
+  const columns = forced ? splitCount(o.count, forced) : drawerColumns(o.count, o.width);
   const rows = Math.max(...columns);
-  const clear = o.yTop - o.yBottom;
-  const secH = o.shares ? Math.round(Math.min(clear / 2, rows * (o.rowIn ?? SHARED_DRAWER_ROW_IN)) * 8) / 8 : clear;
+  const secH = sectionHeight({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }, rows);
   // A shared section sits at the top on its own floor, or (atFoot) on the carcase bottom under its own cap.
   const foot = o.shares && !!o.atFoot;
   const y0 = foot ? o.yBottom : o.yTop - secH;

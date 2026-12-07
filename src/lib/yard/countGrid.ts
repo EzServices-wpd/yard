@@ -4,7 +4,7 @@
  * skip that span. Overall size is cells × cell size + the carcase stock those builders already use.
  */
 import { BANK_DRAWER_ROW_IN } from "./frontSections";
-import { P } from "./fittedShared";
+import { P, spokenCubbyCount, spokenDrawerCount } from "./fittedShared";
 
 /** Open cubby wall bay module: `Math.round(W / 12)` when nobody typed a count (`fittedBuild`). */
 const CUBBY_BAY_IN = 12;
@@ -219,4 +219,187 @@ export function withoutCountGrid(text: string): string {
   const g = countGrid(text);
   if (!g) return text;
   return `${text.slice(0, g.index)} ${text.slice(g.index + g.pairLength)}`;
+}
+
+export type LayoutAxis = "columns" | "rows";
+export type LayoutFamily = GridFamily | "door";
+
+/**
+ * A typed column or row count on a count noun ("9 drawers in 3 columns", "2 rows of 4 cubbies",
+ * "3 columns of drawers", "rows of 3"). The same noun list and unitless-number guard as `countGrid`.
+ * An "N by N" pair stays that reader. A shelf "N rows" stays the tier reader. A number with a unit
+ * ("3 ft") is a size.
+ */
+export type TypedLayout = {
+  cols?: number;
+  rows?: number;
+  /** Drawers or bays the phrase counts, when it states one ("9 drawers", "2 rows of 4"). */
+  total?: number;
+  noun: string;
+  family: LayoutFamily;
+  axis: LayoutAxis;
+  /** The layout count as typed ("2 columns", "3 rows"). */
+  words: string;
+};
+
+const LAYOUT_NOUN = `${NOUN}|doors?`;
+const N = String.raw`(?<![\d./])(\d+)(?![\d.])(?!\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|"))`;
+
+function axisOf(word: string): LayoutAxis {
+  return /col/.test(word) ? "columns" : "rows";
+}
+
+function countWord(n: number, axis: LayoutAxis): string {
+  const one = axis === "columns" ? "column" : "row";
+  return `${n} ${n === 1 ? one : axis}`;
+}
+
+function layoutFamily(noun: string): LayoutFamily | null {
+  if (/^doors?$/.test(noun)) return "door";
+  const family = familyOf(noun);
+  // "4 rows" of shelves is a tier count (spokenTierCount), not a bay grid.
+  if (family === "shelf") return null;
+  return family;
+}
+
+/** The furniture that is a drawer bank even when the word "drawers" is only implied. A bare chest is a lid. */
+function implyNoun(src: string): string | null {
+  if (/\b(?:dressers?|nightstands?|bureaus?|sideboards?|credenzas?|file\s+cabinets?|filing\s+cabinets?)\b/.test(src)) return "drawers";
+  const named = src.match(new RegExp(String.raw`\b(${NOUN})\b`, "i"));
+  if (!named) return null;
+  const noun = named[1].toLowerCase();
+  return familyOf(noun) === "shelf" ? null : noun;
+}
+
+type Hit = {
+  index: number;
+  rank: number;
+  cols?: number;
+  rows?: number;
+  total?: number;
+  noun?: string;
+  axis: LayoutAxis;
+  words: string;
+};
+
+function take(n: number): boolean {
+  return n >= 1 && n <= 12;
+}
+
+/** The typed column/row layout, or null when the prompt doesn't ask for one. */
+export function typedLayout(text: string): TypedLayout | null {
+  // "3 by 3 cubbies" is already a grid. A second reading would size it again.
+  if (countGrid(text)) return null;
+  const src = text.toLowerCase().replace(/×/g, "x");
+  const hits: Hit[] = [];
+  const pair = new RegExp(String.raw`\b${N}\s+(rows?|columns?)\s+of\s+${N}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
+  if (pair) {
+    const a = Number(pair[1]);
+    const b = Number(pair[3]);
+    const axis = axisOf(pair[2]);
+    if (take(a) && take(b)) {
+      hits.push({
+        index: pair.index,
+        rank: 4,
+        cols: axis === "columns" ? a : b,
+        rows: axis === "rows" ? a : b,
+        total: a * b,
+        noun: pair[4]?.toLowerCase(),
+        axis,
+        words: countWord(a, axis),
+      });
+    }
+  }
+  const counted = new RegExp(String.raw`\b${N}\s+(${LAYOUT_NOUN})\s+in\s+${N}\s+(rows?|columns?)\b`, "i").exec(src);
+  if (counted) {
+    const total = Number(counted[1]);
+    const n = Number(counted[3]);
+    const axis = axisOf(counted[4]);
+    if (take(total) && take(n)) {
+      hits.push({
+        index: counted.index,
+        rank: 3,
+        cols: axis === "columns" ? n : Math.ceil(total / n),
+        rows: axis === "rows" ? n : Math.ceil(total / n),
+        total,
+        noun: counted[2].toLowerCase(),
+        axis,
+        words: countWord(n, axis),
+      });
+    }
+  }
+  const ofNoun = new RegExp(String.raw`\b${N}\s+(rows?|columns?)\s+of\s+(${LAYOUT_NOUN})\b`, "i").exec(src);
+  if (ofNoun) {
+    const n = Number(ofNoun[1]);
+    const axis = axisOf(ofNoun[2]);
+    if (take(n)) {
+      hits.push({
+        index: ofNoun.index,
+        rank: 2,
+        cols: axis === "columns" ? n : undefined,
+        rows: axis === "rows" ? n : undefined,
+        noun: ofNoun[3].toLowerCase(),
+        axis,
+        words: countWord(n, axis),
+      });
+    }
+  }
+  const inside = new RegExp(String.raw`\bin\s+${N}\s+(rows?|columns?)\b`, "i").exec(src);
+  if (inside) {
+    const n = Number(inside[1]);
+    const axis = axisOf(inside[2]);
+    if (take(n)) {
+      hits.push({
+        index: inside.index,
+        rank: 2,
+        cols: axis === "columns" ? n : undefined,
+        rows: axis === "rows" ? n : undefined,
+        axis,
+        words: countWord(n, axis),
+      });
+    }
+  }
+  const trailing = new RegExp(String.raw`\b(?:in\s+)?(rows?|columns?)\s+of\s+${N}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
+  if (trailing) {
+    const n = Number(trailing[2]);
+    const axis = axisOf(trailing[1]);
+    if (take(n)) {
+      hits.push({
+        index: trailing.index,
+        rank: 1,
+        cols: axis === "columns" ? n : undefined,
+        rows: axis === "rows" ? n : undefined,
+        noun: trailing[3]?.toLowerCase(),
+        axis,
+        words: countWord(n, axis),
+      });
+    }
+  }
+  hits.sort((a, b) => b.rank - a.rank || a.index - b.index);
+  const hit = hits[0];
+  if (!hit) return null;
+  const noun = hit.noun ?? implyNoun(src);
+  if (!noun) return null;
+  const family = layoutFamily(noun);
+  if (!family) return null;
+  let cols = hit.cols;
+  let rows = hit.rows;
+  let total = hit.total;
+  if (total == null && family === "drawer") {
+    const n = spokenDrawerCount(src);
+    if (n && n !== cols && n !== rows) total = n;
+  }
+  if (total == null && family === "opening") {
+    const n = spokenCubbyCount(src);
+    if (n) total = n;
+  }
+  if (cols == null && rows != null && total != null) cols = Math.ceil(total / rows);
+  if (rows == null && cols != null && total != null) rows = Math.ceil(total / cols);
+  if (family === "opening") {
+    if (cols != null && rows == null) rows = 1;
+    if (cols == null || rows == null) return null;
+  }
+  if (family === "drawer" && cols == null && rows == null) return null;
+  if (family === "door" && cols == null && rows == null) return null;
+  return { cols, rows, total, noun, family, axis: hit.axis, words: hit.words };
 }
