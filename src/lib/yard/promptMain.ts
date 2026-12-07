@@ -37,7 +37,7 @@ import { buildJobFurniture, wantsJobFurniture, wantsRealStockDefault, mustNotBeC
 import { solveModel } from "./solve";
 import { createId } from "@/lib/utils";
 import { FORGE_CATALOG, getCatalogItem } from "./catalog";
-import { inchFrac, parseInch } from "./inchText";
+import { boxPhrase, inchFrac, parseInch } from "./inchText";
 import { autoSupportSpans, spanWarningNote, supportClearSpans } from "./spanCheck";
 import { separateSpanSupports, withLegFrameBraces, withShelfSpanSupports } from "./shelfSpan";
 import { fixedProfile, isWholeStock, toPrimitive } from "./geometry";
@@ -52,7 +52,7 @@ import { climbRiseRun, climbStepCount, isAccessRamp, figureWordModifiesHead, det
 import { classifyAnatomy } from "./anatomy";
 import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
-import { normalizeUserPrompt, strangerPlainShopTalk } from "./voiceHonesty";
+import { normalizeUserPrompt, strangerPlainShopTalk, stripSizeStamp } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
 import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
@@ -945,7 +945,7 @@ function generateTyped(...args: Parameters<typeof generateRaw>): YardProject {
       const built = figure
         ? {
             ...framed,
-            name: `${subject} ${inchFrac(o.width)}" × ${inchFrac(o.height)}" × ${inchFrac(o.depth)}"`,
+            name: `${subject} ${boxPhrase(o.width, o.depth, o.height)}`,
             notes: [`${subject} for ${figure === 18 ? "an 18\" doll" : "an 11 1/2\" fashion doll"}: ${inchFrac(o.width)}" long and ${inchFrac(o.depth)}" wide so the doll lies flat, rails lapped from whole sticks.`, ...framed.notes],
           }
         : framed;
@@ -982,7 +982,7 @@ function generateTyped(...args: Parameters<typeof generateRaw>): YardProject {
   const subject = subjectFromPrompt(noun).replace(/\b\w/g, (c) => c.toUpperCase());
   // The title names the model's size, like every other build's.
   const size = built.overall;
-  const title = `${subject} ${inchFrac(size.width)}" × ${inchFrac(size.height)}" × ${inchFrac(size.depth)}"`;
+  const title = `${subject} ${boxPhrase(size.width, size.depth, size.height)}`;
   // The bench builds from the primitive; the prompt box keeps the person's own words.
   // The primitive's size was Yard's pick, so a "You typed" line only stays when a size was typed.
   const saidSize = /\d+(?:\.\d+)?\s*(?:"|in(?:ch(?:es)?)?|ft|foot|feet|')?\s*(?:wide|tall|high|deep|long)|\d+(?:\.\d+)?\s*(?:"|inch|in\b|ft\b|foot|feet|')/i.test(prompt);
@@ -1282,7 +1282,7 @@ function honorTableTriple(project: YardProject, prompt: string): YardProject {
     panels,
     fitted,
     overall: { width, height, depth },
-    name: project.name.replace(/\d[^"]*"/, `${width}" × ${height}" × ${depth}"`),
+    name: `${stripSizeStamp(project.name)} ${boxPhrase(width, depth, height)}`.trim(),
   };
 }
 function bareFigureHeight(prompt: string): number | null {

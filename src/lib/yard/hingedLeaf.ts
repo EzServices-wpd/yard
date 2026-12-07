@@ -13,7 +13,8 @@ import { isHingedLidChest, isLiftOffLidPrompt, isToyChest } from "./family";
 import { isNoLidPrompt } from "./cueRules";
 import { doorHingesLeft, isHingedLidPanel } from "./operateFaces";
 import { getCatalogItem } from "./catalog";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
+import { stripSizeStamp } from "./voiceHonesty";
 import { catalogLengthIn } from "./listings";
 import { notesWithFinishedDepth, restateOverall } from "./modelSize";
 
@@ -834,8 +835,8 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
   notes = notesWithFinishedDepth(undoDoorProudStamp(notes, project.overall.depth), next, project.overall.depth);
   // The track and the leaves sit inside the carcass, so the typed box is not restated.
   const built = restateOverall({ ...project, panels: next, notes, overall: project.overall }, project.overall, project.overall);
-  const pretty = `${inchFrac(project.overall.width)}" × ${inchFrac(project.overall.height)}" × ${inchFrac(project.overall.depth)}"`;
-  const name = built.name.replace(/\d+(?:\.\d+)?" × \d+(?:\.\d+)?" × \d+(?:\.\d+)?"/, pretty);
+  // One size order: the stamp reads width × depth × height.
+  const name = `${stripSizeStamp(built.name)} ${boxPhrase(project.overall.width, project.overall.depth, project.overall.height)}`.trim();
   return name === built.name ? built : { ...built, name };
 }
 

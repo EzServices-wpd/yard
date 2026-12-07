@@ -4,7 +4,7 @@
 import { doorHingeCount, doorLeaves, doorRise } from "./hingedLeaf";
 import { createId } from "@/lib/utils";
 import { typedAxisNumber, typedDepth } from "./typedAxis";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import type { FittedSpec, Panel, YardProject } from "./types";
 import type { HouseAffordance } from "./family";
 import { drawerBoxFromOpening } from "./shopPlural";
@@ -173,7 +173,7 @@ export function buildHallTree(spec: FittedSpec, prompt: string, affordances: Hou
   panels.push(panel("back", "Back", x0 + post, seatH + P, 0, W - post * 2, H - seatH - P * 2, P));
   panels.push(panel("top", "Hat shelf", x0, H - P, 0, W, P, Math.min(D, 10)));
   pushPegs(panels, pegCount, x0 + post, seatH + 16, P + 0.05, W - post * 2, 3.25);
-  const name = `Hall tree ${Math.round(W)}" × ${Math.round(H)}" × ${Math.round(D)}"`;
+  const name = `Hall tree ${boxPhrase(Math.round(W), Math.round(D), Math.round(H))}`;
   return {
     id: createId("proj"),
     name,
@@ -250,7 +250,7 @@ export function buildPicnic(spec: FittedSpec, prompt: string): YardProject {
       panels.push(panel("upright", `${label} leg`, x, 0, z + benchW - 1 - leg, leg, benchH - P, leg, TWO_BY_TWO));
     }
   }
-  const name = `Picnic table ${Math.round(length)}" × ${Math.round(tableH)}" × ${Math.round(overallD)}"`;
+  const name = `Picnic table ${boxPhrase(Math.round(length), Math.round(overallD), Math.round(tableH))}`;
   return {
     id: createId("proj"),
     name,
@@ -317,7 +317,7 @@ export function buildShopTop(spec: FittedSpec, prompt: string): YardProject {
     );
   }
   const stem = potting ? "Potting bench" : "Workbench";
-  const name = new RegExp(`^${stem}`, "i").test(spec.name) ? spec.name : `${stem} ${W}" × ${H}" × ${D}"`;
+  const name = new RegExp(`^${stem}`, "i").test(spec.name) ? spec.name : `${stem} ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -573,7 +573,7 @@ export function buildWallMediaLedge(spec: FittedSpec, prompt: string, affordance
   // height H (top face = typed H). Cleat + lip stay rails (mount + cradle).
   panels.push(panel("back", "Media backstop", x0, 0, P, W, H, P));
   const stem = mediaIdentityLabel(prompt.toLowerCase()) || identityTitleStem(prompt.toLowerCase()) || "Media ledge";
-  const name = `${stem} ${W}" × ${H}" × ${D}"`;
+  const name = `${stem} ${boxPhrase(W, D, H)}`;
   const clearNote = /55/.test(prompt)
     ? "Keep the 55\" TV stand footprint clear below the ledge — open below, not a floor box."
     : "Keep the TV stand footprint clear below the ledge — open below, not a floor box.";
@@ -719,7 +719,7 @@ export function buildBedsideShelf(spec: FittedSpec, prompt: string, affordances:
   // Book/Print backstop as type=back from y=0 with height H (top face = typed H).
   // Cleat + lip stay rails (mount + cradle). Universal bedside hung-open class.
   panels.push(panel("back", backName, x0, 0, P, W, H, P));
-  const name = `Bedside shelf ${W}" × ${H}" × ${D}"`;
+  const name = `Bedside shelf ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -804,10 +804,10 @@ export function buildHungOpen(spec: FittedSpec, prompt: string, affordances: Hou
   const kind = lips ? "Jar rack" : rails ? "Bottle rack" : /shel/.test(prompt.toLowerCase()) ? "Wall shelf" : "Wall rack";
   const mediaStem = mediaIdentityLabel(lower) || identityTitleStem(lower);
   const name = mediaStem
-    ? `${mediaStem} ${W}" × ${H}" × ${D}"`
+    ? `${mediaStem} ${boxPhrase(W, D, H)}`
     : spec.name.match(/rack|shelf|shelves|ledge/i)
       ? spec.name
-      : `${kind} ${W}" × ${H}" × ${D}"`;
+      : `${kind} ${boxPhrase(W, D, H)}`;
   const lipNote = lips
     ? "Jar lips on every shelf so jars cannot slide off."
     : rails
@@ -882,7 +882,7 @@ export function buildRadiatorCover(spec: FittedSpec, prompt: string, affordances
       panel("rail", `Grille slat ${i + 1}`, x, 3.5, D - P, slatW, Math.max(8, H - P - 3.5), P),
     );
   }
-  const name = `Radiator cover ${W}" × ${H}" × ${D}"`;
+  const name = `Radiator cover ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -966,16 +966,16 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
   const name = isKitchenUpper(lowerPrompt)
     ? spec.name.match(/upper/i)
       ? spec.name
-      : `Upper cabinet ${W}" × ${H}" × ${D}"`
+      : `Upper cabinet ${boxPhrase(W, D, H)}`
     : isLaundryFoldDown(lowerPrompt) || (fold && /laundry/.test(lowerPrompt))
-      ? (spec.name.match(/laundry/i) ? spec.name : `Laundry fold-down ${W}" × ${H}" × ${D}"`)
+      ? (spec.name.match(/laundry/i) ? spec.name : `Laundry fold-down ${boxPhrase(W, D, H)}`)
     : isIroningCabinet(lowerPrompt)
-      ? (spec.name.match(/ironing/i) ? spec.name : `Ironing cabinet ${W}" × ${H}" × ${D}"`)
+      ? (spec.name.match(/ironing/i) ? spec.name : `Ironing cabinet ${boxPhrase(W, D, H)}`)
     : spec.name.match(/cabinet|ironing|medicine|laundry|fold/i)
       ? spec.name
       : fold
-        ? `Fold-down cabinet ${W}" × ${H}" × ${D}"`
-        : `Wall cabinet ${W}" × ${H}" × ${D}"`;
+        ? `Fold-down cabinet ${boxPhrase(W, D, H)}`
+        : `Wall cabinet ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -1427,7 +1427,7 @@ export function buildOttoman(spec: FittedSpec, prompt: string, affordances: Hous
   panels.push(panel("rail", "Back apron", x0 + leg, Math.max(0, topY - 3), leg - P, Math.max(6, W - leg * 2), 3, P));
   panels.push(panel("rail", "Left apron", x0 + leg - P, Math.max(0, topY - 3), leg, P, 3, Math.max(4, D - leg * 2)));
   panels.push(panel("rail", "Right apron", x0 + W - leg, Math.max(0, topY - 3), leg, P, 3, Math.max(4, D - leg * 2)));
-  const name = `Ottoman ${W}" × ${H}" × ${D}"`;
+  const name = `Ottoman ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -1519,7 +1519,7 @@ export function buildLoungeChair(spec: FittedSpec, prompt: string, affordances: 
   panels.push(panel("rail", "Front seat rail", seatDeck.crossX, seatH - 3, seatD - leg - P, seatDeck.crossW, 3, P));
   panels.push(panel("rail", "Side rail left", x0 + leg, Math.max(2, seatH * 0.35), leg, P, 2.5, Math.max(4, seatD - leg * 2)));
   panels.push(panel("rail", "Side rail right", x0 + W - leg - P, Math.max(2, seatH * 0.35), leg, P, 2.5, Math.max(4, seatD - leg * 2)));
-  const name = `Lounge chair ${W}" × ${seatH}" × ${seatD}"`;
+  const name = `Lounge chair ${boxPhrase(W, seatD, seatH)}`;
   return {
     id: createId("proj"),
     name,
@@ -1590,7 +1590,7 @@ export function buildRockingChair(spec: FittedSpec, prompt: string, affordances:
   // Curved rocker rails under the legs — named Rocker (not ski/sled).
   panels.push(panel("rail", "Rocker 1", x0, 0, -2, P, rockerLift + 0.5, rockerLen));
   panels.push(panel("rail", "Rocker 2", x0 + W - P, 0, -2, P, rockerLift + 0.5, rockerLen));
-  const name = `Rocking chair ${W}" × ${seatH}" × ${D}"`;
+  const name = `Rocking chair ${boxPhrase(W, D, seatH)}`;
   return {
     id: createId("proj"),
     name,
@@ -1660,7 +1660,7 @@ export function buildDaybed(spec: FittedSpec, prompt: string, affordances: House
   panels.push(panel("rail", "Left side rail", x0 + post, deckY + P, post, P, Math.min(4, backH), innerD));
   panels.push(panel("rail", "Right side rail", x0 + W - post - P, deckY + P, post, P, Math.min(4, backH), innerD));
 
-  const name = spec.name.match(/day\s*bed/i) ? spec.name : `Daybed ${W}" × ${H}" × ${D}"`;
+  const name = spec.name.match(/day\s*bed/i) ? spec.name : `Daybed ${boxPhrase(W, D, H)}`;
   return {
     id: createId("proj"),
     name,
@@ -1726,7 +1726,7 @@ export function buildPlatformBed(spec: FittedSpec, prompt: string, affordances: 
   ({ W, D } = bedAlongWidth(panels, x0, W, D, u, prompt));
   const deck = panels.find((p) => p.name === "Sleep deck");
   const deckAt = deck ? deck.position.y + deck.size.height : H - 1.5;
-  const sized = `${inchFrac(W)}" × ${inchFrac(H)}" × ${inchFrac(D)}"`;
+  const sized = boxPhrase(W, D, H);
   const name = spec.name.match(/platform\s*bed/i)
     ? spec.name.replace(/\d+(?:\.\d+)?"\s*×\s*\d+(?:\.\d+)?"\s*×\s*\d+(?:\.\d+)?"/, sized)
     : `Platform bed ${sized}`;
@@ -1972,7 +1972,7 @@ export function buildBunkBed(spec: FittedSpec, prompt: string, affordances: Hous
   const bolts = (loft ? 1 : 2) * 16;
   const headroom = upperY - 4 - (loft ? 0 : lowerY + BED_MATTRESS_T);
   const guardH = BED_MATTRESS_T + 5;
-  const sized = `${W}" × ${H}" × ${D}"`;
+  const sized = boxPhrase(W, D, H);
   const name = loft
     ? spec.name.match(/loft/i)
       ? spec.name.replace(/\d+(?:\.\d+)?"\s*×\s*\d+(?:\.\d+)?"\s*×\s*\d+(?:\.\d+)?"/, sized)
