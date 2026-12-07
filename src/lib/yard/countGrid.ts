@@ -271,7 +271,7 @@ function implyNoun(src: string): string | null {
   return familyOf(noun) === "shelf" ? null : noun;
 }
 
-type Hit = {
+type LayoutHit = {
   index: number;
   rank: number;
   cols?: number;
@@ -291,7 +291,7 @@ export function typedLayout(text: string): TypedLayout | null {
   // "3 by 3 cubbies" is already a grid. A second reading would size it again.
   if (countGrid(text)) return null;
   const src = text.toLowerCase().replace(/×/g, "x");
-  const hits: Hit[] = [];
+  const hits: LayoutHit[] = [];
   const pair = new RegExp(String.raw`\b${N}\s+(rows?|columns?)\s+of\s+${N}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
   if (pair) {
     const a = Number(pair[1]);
