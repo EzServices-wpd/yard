@@ -36,6 +36,8 @@ function mentions(prompt: string, id: string): Mention[] {
   if (!re) return [];
   const out: Mention[] = [];
   for (const m of prompt.matchAll(re)) {
+    // A spaced "2 x 4" is a count or a size, the same skip the count grid makes. "2x2 legs" stays a part.
+    if (/\s/.test(m[0])) continue;
     const start = m.index ?? 0;
     const end = start + m[0].length;
     const after = prompt.slice(end).match(AFTER);
