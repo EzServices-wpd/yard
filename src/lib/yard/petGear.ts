@@ -6,7 +6,7 @@
  */
 import { LEAF_GAP, hang, hangStep, hingeSpec, hingeWords } from "./hingedLeaf";
 import { createId } from "@/lib/utils";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { CATALOG_LUMBER_BIND, namedLumberFromPrompt } from "./namedLumberSpecies";
 import { typedExtents } from "./honesty";
 import { acrossLength } from "./classAxisBind";
@@ -45,14 +45,14 @@ function project(prompt: string, name: string, panels: Panel[], primary: string,
   };
   return {
     id: createId("proj"),
-    name: `${name} ${inchFrac(o.width)}" × ${inchFrac(o.height)}" × ${inchFrac(o.depth)}"`,
+    name: `${name} ${boxPhrase(o.width, o.depth, o.height)}`,
     prompt,
     kind: "custom",
     overall: o,
     instances: [],
     panels,
     primaryMaterialId: primary,
-    notes: [`${name} ${inchFrac(o.width)}" × ${inchFrac(o.height)}" × ${inchFrac(o.depth)}".`, ...notes],
+    notes: [`${name} ${boxPhrase(o.width, o.depth, o.height)}.`, ...notes],
     sizedByBuilder: true,
     assumptions: { load: "heavy", units: "inches", installMode: "freestanding", wallType: "wood_stud" },
   } as YardProject;

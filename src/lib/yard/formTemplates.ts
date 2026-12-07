@@ -10,7 +10,7 @@
 import { createId } from "@/lib/utils";
 import { toPrimitive, isWholeStock } from "./geometry";
 import { getCatalogItem } from "./catalog";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { readLengths, releaseReads } from "./lengthReader";
 import type { CatalogItem, Panel, Vec3, YardProject } from "./types";
 import { buildDollhouse, dollhouseIssues, DOLLHOUSE_STEPS } from "./dollhouse";
@@ -802,7 +802,7 @@ function flatFrameThin(item: CatalogItem, whole: boolean, photo: { w: number; h:
       glazing: glaze, outerW: Wo, outerH: Ho, frontZ: 0, backZ: zBack, band, backer: 1, feet: hang ? 0 : 2, hanger: hang ? 1 : 0, glueOnly: 1,
     },
     notes: [
-      `Picture frame · ${inchFrac(w)}" × ${inchFrac(h)}" photo behind a ${inchFrac(ww)}" × ${inchFrac(wh)}" window · outer ${inchFrac(Wo)}" × ${inchFrac(Ho)}" face; ${inchFrac(r16(Wo))}" × ${inchFrac(r16(footT + Ho))}" × ${inchFrac(r16(modelD))}" ${hang ? "front to back" : "on its stand feet"}.`,
+      `Picture frame · ${inchFrac(w)}" × ${inchFrac(h)}" photo behind a ${inchFrac(ww)}" × ${inchFrac(wh)}" window · outer ${inchFrac(Wo)}" × ${inchFrac(Ho)}" face; ${boxPhrase(r16(Wo), r16(modelD), r16(footT + Ho))} ${hang ? "front to back" : "on its stand feet"}.`,
       ...(photo.typed ? [`Wide, tall and deep are worked out from the ${inchFrac(w)}" × ${inchFrac(h)}" photo you typed — type another photo size to change them.`] : []),
       `The border is a closed band${band > 1 ? ` of ${band} ${item.name}s side by side` : ""}: every side ends flush at the outer corner, overlapping its neighbour.`,
       frameStackNote(glaze, photo, `inside the spacer sticks (${inchFrac(sw)}" × ${inchFrac(sh)}" opening, sized to the photo)`, held, hang),

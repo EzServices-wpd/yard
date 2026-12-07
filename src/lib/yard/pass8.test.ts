@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateFromPrompt } from "./promptMain";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 
 const build = (prompt: string) => {
   const p = generateFromPrompt(prompt);
   return { p, notes: (p.notes ?? []).join(" ") };
 };
-const size = (o: { width: number; height: number; depth: number }) => `${inchFrac(o.width)}" × ${inchFrac(o.height)}" × ${inchFrac(o.depth)}"`;
+const size = (o: { width: number; height: number; depth: number }) => boxPhrase(o.width, o.depth, o.height);
 /** The model's own depth: every panel's front face, back to front. */
 const panelDepth = (p: ReturnType<typeof generateFromPrompt>) =>
   Math.max(...p.panels.map((x) => x.position.z + x.size.depth)) - Math.min(...p.panels.map((x) => x.position.z));

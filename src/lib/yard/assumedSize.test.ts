@@ -1,7 +1,7 @@
 /**
  * An axis the person did not type is one assumed-size record: the built box.
  * That record is the Assumed note. The header (labelled W × D × H) names the same
- * inches; the unlabelled name stays overall W × H × D.
+ * inches; the unlabelled name is the same box in the header's order, W × D × H.
  * A patch that only rewrites "toolbox" or "crate" fails the novel prompts.
  */
 import test from "node:test";
@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { generateFromPrompt } from "./promptMain";
 import { headerTitle } from "./pdf";
 import { headerSize } from "./headerSize";
-import { inchFrac } from "./inchText";
+import { boxPhrase, inchFrac } from "./inchText";
 import { isBedLongWide, typedAxesOf, type Axis } from "./typedAxesRead";
 import type { YardProject } from "./types";
 
@@ -49,7 +49,7 @@ export function assumedSizeFailures(p: YardProject, prompt: string): string[] {
   const trip = p.name.match(/([\d /]+)" × ([\d /]+)" × ([\d /]+)"/);
   if (trip) {
     const nums = [shopInches(trip[1]), shopInches(trip[2]), shopInches(trip[3])];
-    const order = [box.width, box.height, box.depth];
+    const order = [box.width, box.depth, box.height];
     if (nums.some((n, i) => !near(n, order[i]))) out.push(`name ${trip[0]} ≠ overall ${order.map((n) => `${inchFrac(n)}"`).join(" × ")}`);
   }
   return out;
@@ -99,7 +99,7 @@ test("pine 1x4 toolbox 18 long: the 1x4 is stock, not a typed depth, and the tit
   assert.equal(p.overall.width, 18);
   assert.equal(p.overall.height, 3.5);
   assert.equal(p.overall.depth, 10);
-  assert.match(p.name, /18" × 3 1\/2" × 10"/);
+  assert.match(p.name, /18" × 10" × 3 1\/2"/);
   assert.match((p.notes ?? []).join("\n"), /Assumed 3 1\/2" tall — type a height to lock it\./);
   assert.match((p.notes ?? []).join("\n"), /Assumed 10" deep — type a depth to lock it\./);
   assert.doesNotMatch((p.notes ?? []).join("\n"), /Assumed 18" wide/);
@@ -111,7 +111,7 @@ test("pine 1x4 toolbox 18 long: the 1x4 is stock, not a typed depth, and the tit
 
 test("1x4 toolbox: every axis is assumed at the built box, and the title is W × D × H", () => {
   const p = generateFromPrompt("1x4 toolbox");
-  assert.equal(p.name, `Toolbox 20" × 3 1/2" × 10"`);
+  assert.equal(p.name, `Toolbox 20" × 10" × 3 1/2"`);
   assert.deepEqual(
     (p.notes ?? []).filter((n) => /^Assumed/.test(n)),
     [
@@ -126,10 +126,10 @@ test("1x4 toolbox: every axis is assumed at the built box, and the title is W ×
 test("a crate title uses the header's W × D × H order of the built box", () => {
   const dog = generateFromPrompt("dog crate 36 long");
   assert.equal(dog.overall.width, 36);
-  assert.equal(dog.name, `Dog crate 36" × ${inchFrac(dog.overall.height)}" × ${inchFrac(dog.overall.depth)}"`);
+  assert.equal(dog.name, `Dog crate ${boxPhrase(dog.overall.width, dog.overall.depth, dog.overall.height)}`);
   assert.match(headerTitle(dog, { features: false }), new RegExp(`36" W × ${inchFrac(dog.overall.depth)}" D × ${inchFrac(dog.overall.height)}" H`));
   const crate = generateFromPrompt("crate 36 long");
-  assert.equal(crate.name, `Crate 36" × 30" × 24"`);
+  assert.equal(crate.name, `Crate ${boxPhrase(crate.overall.width, crate.overall.depth, crate.overall.height)}`);
   assert.match((crate.notes ?? []).join("\n"), /Assumed 30" tall — type a height to lock it/);
   assert.match((crate.notes ?? []).join("\n"), /Assumed 24" deep — type a depth to lock it/);
 });

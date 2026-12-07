@@ -84,7 +84,7 @@ for (const [prompt, slug] of corpus) {
   const m = plan.instructions.map((s) => s.description).join(" ").match(/Unit ([\d\s/]+)" wide × ([\d\s/]+)" deep × ([\d\s/]+)" high/);
   const notes: Row["notes"] = {};
   for (const n of plan.instructions.map((s) => s.description).join(" ").matchAll(/Assumed ([\d\s/]+)" (wide|tall|deep)\b/g)) notes[n[2] === "wide" ? "width" : n[2] === "tall" ? "height" : "depth"] = n[1].trim();
-  // The 3D view's W, H and D labels and its "W × H × D" caption, as printed.
+  // The 3D view's W, H and D labels and its W × D × H caption, as printed.
   const iso = [...isoSvgString(p).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((x) => x[1].replace(/&quot;|″/g, '"'));
   rows.push({ prompt, slug, notes, iso, header: headerTitle(p), drawn: ov && !ov.round ? f3(ov) : null, round: !!ov?.round, steps, unitText: m ? `${m[1].trim()} × ${m[2].trim()} × ${m[3].trim()}` : null, assumed: typedAxesTalk(p).assumed, size: headerSize(p) });
 }
@@ -117,11 +117,11 @@ test("the 3D view's dimension labels are its caption, and the header's on every 
   const bad: string[] = [];
   let n = 0;
   for (const r of rows) {
-    // A plain W × H × D caption ("784 sticks · " or "Headboard · " before it, " assumed" after it, are words, not sizes).
+    // A plain W × D × H caption ("784 sticks · " or "Headboard · " before it, " assumed" after it, are words, not sizes).
     const cap = r.iso.find((t) => t.includes(" × "));
     const m = cap?.match(/^(?:[^·]+ · )?([\d /]+)" × ([\d /]+)" × ([\d /]+)"(?: assumed)?$/);
     if (!cap || !m) continue;
-    const [w, ht, d] = [m[1], m[2], m[3]];
+    const [w, d, ht] = [m[1], m[2], m[3]];
     const labels = r.iso.filter((t) => t !== cap).map((x) => x.replace(/"$/, ""));
     if (labels.length !== 3) continue; // a flat panel's 3D view labels two axes
     if (labels.join(" | ") !== [w, ht, d].join(" | ")) bad.push(`${r.prompt}: labels ${labels.join(", ")} vs caption ${cap}`);

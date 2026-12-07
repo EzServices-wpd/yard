@@ -1,4 +1,5 @@
 import { createId } from "@/lib/utils";
+import { boxPhrase } from "./inchText";
 import type { Panel, YardProject } from "./types";
 
 const PLY = "plywood-3-4-4x8";
@@ -91,7 +92,7 @@ export function buildClosetFromOpening(
     opening: { width: W, height: H, depth: D, kind: "alcove" },
     panels: [...uprights(W, H, D, p), ...shelves],
     notes: [
-      `Closet fitted to a ${W}" × ${H}" × ${D}" opening.`,
+      `Closet fitted to a ${boxPhrase(W, D, H)} opening.`,
       "¾\" plywood uprights and shelves. Guidance only — verify against the real opening.",
     ],
   });
