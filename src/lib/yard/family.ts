@@ -1571,3 +1571,19 @@ export function detectHouseFamily(prompt: string): HouseHit | null {
 export function houseFamilyOf(prompt: string): HouseFamily | null {
   return detectHouseFamily(prompt)?.family ?? null;
 }
+
+/**
+ * Freestanding tall storage the house family already groups: a floor closet,
+ * wardrobe, or pantry, or a floor cabinet / hutch. Not a wall piece, not a
+ * work top, and not a dresser, nightstand, chest, shelf, or rack.
+ */
+export function isFreestandingTallStorage(lower: string): boolean {
+  const house = detectHouseFamily(lower);
+  if (!house || house.mount !== "floor") return false;
+  if (house.use !== "store" && house.use !== "hang") return false;
+  const program = house.program;
+  if (program === "desk" || program === "table" || program === "bench" || program === "vanity" || program === "media" || program === "bookcase") return false;
+  if (/\bdresser\b|\bnightstand\b|\bbedside\b|\bchest\b/.test(lower)) return false;
+  if (program === "closet" || program === "wardrobe" || program === "pantry") return true;
+  return program === "storage" && /\b(?:cabinets?|hutches?|hutch)\b/.test(lower);
+}

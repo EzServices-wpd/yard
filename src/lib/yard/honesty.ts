@@ -7,13 +7,13 @@
 import { createId } from "@/lib/utils";
 import { aabbOfPanels, aabbSize, type Aabb3 } from "./geometry";
 import { detectProgram, parseBrief } from "./fitted";
-import { detectHouseFamily, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard, isFoldingTable } from "./family";
+import { detectHouseFamily, isFreestandingTallStorage, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard, isFoldingTable } from "./family";
 import { boxPhrase } from "./inchText";
 import { hasExplicitSize } from "./promptHelpers";
 import { figureIdentityLabel } from "./weekendFamily";
 import { mattressDeck } from "./fittedParse";
 import { deskWidthFromPrompt, tableSpanFromPrompt, openingWidthFromPrompt, stampTypedAxesTitle, stripSizeStamp, isOpeningStoragePrompt, isClassDefaultDensifyPrompt, typedClassDefaultAxes, normalizeUserPrompt, spokenDiameterInches } from "./voiceHonesty";
-import { placePair } from "./sizePhrases";
+import { placePair, standingHeightOfTriple } from "./sizePhrases";
 import { withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
 import { lippedShelfYs } from "./shelfLips";
@@ -325,6 +325,26 @@ export function typedExtents(prompt: string): TypedExtents | null {
       out.height = taller;
       out.depth = shallower;
       out.labeled = { width: true, height: true, depth: true };
+    }
+  }
+
+  // Same standing-height read as parseBrief, so the HUD does not snap a tall carcase back onto its side.
+  if (trip && trip.c != null && isFreestandingTallStorage(lower)) {
+    const axisLabeled = labeledWide != null || labeledLong != null || height != null || depth != null;
+    const openingFit =
+      /fitted\s+to/.test(lower) ||
+      /\b(?:the\s+)?opening\s+is\b/.test(lower) ||
+      /\b(?:the\s+)?hole\s+is\b/.test(lower) ||
+      (/\bopening\b/.test(lower) && /bookcase|bookshelf|closet|alcove|niche|built-?in|fitted/.test(lower));
+    if (!axisLabeled && !openingFit) {
+      const stood = standingHeightOfTriple(trip.a, trip.b, trip.c);
+      // Same width-slot guard as parseBrief: the first typed number stays the width.
+      if (stood && Math.abs(trip.a - stood.height) >= 0.05) {
+        out.width = stood.width;
+        out.height = stood.height;
+        out.depth = stood.depth;
+        out.labeled = { width: true, height: true, depth: true };
+      }
     }
   }
 
