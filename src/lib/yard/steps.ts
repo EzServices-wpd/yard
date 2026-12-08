@@ -2222,7 +2222,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
       {
         step: 3,
         title: "Stand the two uprights and the bottom shelf",
-        description: `${uprights.map(cutLine).join("; ")}. ${bottoms.map(cutLine).join("; ")}. Glue and #8 × 1¼" screws: bottom shelf into both uprights, sitting at 3½" (above the toekick). No back — this is an island you walk around.`,
+        description: `${uprights.map(cutLine).join("; ")}. ${bottoms.map(cutLine).join("; ")}. Glue and #8 × 1¼" screws: bottom shelf into both uprights${kicks.length ? ", sitting at 3½\" (above the toekick)" : ""}. No back — this is an island you walk around.`,
         tips: "Check both diagonals before the glue skins. Predrill near the ends so the ply does not split.",
         partsUsed: names([...uprights, ...bottoms]),
       },
@@ -2232,12 +2232,16 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         description: `${shelves.map(cutLine).join("; ") || "Middle shelf."} ${shelfHeights(shelves)} Glue and screw through the uprights into the shelf at the marked height. Square it. This shelf is fixed — no pins.`,
         partsUsed: names([...uprights, ...shelves]),
       },
-      {
-        step: 5,
-        title: "Add the kick strips",
-        description: `${kicks.map(cutLine).join("; ")}. The kick strip is the recessed strip at the floor so your toes clear when you stand close. One on the front, one on the back. 3½" tall, set back about 3½" from each long face.`,
-        partsUsed: names(kicks),
-      },
+      ...(kicks.length
+        ? [
+            {
+              step: 5,
+              title: "Add the kick strips",
+              description: `${kicks.map(cutLine).join("; ")}. The kick strip is the recessed strip at the floor so your toes clear when you stand close. One on the front, one on the back. 3½" tall, set back about 3½" from each long face.`,
+              partsUsed: names(kicks),
+            },
+          ]
+        : []),
       {
         step: 6,
         title: `Set the counter at ${round(H)}"`,
