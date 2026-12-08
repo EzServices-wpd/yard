@@ -207,10 +207,6 @@ export function pairInches(n: number, unit: string, other: string, feet: boolean
 }
 
 /**
- * Shortest height at which an opening's second number is the height. Shorter than this, it is the
- * depth (a 14" or 20" bookcase nook) and the class height stays. A closet's 60–80 is tall enough.
- */
-/**
  * An unlabeled triple on a freestanding tall carcase. The one number that only
  * makes sense as a standing height (taller than a desk, the only one that tall,
  * with a real depth beside it) becomes the height. The other two stay in the
@@ -233,6 +229,10 @@ export function standingHeightOfTriple(
   return { width: rest[0], depth: rest[1], height: big };
 }
 
+/**
+ * Shortest height at which an opening's second number is the height. Shorter than this, it is the
+ * depth (a 14" or 20" bookcase nook) and the class height stays. A closet's 60–80 is tall enough.
+ */
 export function classMinHeightIn(prompt: string): number {
   const p = prompt.toLowerCase();
   if (/\bbook(?:case|shelf)\b/.test(p)) return 36;

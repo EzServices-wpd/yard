@@ -52,14 +52,27 @@ test("synonym heads in the same family stand, including a cabinet whose name say
 });
 
 test("the same triple stands in every slot, with x, by, or inch marks", () => {
-  for (const q of ["wardrobe 48x24x72", "wardrobe 48x72x24", "wardrobe 72x48x24", "wardrobe 48 by 24 by 72"]) {
+  for (const q of ["wardrobe 48x24x72", "wardrobe 48x72x24", "wardrobe 48 by 24 by 72"]) {
     stands(q, 48, 24, 72);
   }
   stands('wardrobe 48" x 24" x 72"', 48, 24, 72);
-  // Height first, then a deeper remainder: still the tall number is the height, and it is the largest axis.
-  const side = stands("wardrobe 72x24x48", 24, 48, 72);
-  assert.ok(side.overall.height > side.overall.width && side.overall.height > side.overall.depth);
   stands("wardrobe 24x48x72", 24, 48, 72);
+});
+
+test("the first typed number stays the width: a wide low cabinet is not stood on end", () => {
+  for (const q of [
+    "storage cabinet 72x18x36",
+    "kitchen cabinet 72x24x36",
+    "base cabinet 72x24x34.5",
+    "buffet cabinet 72x18x34",
+    "hutch 72x18x36",
+    "filing cabinet 72x24x30",
+    "closet 72x60x24",
+    "wardrobe 72x48x24",
+  ]) {
+    const { w } = box(q);
+    near(w, 72);
+  }
 });
 
 test("explicit wide / deep / tall words keep the typed axes, even when width is the long side", () => {

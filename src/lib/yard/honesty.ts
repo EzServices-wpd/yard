@@ -338,7 +338,8 @@ export function typedExtents(prompt: string): TypedExtents | null {
       (/\bopening\b/.test(lower) && /bookcase|bookshelf|closet|alcove|niche|built-?in|fitted/.test(lower));
     if (!axisLabeled && !openingFit) {
       const stood = standingHeightOfTriple(trip.a, trip.b, trip.c);
-      if (stood) {
+      // Same width-slot guard as parseBrief: the first typed number stays the width.
+      if (stood && Math.abs(trip.a - stood.height) >= 0.05) {
         out.width = stood.width;
         out.height = stood.height;
         out.depth = stood.depth;

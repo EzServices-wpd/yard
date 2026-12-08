@@ -496,7 +496,10 @@ export function parseBrief(prompt: string): FittedSpec | null {
     !Number.isFinite(labeledLong)
   ) {
     const stood = standingHeightOfTriple(trip.w, trip.h, trip.d);
-    if (stood) {
+    // The first typed number is the width in both slot orders. A 72x18x36 cabinet is a
+    // 72" wide credenza, not an 18" wide tower; only lift a standing number out of the
+    // depth / height slots.
+    if (stood && Math.abs(trip.w - stood.height) >= 0.05) {
       width = stood.width;
       depth = stood.depth;
       height = stood.height;
