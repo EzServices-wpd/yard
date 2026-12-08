@@ -226,9 +226,11 @@ export type LayoutFamily = GridFamily | "door";
 
 /**
  * A typed column or row count on a count noun ("9 drawers in 3 columns", "2 rows of 4 cubbies",
- * "3 columns of drawers", "rows of 3"). The same noun list and unitless-number guard as `countGrid`.
- * An "N by N" pair stays that reader. A shelf "N rows" stays the tier reader. A number with a unit
- * ("3 ft") is a size.
+ * "3 columns of drawers", "rows of 3", "3 rows of 3 drawers", "three columns", "3 cols", "3 across").
+ * The same noun list and unitless-number guard as `countGrid`. An "N by N" pair stays that reader.
+ * A shelf "N rows" stays the tier reader. A number with a unit ("3 ft") is a size.
+ * "R rows of C" and "C columns of R" are both axes. The drawer count is R × C when nobody also
+ * typed a different total.
  */
 export type TypedLayout = {
   cols?: number;
@@ -243,10 +245,19 @@ export type TypedLayout = {
 };
 
 const LAYOUT_NOUN = `${NOUN}|doors?`;
-const N = String.raw`(?<![\d./])(\d+)(?![\d.])(?!\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|"))`;
+const COUNT_WORD: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
+const NUM = String.raw`(?<![\d./])(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?![\d.])(?!\s*(?:in(?:ch(?:es)?)?|ft|feet|foot|'|"))`;
+const AXIS = String.raw`columns?|cols?|rows?|across`;
+
+function readNum(raw: string | undefined): number {
+  if (!raw) return NaN;
+  return COUNT_WORD[raw] ?? Number(raw);
+}
 
 function axisOf(word: string): LayoutAxis {
-  return /col/.test(word) ? "columns" : "rows";
+  return /^(?:col|across)/.test(word) ? "columns" : "rows";
 }
 
 function countWord(n: number, axis: LayoutAxis): string {
@@ -292,10 +303,10 @@ export function typedLayout(text: string): TypedLayout | null {
   if (countGrid(text)) return null;
   const src = text.toLowerCase().replace(/×/g, "x");
   const hits: LayoutHit[] = [];
-  const pair = new RegExp(String.raw`\b${N}\s+(rows?|columns?)\s+of\s+${N}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
+  const pair = new RegExp(String.raw`\b${NUM}\s+(${AXIS})\s+of\s+${NUM}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
   if (pair) {
-    const a = Number(pair[1]);
-    const b = Number(pair[3]);
+    const a = readNum(pair[1]);
+    const b = readNum(pair[3]);
     const axis = axisOf(pair[2]);
     if (take(a) && take(b)) {
       hits.push({
@@ -310,10 +321,10 @@ export function typedLayout(text: string): TypedLayout | null {
       });
     }
   }
-  const counted = new RegExp(String.raw`\b${N}\s+(${LAYOUT_NOUN})\s+in\s+${N}\s+(rows?|columns?)\b`, "i").exec(src);
+  const counted = new RegExp(String.raw`\b${NUM}\s+(${LAYOUT_NOUN})\s+in\s+${NUM}\s+(${AXIS})\b`, "i").exec(src);
   if (counted) {
-    const total = Number(counted[1]);
-    const n = Number(counted[3]);
+    const total = readNum(counted[1]);
+    const n = readNum(counted[3]);
     const axis = axisOf(counted[4]);
     if (take(total) && take(n)) {
       hits.push({
@@ -328,9 +339,9 @@ export function typedLayout(text: string): TypedLayout | null {
       });
     }
   }
-  const ofNoun = new RegExp(String.raw`\b${N}\s+(rows?|columns?)\s+of\s+(${LAYOUT_NOUN})\b`, "i").exec(src);
+  const ofNoun = new RegExp(String.raw`\b${NUM}\s+(${AXIS})\s+of\s+(${LAYOUT_NOUN})\b`, "i").exec(src);
   if (ofNoun) {
-    const n = Number(ofNoun[1]);
+    const n = readNum(ofNoun[1]);
     const axis = axisOf(ofNoun[2]);
     if (take(n)) {
       hits.push({
@@ -344,9 +355,9 @@ export function typedLayout(text: string): TypedLayout | null {
       });
     }
   }
-  const inside = new RegExp(String.raw`\bin\s+${N}\s+(rows?|columns?)\b`, "i").exec(src);
+  const inside = new RegExp(String.raw`\bin\s+${NUM}\s+(${AXIS})\b`, "i").exec(src);
   if (inside) {
-    const n = Number(inside[1]);
+    const n = readNum(inside[1]);
     const axis = axisOf(inside[2]);
     if (take(n)) {
       hits.push({
@@ -359,9 +370,9 @@ export function typedLayout(text: string): TypedLayout | null {
       });
     }
   }
-  const trailing = new RegExp(String.raw`\b(?:in\s+)?(rows?|columns?)\s+of\s+${N}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
+  const trailing = new RegExp(String.raw`\b(?:in\s+)?(${AXIS})\s+of\s+${NUM}(?:\s+(${LAYOUT_NOUN}))?\b`, "i").exec(src);
   if (trailing) {
-    const n = Number(trailing[2]);
+    const n = readNum(trailing[2]);
     const axis = axisOf(trailing[1]);
     if (take(n)) {
       hits.push({
@@ -370,6 +381,21 @@ export function typedLayout(text: string): TypedLayout | null {
         cols: axis === "columns" ? n : undefined,
         rows: axis === "rows" ? n : undefined,
         noun: trailing[3]?.toLowerCase(),
+        axis,
+        words: countWord(n, axis),
+      });
+    }
+  }
+  const bare = new RegExp(String.raw`\b${NUM}\s+(${AXIS})\b`, "i").exec(src);
+  if (bare) {
+    const n = readNum(bare[1]);
+    const axis = axisOf(bare[2]);
+    if (take(n)) {
+      hits.push({
+        index: bare.index,
+        rank: 0,
+        cols: axis === "columns" ? n : undefined,
+        rows: axis === "rows" ? n : undefined,
         axis,
         words: countWord(n, axis),
       });
@@ -402,4 +428,21 @@ export function typedLayout(text: string): TypedLayout | null {
   if (family === "drawer" && cols == null && rows == null) return null;
   if (family === "door" && cols == null && rows == null) return null;
   return { cols, rows, total, noun, family, axis: hit.axis, words: hit.words };
+}
+
+/**
+ * The drawer count a typed rows-and-columns phrase asks for.
+ * "3 rows of 3 drawers" is 9: the 3 beside "drawers" is the other axis, not a separate total.
+ * "9 drawers in 3 columns" already states 9, so this stays null and that count is kept.
+ * "8 drawers in 3 rows of 3" states a total that is not 9, so this stays null and today's fallback keeps 8.
+ */
+export function layoutDrawerCount(text: string): number | null {
+  const layout = typedLayout(text);
+  if (!layout || layout.family !== "drawer" || layout.cols == null || layout.rows == null) return null;
+  const product = layout.cols * layout.rows;
+  const spoken = spokenDrawerCount(text);
+  if (spoken == null) return product;
+  if (spoken === product) return null;
+  if (spoken === layout.cols || spoken === layout.rows) return product;
+  return null;
 }

@@ -45,7 +45,7 @@ import { isOddShapePrompt, oddSpecFromPrompt } from "./oddShapes";
 import { clothesRodDefaultDepth } from "./hangingClearance";
 import { detectProgram, looksLikeFitted } from "./fittedDetect";
 import { placePair, standingHeightOfTriple } from "./sizePhrases";
-import { countGrid, withoutCountGrid } from "./countGrid";
+import { countGrid, layoutDrawerCount, withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
 import { isSinkVanityPrompt } from "./sinkVanity";
 import { purposeOf } from "./purpose";
@@ -1307,7 +1307,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
     drawersPerBank: sizedGrid && sizedGrid.family === "drawer"
       ? sizedGrid.cols * sizedGrid.rows
       : drawers
-        ? spokenDrawerCount(lower) ?? (isBedsideShelf(lower) ? undefined : /nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower)) ? 1 : 3)
+        ? layoutDrawerCount(lower) ?? spokenDrawerCount(lower) ?? (isBedsideShelf(lower) ? undefined : /nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower)) ? 1 : 3)
         : undefined,
     grid: sizedGrid ? { cols: sizedGrid.cols, rows: sizedGrid.rows, cell: sizedGrid.cell, family: sizedGrid.family } : undefined,
     doors: doorsFinal,

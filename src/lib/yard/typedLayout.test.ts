@@ -213,6 +213,45 @@ describe("a typed grid the build cannot use keeps the build and says so (Critic 
     assert.match(headerTitle(p), /· 3 cubbies$/);
   });
 
+  it("3 rows of 3 drawers is a 3 by 3 grid, and so are the column synonyms", () => {
+    for (const q of [
+      "dresser 66 wide 30 tall 20 deep with 3 rows of 3 drawers",
+      "dresser 66x30x20 with 3 rows of 3 drawers",
+      "dresser 66 wide 30 tall 20 deep with three columns of three drawers",
+    ]) {
+      const { p } = gridFronts(q, 3, 3);
+      assert.equal(p.overall.width, 66, q);
+      assert.doesNotMatch((p.notes ?? []).join("\n"), /You asked for/, q);
+    }
+    const across = gridFronts("dresser 40 wide 16 tall 18 deep with 3 across", 3, 1);
+    assert.equal(across.p.overall.width, 40);
+    assert.equal(across.p.overall.height, 16);
+    const cols = gridFronts("dresser 40 wide 16 tall 18 deep with 3 cols of drawers", 3, 1);
+    assert.equal(cols.p.overall.width, 40);
+  });
+
+  it("a shelf row is not drawers, and a dresser with 3 drawers stays one column", () => {
+    const book = usd("bookcase with 3 rows of shelves");
+    assert.equal(fronts(book.p).length, 0);
+    assert.equal(book.price, 131.76);
+    assert.equal(book.pl.totals.pieces, 12);
+    assert.equal(book.pl.bom.length, 6);
+    assert.equal(book.pl.instructions.length, 9);
+    const dresser = usd("dresser with 3 drawers");
+    assert.equal(dresser.price, 192.2);
+    assert.equal(dresser.pl.totals.pieces, 20);
+    assert.equal(dresser.pl.bom.length, 9);
+    assert.equal(dresser.pl.instructions.length, 10);
+    assert.equal(fronts(dresser.p).length, 3);
+    assert.equal(colsOf(fronts(dresser.p)), 1);
+  });
+
+  it("a typed total that conflicts with the grid keeps that total and the count note", () => {
+    const { p } = usd("8 drawers in 3 rows of 3");
+    assert.equal(fronts(p).length, 8);
+    assert.match((p.notes ?? []).join("\n"), /You asked for 3 rows; this \w+ has \d+\./);
+  });
+
   it("the header counts a typed cubby grid as columns × rows", () => {
     for (const [q, n] of [
       ["2 rows of 4 cubbies", 8],

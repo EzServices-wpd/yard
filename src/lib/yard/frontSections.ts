@@ -2,7 +2,7 @@ import type { Panel } from "./types";
 import { frontCue } from "./cueRules";
 import { createId } from "@/lib/utils";
 import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
-import { typedLayout } from "./countGrid";
+import { layoutDrawerCount, typedLayout } from "./countGrid";
 import { typedHeadNoun } from "./headNoun";
 
 /**
@@ -43,6 +43,8 @@ const WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2,
 /** The drawer count the ask names: "3 drawers", "two drawers", "a drawer"; bare "drawers" is two, "drawer" one. */
 export function askedDrawerCount(lower: string): number {
   if (!asksDrawers(lower)) return 0;
+  const grid = layoutDrawerCount(lower);
+  if (grid != null) return grid;
   const m = lower.match(/\b(\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\b/);
   const n = m ? WORD_N[m[1]] ?? Number(m[1]) : /\bdrawers\b/.test(lower) ? 2 : 1;
   return Math.max(1, Math.min(12, n));
