@@ -457,7 +457,9 @@ export function hasFloorBoxLie(text: string) {
     /mark a footprint on the floor/.test(t) ||
     /freestanding rectangle\. mark the footprint/.test(t) ||
     /shim the feet/.test(t) ||
-    /shim feet if the floor/.test(t)
+    /shim feet if the floor/.test(t) ||
+    /mark the rectangle on the floor/.test(t) ||
+    /(?:^|\.\s*)freestanding\s/.test(t)
   );
 }
 
@@ -821,14 +823,44 @@ function snapHud(project: YardProject, typed: TypedExtents): YardProject {
   };
 }
 
+/** Floor hardware a wall hang does not stand on. A plinth stays (it is the bottle-row base, not a toe kick). Base feet stay when the prompt typed them. */
+function floorOnlyPart(panel: Panel, prompt: string): boolean {
+  const name = panel.name.trim();
+  if (/^plinth\b/i.test(name)) return false;
+  if (/^(?:front |back |left |right )?(?:toe[- ]?kicks?|toekicks?|kick strips?)(?: \d+)?$/i.test(name)) return true;
+  if (/^kick supports?(?: \d+)?$/i.test(name)) return true;
+  if (/^levelers?(?: \d+)?$/i.test(name)) return true;
+  if (/^(?:floor |furniture |nylon )?glides?(?: \d+)?$/i.test(name) && /\bglides?\b/i.test(name)) return true;
+  if (/^base (?:foot|feet)(?: \d+)?$/i.test(name)) return !/\bbase\s+feet\b|\bwith\s+feet\b|\bon\s+feet\b/i.test(prompt);
+  return panel.type === "kick" && /\b(?:toe[- ]?kick|toekick|kick)\b/i.test(name);
+}
+
+/** Drop the floor-standing clauses. The sentences that remain are ones the floor recipe already wrote. */
+function stripFloorStanding(note: string): string {
+  return note
+    .replace(/\s*Stands on its own on the floor\.?/gi, "")
+    .replace(/\s+and a toe[- ]?kick\b/gi, "")
+    .replace(/;\s*3½"\s*toekick\./gi, ".")
+    .replace(/\s*—\s*level it on the floor/gi, "");
+}
+
+function dropFloorOnly(project: YardProject): YardProject {
+  const prompt = project.prompt ?? "";
+  const panels = project.panels.filter((p) => !floorOnlyPart(p, prompt));
+  const notes = project.notes.map(stripFloorStanding).map((n) => n.replace(/\s{2,}/g, " ").replace(/\s+\./g, ".").trim()).filter(Boolean);
+  if (panels.length === project.panels.length && notes.join("\n") === project.notes.join("\n")) return project;
+  return { ...project, panels, notes };
+}
+
 function forceWallMount(project: YardProject): YardProject {
   if (!isWallHung(project)) return project;
-  if (project.assumptions.installMode === "wall") return project;
+  const stripped = dropFloorOnly(project);
+  if (stripped.assumptions.installMode === "wall") return stripped;
   return {
-    ...project,
-    assumptions: { ...project.assumptions, installMode: "wall" },
+    ...stripped,
+    assumptions: { ...stripped.assumptions, installMode: "wall" },
     notes: [
-      ...project.notes.filter((n) => !/honesty: wall/i.test(n)),
+      ...stripped.notes.filter((n) => !/honesty: wall/i.test(n)),
       "Honesty: this hangs on the wall — not a floor box.",
     ],
   };
@@ -927,7 +959,9 @@ function scrubFloorLanguage(text: string, prompt?: string) {
       "Lag into studs. Do not treat this as a floor box.",
     )
     .replace(/Shim the feet if the floor is out[^.]*\./gi, "Lag into studs. Do not treat this as a floor box.")
-    .replace(/This (\w+) sits on the floor\./gi, "This $1 hangs on the wall.");
+    .replace(/This (\w+) sits on the floor\./gi, "This $1 hangs on the wall.")
+    .replace(/Mark the rectangle on the floor\.\s*/gi, "This hangs on the wall — do not mark a footprint on the floor. Find two studs. ")
+    .replace(/(^|\.\s*)Freestanding\s+(\w)/g, (_m, lead: string, c: string) => `${lead}${c.toUpperCase()}`);
   // Wall media ledge: keep 55" TV stand footprint clear below (open below) in hang copy.
   if (prompt && isWallMediaLedge(prompt.toLowerCase()) && !/clear below|open below|stand footprint clear/.test(out)) {
     out = out.replace(
@@ -954,7 +988,7 @@ export function honestPlan(project: YardProject, plan: BuildPlan): BuildPlan {
       if (!wall) return s;
       const blob = `${s.title} ${s.description} ${s.tips ?? ""}`;
       let next = s;
-      if (hasFloorBoxLie(blob)) {
+      if (hasFloorBoxLie(blob) || /confirm the footprint/i.test(s.title)) {
         next = {
           ...s,
           title: s.title.replace(/Confirm the footprint/i, "Confirm the hang"),
