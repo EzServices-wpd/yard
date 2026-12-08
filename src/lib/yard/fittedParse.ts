@@ -29,6 +29,7 @@ import {
   wantsBookHold, wantsPrintHold, wantsShoes, wantsSoundbarHold, type HouseAffordance, type HouseFamily,
   type TableTopShape,
   namesCoatHang,
+  isFreestandingTallStorage,
 } from "./family";
 import {
   honorSpeciesInTitle, speciesSubstituteNote, speciesStockHonestyTalk, deskWidthFromPrompt,
@@ -43,7 +44,7 @@ import { cornerSpecFromPrompt, isCornerUnitPrompt } from "./corner";
 import { isOddShapePrompt, oddSpecFromPrompt } from "./oddShapes";
 import { clothesRodDefaultDepth } from "./hangingClearance";
 import { detectProgram, looksLikeFitted } from "./fittedDetect";
-import { placePair } from "./sizePhrases";
+import { placePair, standingHeightOfTriple } from "./sizePhrases";
 import { countGrid, withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
 import { isSinkVanityPrompt } from "./sinkVanity";
@@ -475,6 +476,33 @@ export function parseBrief(prompt: string): FittedSpec | null {
       width = trip.w;
       height = trip.h;
       depth = trip.d;
+    }
+  }
+
+  // A freestanding tall carcase is never 84" deep and 16" tall. Closet / wardrobe / pantry
+  // read an unlabeled triple as opening order (W×H×D); other cabinets read W×D×H. Either
+  // slot order lays the piece down when the standing number is in the other slot. The one
+  // number that only makes sense as a height becomes the height. A fitted opening stays
+  // W×H×D, and a number tied to wide / deep / tall stays on that axis.
+  if (
+    !openingFit &&
+    trip.w &&
+    trip.h &&
+    trip.d &&
+    isFreestandingTallStorage(lower) &&
+    !Number.isFinite(spokenAxisInches(t, "w")) &&
+    !Number.isFinite(spokenAxisInches(t, "h")) &&
+    !Number.isFinite(spokenAxisInches(t, "d")) &&
+    !Number.isFinite(labeledLong)
+  ) {
+    const stood = standingHeightOfTriple(trip.w, trip.h, trip.d);
+    // The first typed number is the width in both slot orders. A 72x18x36 cabinet is a
+    // 72" wide credenza, not an 18" wide tower; only lift a standing number out of the
+    // depth / height slots.
+    if (stood && Math.abs(trip.w - stood.height) >= 0.05) {
+      width = stood.width;
+      depth = stood.depth;
+      height = stood.height;
     }
   }
 
