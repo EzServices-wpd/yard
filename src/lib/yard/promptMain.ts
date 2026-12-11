@@ -54,7 +54,7 @@ import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk, stripSizeStamp } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
-import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, seatSwitchedThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
 import { peelStockThickness } from "./stockThicknessRead";
 import { notesNameRealStock } from "./noteRealStock";
@@ -1146,7 +1146,7 @@ function stampStockThickness(project: YardProject, reseat = false): YardProject 
   if (!changed) return project;
   // Under 1/2" the thin-sheet path owns the switch: seating those faces would stand supports under a top that stays glue.
   const seat = reseat && thick >= 0.4;
-  return { ...project, panels: seat ? seatThickness(project.panels, panels, false) : panels };
+  return { ...project, panels: seat ? seatSwitchedThickness(project.panels, panels, project.overall) : panels };
 }
 
 /**
