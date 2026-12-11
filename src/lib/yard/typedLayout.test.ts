@@ -246,6 +246,22 @@ describe("a typed grid the build cannot use keeps the build and says so (Critic 
     assert.equal(colsOf(fronts(dresser.p)), 1);
   });
 
+  it("a grid whose columns cannot fit the width never stacks its product in one column", () => {
+    for (const q of [
+      "apothecary cabinet 4 rows of 4 drawers",
+      "dresser 2 rows of 4 drawers",
+      "dresser 3 rows of 4 drawers 36 wide",
+      "dresser twelve rows of twelve drawers",
+      "kitchen island 60 wide with 12 rows of 12 drawers",
+      "desk with 4 rows of 4 drawers",
+      "sink vanity 3 rows of 3 drawers",
+    ]) {
+      const f = fronts(usd(q).p);
+      assert.ok(f.length <= 12, `${q}: ${f.length} fronts`);
+      assert.ok(Math.min(...f.map((x) => x.size.height)) >= 3.5, `${q}: a front under 3 1/2"`);
+    }
+  });
+
   it("a typed total that conflicts with the grid keeps that total and the count note", () => {
     const { p } = usd("8 drawers in 3 rows of 3");
     assert.equal(fronts(p).length, 8);

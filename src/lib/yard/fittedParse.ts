@@ -4,7 +4,7 @@
 import { footprintFeet } from "./honesty";
 import { featureBay } from "./heldObjects";
 import { boxPhrase, inchFrac } from "./inchText";
-import { asksDoors } from "./frontSections";
+import { asksDoors, drawerGridFits } from "./frontSections";
 import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import type { FittedProgram, FittedSpec, FittedUnit, PocketWalls } from "./types";
@@ -1307,7 +1307,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
     drawersPerBank: sizedGrid && sizedGrid.family === "drawer"
       ? sizedGrid.cols * sizedGrid.rows
       : drawers
-        ? layoutDrawerCount(lower) ?? spokenDrawerCount(lower) ?? (isBedsideShelf(lower) ? undefined : /nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower)) ? 1 : 3)
+        ? layoutDrawerCount(lower, (c) => drawerGridFits(c, width, depth)) ?? spokenDrawerCount(lower) ?? (isBedsideShelf(lower) ? undefined : /nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower)) ? 1 : 3)
         : undefined,
     grid: sizedGrid ? { cols: sizedGrid.cols, rows: sizedGrid.rows, cell: sizedGrid.cell, family: sizedGrid.family } : undefined,
     doors: doorsFinal,

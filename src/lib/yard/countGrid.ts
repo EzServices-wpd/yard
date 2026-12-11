@@ -436,10 +436,13 @@ export function typedLayout(text: string): TypedLayout | null {
  * "9 drawers in 3 columns" already states 9, so this stays null and that count is kept.
  * "8 drawers in 3 rows of 3" states a total that is not 9, so this stays null and today's fallback keeps 8.
  */
-export function layoutDrawerCount(text: string): number | null {
+export function layoutDrawerCount(text: string, fits?: (cols: number, rows: number) => boolean): number | null {
   const layout = typedLayout(text);
   if (!layout || layout.family !== "drawer" || layout.cols == null || layout.rows == null) return null;
   const product = layout.cols * layout.rows;
+  // The grid is the count only where it builds as a grid. A box that cannot hold it (a sliver column, a front past
+  // one row) would stack the product in one column; with no box to check, past the 12-drawer cap is no grid either.
+  if (fits ? !fits(layout.cols, layout.rows) : product > 12) return null;
   const spoken = spokenDrawerCount(text);
   if (spoken == null) return product;
   if (spoken === product) return null;

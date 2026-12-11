@@ -64,7 +64,8 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const bottomY = kickH;
   const wantDrawers = asksDrawers(lower);
   const wantDoors = asksDoors(lower);
-  const drawerN = wantDrawers ? askedDrawerCount(lower) : 0;
+  // A vanity's drawer zones stack their drawers (no typed column layout), so a rows-by-columns grid is not its count.
+  const drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
   const doorN = isNoDoorsPrompt(lower) ? 0 : wantDoors ? typedDoorCount(prompt) ?? (W > 28 ? 2 : 1) : wantDrawers ? 0 : W > 28 ? 2 : 1;
   const bay = featureBay(prompt);
   const innerX = x0 + P;
