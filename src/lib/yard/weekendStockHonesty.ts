@@ -563,9 +563,51 @@ export function seatThickness(was: Panel[], now: Panel[], holdOuter = true): Pan
   return refitInside(was, seated, !holdOuter);
 }
 
+/**
+ * A stock switch at 1/2" or thicker (#231, rows 705/706). The right-hand face holds when the build is the width
+ * its header states, so a 1/2" nightstand is still 20" wide and the cover, header and drawing say one width.
+ * Parts that met a face that moved meet it again. Height and depth thin in place, as before: a proud door or a
+ * top set between the sides is its own joint, not this one.
+ */
+export function seatSwitchedThickness(was: Panel[], now: Panel[], overall: { width: number; height: number; depth: number } | undefined): Panel[] {
+  const env = envelopeOf(was);
+  for (const [a, k] of AXES) if (a !== "x" || !overall || Math.abs(env[a][1] - env[a][0] - overall[k]) > 0.02) env[a] = [env[a][0], Infinity];
+  const seated = keepCenterInside(was, now, now.map((p, i) => keepOuterFace(p, was[i], env)), env.x);
+  // A part set a typed fraction's 1/16" off a face keeps that gap to the face's new inner side (across the width, a
+  // shelf's 1/12" end clearance too, so a shelf keeps meeting the divider it was cut to).
+  return refitInside(was, seated, true, 1 / 16 + 0.005, 1 / 8 + 0.005);
+}
+
+/**
+ * With both outer sides held, an inside divider that thins keeps its center (both faces come in by half), so the
+ * width the sides give back goes to the bays on both sides of it: a center divider stays centered and twin bays stay
+ * twins. A thinned part fastened on one side to a post or leg that keeps its size keeps that face on it instead.
+ */
+function keepCenterInside(was: Panel[], now: Panel[], seated: Panel[], x: number[]): Panel[] {
+  if (!Number.isFinite(x[1])) return seated;
+  const meets = (i: number, j: number) =>
+    !was[j].yaw && !was[j].polygon &&
+    Math.min(was[i].position.y + was[i].size.height, was[j].position.y + was[j].size.height) - Math.max(was[i].position.y, was[j].position.y) > -0.02 &&
+    Math.min(was[i].position.z + was[i].size.depth, was[j].position.z + was[j].size.depth) - Math.max(was[i].position.z, was[j].position.z) > -0.02;
+  // A post, leg or cleat: narrow across the width and not thinned by the switch.
+  const fixed = (j: number) => was[j].size.width <= 2 && Math.abs(was[j].size.width - now[j].size.width) < 0.01;
+  return seated.map((p, i) => {
+    const w = was[i];
+    const d = w.size.width - p.size.width;
+    if (p.yaw || p.polygon || Math.abs(d) < 0.01) return p;
+    if (Math.abs(w.position.x - x[0]) < 0.02 || Math.abs(w.position.x + w.size.width - x[1]) < 0.02) return p;
+    // The post covers this part's left (or right) face: it touches it or the part is let into it.
+    const lo = w.position.x, hi = w.position.x + w.size.width;
+    const onLeft = was.some((q, j) => j !== i && fixed(j) && q.position.x < lo + 0.02 && q.position.x + q.size.width > lo - 0.02 && q.position.x + q.size.width < hi && meets(i, j));
+    const onRight = was.some((q, j) => j !== i && fixed(j) && q.position.x + q.size.width > hi - 0.02 && q.position.x < hi + 0.02 && q.position.x > lo && meets(i, j));
+    const shift = onLeft && !onRight ? 0 : onRight && !onLeft ? d : d / 2;
+    return { ...p, position: { ...p.position, x: w.position.x + shift } };
+  });
+}
+
 /** Inside parts that met a face that moved still meet it: they grow to the face's new inner side. */
-function refitInside(was: Panel[], now: Panel[], clear = false): Panel[] {
-  const grown = refitGrow(was, now);
+function refitInside(was: Panel[], now: Panel[], clear = false, reach = 0.02, reachX = reach): Panel[] {
+  const grown = refitGrow(was, now, reach, reachX);
   if (!clear) return grown;
   // A switch reseats a part only into space no other part fills: it does not run into a leg or a post it was clear of.
   return grown.map((p, i) => (p === now[i] || !newlyOverlaps(p, i, grown, was) ? p : now[i]));
@@ -580,18 +622,23 @@ function newlyOverlaps(p: Panel, i: number, all: Panel[], was: Panel[]) {
   return all.some((q, j) => j !== i && !q.yaw && !q.polygon && boxesOverlap(p, q) && !boxesOverlap(was[i], was[j]));
 }
 
-function refitGrow(was: Panel[], now: Panel[]): Panel[] {
+function refitGrow(was: Panel[], now: Panel[], reachYZ = 0.02, reachX = reachYZ): Panel[] {
   return now.map((p, i) => {
     if (p.yaw || p.polygon) return p;
     const pos = { ...p.position };
     const size = { ...p.size };
     for (const [a, k] of AXES) {
+      const reach = a === "x" ? reachX : reachYZ;
       const lo = was[i].position[a];
       const hi = lo + was[i].size[k];
-      const L = was.findIndex((q, j) => j !== i && q.size[k] < was[i].size[k] && Math.abs(q.position[a] + q.size[k] - lo) < 0.02 && Math.abs(now[j].position[a] + now[j].size[k] - lo) > 0.01);
-      const R = was.findIndex((q, j) => j !== i && q.size[k] < was[i].size[k] && Math.abs(q.position[a] - hi) < 0.02 && Math.abs(now[j].position[a] - hi) > 0.01);
-      const nlo = L >= 0 ? now[L].position[a] + now[L].size[k] : pos[a];
-      const nhi = R >= 0 ? now[R].position[a] : pos[a] + size[k];
+      // reach > 0.02 only on a stock switch: a face up to 1/16" away still counts, and its gap is kept.
+      const gapL = (j: number) => lo - (was[j].position[a] + was[j].size[k]);
+      const gapR = (j: number) => was[j].position[a] - hi;
+      const near = (g: number) => (reach > 0.02 ? g > -0.02 && g < reach : Math.abs(g) < 0.02);
+      const L = was.findIndex((q, j) => j !== i && q.size[k] < was[i].size[k] && near(gapL(j)) && Math.abs(now[j].position[a] + now[j].size[k] + gapL(j) - lo) > 0.01);
+      const R = was.findIndex((q, j) => j !== i && q.size[k] < was[i].size[k] && near(gapR(j)) && Math.abs(now[j].position[a] - gapR(j) - hi) > 0.01);
+      const nlo = L >= 0 ? now[L].position[a] + now[L].size[k] + (reach > 0.02 ? gapL(L) : 0) : pos[a];
+      const nhi = R >= 0 ? now[R].position[a] - (reach > 0.02 ? gapR(R) : 0) : pos[a] + size[k];
       if ((L >= 0 || R >= 0) && nhi - nlo > 1) {
         pos[a] = nlo;
         size[k] = nhi - nlo;
