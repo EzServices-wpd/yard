@@ -2,7 +2,7 @@ import { type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { IdeaCard, IdeaRow } from "./IdeaCard";
 import { ALL_SHOW, buildHref, cardKey, curatedFeed, searchCards, searchPlans, searchPool, type IdeaCard as Card, type IdeasFeed } from "@/lib/ideas/feed";
-import { FEATURED, groupCards, groupView, stockOf, withStock, type Group as G } from "@/lib/ideas/groups";
+import { FEATURED, groupCards, groupView, orderStocks, stockOf, withStock, type Group as G } from "@/lib/ideas/groups";
 import type { TestFlags } from "@/lib/ideas/testFlags";
 import RECIPE_CARDS from "@/lib/ideas/recipes.json";
 import type { LearnedIdea } from "@/lib/yard/ideaLibrary";
@@ -67,7 +67,7 @@ export function IdeasPageView({ incoming, learned, onBuild, onIntent, feed = ide
   }));
   // Browse: every listed type once (the live feed's catalog, else the fallback's sections), narrowed by the stock chip.
   const browse = useMemo(() => shownFeed.all ?? shownFeed.sections.flatMap((s) => s.cards), [shownFeed]);
-  const stocks = useMemo(() => [...new Set(browse.map(stockOf).filter((s): s is string => !!s))], [browse]);
+  const stocks = useMemo(() => orderStocks([...new Set(browse.map(stockOf).filter((s): s is string => !!s))]), [browse]);
   const [stock, setStock] = useState<string | null>(null);
   const shown = withStock(browse, stock);
   const featured = FEATURED.map((t) => shown.find((c) => c.buildType === t && c.status === "checked" && c.drawing)).filter((c): c is Card => !!c);

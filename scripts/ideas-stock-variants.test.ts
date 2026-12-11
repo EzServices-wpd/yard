@@ -191,7 +191,8 @@ test("stock chips: one chip per species, whatever member size the note names", (
   assert.equal(stockOf({ stock: "from pine 1×6" }), "Pine");
   assert.equal(stockOf({ stock: "from cedar 1×4" }), "Cedar");
   assert.equal(stockOf({ stock: "from pine" }), "Pine");
-  assert.equal(stockOf({ stock: "from 2×4" }), "2×4");
+  assert.equal(stockOf({ stock: "from 2×4" }), "2× lumber");
+  assert.equal(stockOf({ stock: "from 2× lumber" }), "2× lumber");
   assert.equal(stockOf({ stock: "from 1×6" }), "1×6");
   assert.equal(stockOf({ stock: "from popsicle sticks" }), "Popsicle sticks");
   assert.equal(stockOf({ stock: "from ¾″ PVC" }), "¾″ PVC");
