@@ -3,7 +3,7 @@
  */
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { countGrid, openingGridOf, withoutCountGrid } from "./countGrid";
+import { countGrid, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
 import { boxPhrase, inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -2362,7 +2362,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // Front sections: an island has a drawer row under the counter and doors below it on its front face, unless the
     // ask takes them away (or asks for open shelving). Typed counts win; the doors and drawers close their own openings.
     const openIsland = /\bopen\b/.test(islandLower) && !asksDoors(islandLower);
-    const nDrawers = isNoDrawersPrompt(islandLower) || openIsland ? 0 : spokenDrawerCount(islandLower) ?? Math.ceil(W / 36 - 1e-6);
+    const nDrawers = isNoDrawersPrompt(islandLower) || openIsland ? 0 : layoutDrawerCount(islandLower) ?? spokenDrawerCount(islandLower) ?? Math.ceil(W / 36 - 1e-6);
     const nDoors = isNoDoorsPrompt(islandLower) || openIsland || !doorsKept(islandLower, true) ? 0 : typedDoorCount(islandLower) ?? (W > 28 ? 2 : 1);
     const closed = nDrawers > 0 || nDoors > 0;
     panels.push(panel("upright", "Left upright", x0, 0, 0, P, boxH, D));
@@ -2906,7 +2906,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(panel("kick", "Left toekick", x0 + P, 0, D - P, leftW - P, 3.5, P));
     panels.push(panel("kick", "Right toekick", kneeR + P, 0, D - P, rightW - P, 3.5, P));
     // Spoken/typed total drawer count drives fronts (pencil=1 → one wing). Else legacy 3/bank.
-    const spokenTotal = spokenDrawerCount(prompt);
+    const spokenTotal = layoutDrawerCount(prompt) ?? spokenDrawerCount(prompt);
     const leftCounts: number[] = [];
     const rightCounts: number[] = [];
     if (spokenTotal != null) {
