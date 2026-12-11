@@ -82,3 +82,24 @@ describe("near-misses: a 3/4\" build and a 1/4\" switch are not touched", () => 
     assert.deepEqual(b.map((p) => [p.position, p.size]), a.map((p) => [p.position, p.size]));
   });
 });
+
+describe("twin bays stay twins: an inside divider keeps its center on the switch", () => {
+  for (const q of ["sideboard 54 wide", "maple 1x10 record console 54 wide", "desk 60 inches wide by 30 deep by 29 high with drawers and 24 inch knee space", "tv console 60 inch"]) {
+    it(q, () => {
+      const was = generateFromPrompt(q);
+      const now = generateFromPrompt(q, HALF);
+      for (const [i, p] of was.panels.entries()) {
+        for (const [j, r] of was.panels.entries()) {
+          if (j <= i || p.name.replace(/\d+|Left|Right/g, "") !== r.name.replace(/\d+|Left|Right/g, "") || Math.abs(p.size.width - r.size.width) > 0.01 || p.size.width < 2) continue;
+          assert.ok(Math.abs(now.panels[i].size.width - now.panels[j].size.width) < 0.01, `${q}: ${p.name} ${now.panels[i].size.width} vs ${r.name} ${now.panels[j].size.width}`);
+        }
+      }
+    });
+  }
+  for (const q of ["sideboard 54 wide", "maple 1x10 record console 54 wide"]) {
+    it(`${q}: no span support column stands in one bay only`, () => {
+      const up = generateFromPrompt(q, HALF).panels.filter((p) => /^Center support/.test(p.name) && p.position.y > 1);
+      assert.deepEqual(up.map((p) => p.name), [], q);
+    });
+  }
+});
