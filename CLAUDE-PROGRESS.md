@@ -1,4 +1,4 @@
-LOCK: Cursor Agent | item: shadow conservation checks | started: 2026-11-07 10:40 ET | status: in-progress
+LOCK: none
 
 # Claude progress log
 
@@ -44,6 +44,15 @@ Format: `- <YYYY-MM-DD HH:MM ET> | <item> | PR #<n> | main <sha> | regrade: cana
 - 2026-11-06 09:36 ET | NR-1 r5 one length reader (squash of release after #225) | PR #235 | main `cf05d769fee45089ce5ac70e2dd45343515667a9` | regrade: canaries identical yes — Critic's r5 grade found canaries unchanged vs then-release `afcb1f8b`; no separate post-merge main regrade | by YARD Chief
 
 ## Session notes
+
+> **Stale since Nov 7. Read `docs/YARD-UPDATE-2026-12-08.md` first.** That file (written by YARD Chief, Dec 8, 2026 10:15 PM ET) has the current state, the ship flow that replaced this file's lock, and the engine queue. Shipping now runs through PRs against `release/2026-10-24` and Critic's `critic/pass` on the exact head. The progress itself is tracked in PR bodies and Critic verdicts. The lock line above was cleared on Dec 8 because the Nov 7 holder (shadow conservation checks, #272) is no longer active.
+
+### 2026-12-08 | Claude | row 840 class: template steps name only parts on the cut list (PR off release `819a4eb8`, not graded, not merged)
+
+- A class template step whose own part list is empty is not written: the nightstand's "Glue in the shelf", the island's "Glue in the middle shelf", and the lid chest's "Stand the main box — sides, back, front, bottom only". The nightstand's "One drawer over an open shelf" line only shows on a one-drawer nightstand with a shelf. No new sentence.
+- Movers: 21 of 2036 corpus prompts, all steps only (model, Buy, price and parts unchanged). See `scripts/baselines/approvals/template-part-steps/`.
+- Not in this PR: row 840's "reads 16 as the height" (that is the one-size-order rule and belongs with the #583 size-order follow-ups).
+- Old open PRs triaged in `docs/STALE-PR-TRIAGE.md`. Nothing closed.
 
 Newest first. Tip, canary status, the rule per change, before/after prompts, files, tests, parked items.
 

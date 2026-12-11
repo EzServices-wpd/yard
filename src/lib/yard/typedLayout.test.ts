@@ -170,7 +170,7 @@ describe("a count with no layout word, and a size, do not move", () => {
   });
 
   it("2 drawers in 1/2 inch plywood stays one column", () => {
-    pin("nightstand 20x24x16 2 drawers in 1/2 inch plywood", 141.87, 15, 8, 10, 1, 2);
+    pin("nightstand 20x24x16 2 drawers in 1/2 inch plywood", 141.87, 15, 8, 9, 1, 2);
   });
 
   it("an N by N drawer grid and a wide dresser with no layout word stay put", () => {
