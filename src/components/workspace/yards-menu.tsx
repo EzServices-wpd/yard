@@ -5,6 +5,7 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { deleteLocalYard, listLocalYards, loadLocalYard, yardIsSavable, type YardCard } from "@/lib/yard/persist";
 import { deleteRemoteYard, listRemoteYards, loadRemoteYard, saveRemoteYard } from "@/lib/yard/yards-api";
 import { useYard } from "@/lib/yard/store";
+import { YardDelete } from "./yard-delete";
 
 /** Saved yards. `inline` renders the list straight into the bench Options menu (no toggle). */
 export function YardsMenu({ inline = false, onOpened }: { inline?: boolean; onOpened?: () => void } = {}) {
@@ -12,6 +13,7 @@ export function YardsMenu({ inline = false, onOpened }: { inline?: boolean; onOp
   const setProject = useYard((s) => s.setProject);
   const { user, isPending } = useCurrentUserState();
   const [open, setOpen] = useState(false);
+  const [armedId, setArmedId] = useState<string | null>(null); // the one × waiting for its second tap
   const [local, setLocal] = useState<YardCard[]>([]);
   const [remote, setRemote] = useState<{ id: string; name: string; prompt: string; kind: string; savedAt: string }[]>([]);
 
@@ -34,6 +36,7 @@ export function YardsMenu({ inline = false, onOpened }: { inline?: boolean; onOp
   async function openYard(id: string, from: "local" | "remote") {
     const loaded = from === "remote" ? await loadRemoteYard({ data: id }).catch(() => null) : loadLocalYard(id);
     if (!loaded) return;
+    setArmedId(null);
     setProject(loaded);
     setOpen(false);
     onOpened?.();
@@ -71,16 +74,15 @@ export function YardsMenu({ inline = false, onOpened }: { inline?: boolean; onOp
             >
               {c.name || c.prompt || "Untitled"}
             </button>
-            <button
-              type="button"
-              onClick={() => {
+            <YardDelete
+              id={`local:${c.id}`}
+              armedId={armedId}
+              setArmedId={setArmedId}
+              onRemove={() => {
                 deleteLocalYard(c.id);
                 refresh();
               }}
-              className="inline-grid size-11 shrink-0 place-items-center text-sm text-faint hover:text-muted"
-            >
-              ×
-            </button>
+            />
           </li>
         ))}
       </ul>
@@ -97,17 +99,16 @@ export function YardsMenu({ inline = false, onOpened }: { inline?: boolean; onOp
                 >
                   {c.name || c.prompt}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
+                <YardDelete
+                  id={`remote:${c.id}`}
+                  armedId={armedId}
+                  setArmedId={setArmedId}
+                  onRemove={() => {
                     void deleteRemoteYard({ data: c.id }).then(() =>
                       setRemote((rows) => rows.filter((r) => r.id !== c.id)),
                     );
                   }}
-                  className="inline-grid size-11 shrink-0 place-items-center text-sm text-faint hover:text-muted"
-                >
-                  ×
-                </button>
+                />
               </li>
             ))}
           </ul>
