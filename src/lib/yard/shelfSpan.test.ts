@@ -439,7 +439,7 @@ describe("shelf span supports", () => {
     const vanity = generateFromPrompt("pocket vanity");
     const vanityPlan = buildPlan(vanity);
     assert.equal(vanityPlan.totals.pieces, 50);
-    assert.equal(vanityPlan.totals.estCostUsd, 506.43);
+    assert.equal(vanityPlan.totals.estCostUsd, 493.45);
     assert.equal(vanity.panels.filter((p) => p.type === "shelf" && !isFixedSpanShelf(p)).length, 6);
     assert.match(vanityPlan.instructions.find((s) => /Pin /.test(s.title))?.title ?? "", /Pin 6 adjustable shelves/);
   });

@@ -8,4 +8,4 @@ Caused by `56d2b61b` (Oct 4, "Bar pulls and cup pulls are counted per door or dr
 npx tsx --test src/lib/yard/onePullPerFront.test.ts
 ```
 
-`pin-retarget.NEEDS-EZRA-YES.patch` is **not applied**. It retargets the pocket-vanity canary and five existing pinned prices that move because the vanity and two sink bases now buy one 5-pack of bar pulls fewer. Those are edits to tests that pin old behaviour, plus a canary, so they wait for Ezra's yes. Apply it with `git apply` after the yes.
+The pin retarget is applied (Chief, standing authority t1507u). The pocket-vanity canary is $493.45 (bar pulls 8 → 2, one 5-pack). `classI51` sink bases that also drop one pack: `sink base cabinet 51 wide` $285.60, `sink base cabinet 88 wide` $349.01. The Buy note is `One bar pull on each door (N pulls).`

@@ -186,7 +186,7 @@ describe("canaries keep their model, buy, price, cuts, and step text", () => {
     const vanityPlan = buildPlan(vanity);
     const desk = generateFromPrompt("desk 60x30x29");
     const deskPlan = buildPlan(desk);
-    assert.equal(vanityPlan.totals.estCostUsd, 506.43);
+    assert.equal(vanityPlan.totals.estCostUsd, 493.45);
     assert.equal(vanityPlan.totals.pieces, 50);
     assert.equal(vanityPlan.bom.length, 15);
     assert.equal(vanityPlan.instructions.length, 17);
