@@ -85,6 +85,20 @@ function dim(p: Panel) {
  * carries drawers. Each drawer is five parts (two sides, a back, a bottom and its front). A box at least as deep as the
  * shortest standard slide hangs on that slide; a shallower box runs on its own wood runners.
  */
+/**
+ * A class template step that installs a list of parts is written only when the build has those parts (row 840).
+ * The template used to print a stand-in name ("Shelf.", "Middle shelf.", "Sides, back, front, and bottom.") and
+ * tell the builder to fit a part the cut list does not have.
+ */
+function whenParts(list: readonly unknown[], step: AssemblyStep): AssemblyStep[] {
+  return list.length ? [step] : [];
+}
+
+/** Template steps keep their order and are numbered 1..n after a step was left out. */
+function numbered(steps: AssemblyStep[]): AssemblyStep[] {
+  return steps.map((st, k) => ({ ...st, step: k + 1 }));
+}
+
 function drawerBoxSteps(drawers: Panel[], panels: Panel[], slide: number, onDividers: boolean, D: number): AssemblyStep[] {
   const names = (list: Panel[]) => list.map((p) => p.name);
   const runners = Math.max(...drawers.map((d) => d.size.depth)) < SLIDE_LENGTHS_IN[0] - 1e-6;
@@ -2204,7 +2218,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
     /island/.test((project.prompt ?? "").toLowerCase());
   if (island) {
     const counters = of("counter");
-    return [
+    return numbered([
       {
         step: 1,
         title: "Confirm the footprint — do not cut yet",
@@ -2226,12 +2240,12 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         tips: "Check both diagonals before the glue skins. Predrill near the ends so the ply does not split.",
         partsUsed: names([...uprights, ...bottoms]),
       },
-      {
+      ...whenParts(shelves, {
         step: 4,
         title: "Glue in the middle shelf",
-        description: `${shelves.map(cutLine).join("; ") || "Middle shelf."} ${shelfHeights(shelves)} Glue and screw through the uprights into the shelf at the marked height. Square it. This shelf is fixed — no pins.`,
+        description: `${shelves.map(cutLine).join("; ")} ${shelfHeights(shelves)} Glue and screw through the uprights into the shelf at the marked height. Square it. This shelf is fixed — no pins.`,
         partsUsed: names([...uprights, ...shelves]),
-      },
+      }),
       ...(kicks.length
         ? [
             {
@@ -2255,7 +2269,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         tips: "Guidance only — confirm the real kitchen before you cut. Not stamped engineering.",
         partsUsed: names([...uprights, ...bottoms, ...of("counter"), ...kicks]),
       },
-    ];
+    ]);
   }
 
   const nightstand =
@@ -2264,11 +2278,11 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
     (/nightstand|bedside/i.test(project.name) ||
       /nightstand|bedside/.test((project.prompt ?? "").toLowerCase()));
   if (nightstand) {
-    return [
+    return numbered([
       {
         step: 1,
         title: "Confirm the footprint — do not cut yet",
-        description: `${bareName(project.name)}. Freestanding nightstand ${round(W)}" wide × ${round(D)}" deep × ${round(H)}" high. One drawer over an open shelf — not a mini dresser. Mark the rectangle on the floor. ${partsOnThisListPhrase(project)}.`,
+        description: `${bareName(project.name)}. Freestanding nightstand ${round(W)}" wide × ${round(D)}" deep × ${round(H)}" high.${drawers.length === 1 && shelves.length ? " One drawer over an open shelf — not a mini dresser." : ""} Mark the rectangle on the floor. ${partsOnThisListPhrase(project)}.`,
         tips: "If a number on this plan disagrees with the cut list, trust the cut list.",
         partsUsed: ["*"],
       },
@@ -2286,12 +2300,12 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         tips: "Check both diagonals before the glue skins. Dry-fit first (assemble without glue) if this is your first box.",
         partsUsed: names([...uprights, ...backs, ...bottoms, ...of("top")]),
       },
-      {
+      ...whenParts(shelves, {
         step: 4,
         title: "Glue in the shelf",
-        description: `${shelves.map(cutLine).join("; ") || "Shelf."} ${shelfHeights(shelves)} This shelf is the floor of the drawer bay and the top of the open cubby. Glue and screw through the uprights into the shelf at the marked height. Square it. No pins — it is fixed.`,
+        description: `${shelves.map(cutLine).join("; ")} ${shelfHeights(shelves)} This shelf is the floor of the drawer bay and the top of the open cubby. Glue and screw through the uprights into the shelf at the marked height. Square it. No pins — it is fixed.`,
         partsUsed: names([...uprights, ...shelves]),
-      },
+      }),
       // The drawer is built, hung and fronted by the one drawer step set every carcase uses (F17).
       ...drawerBoxSteps(drawers, panels, slide, false, D).map((st, k) => ({ ...st, step: 5 + k })),
       {
@@ -2301,7 +2315,7 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
         tips: "Guidance only — confirm the bedside height before you cut. Not stamped engineering.",
         partsUsed: names([...uprights, ...backs, ...bottoms, ...of("top"), ...shelves, ...panels.filter((p) => p.type === "drawer" || !!p.drawerId)]),
       },
-    ];
+    ]);
   }
 
   // Lid-chest class — hinged Operate OR lift-off (never glue the lid as a fixed top).
@@ -2341,13 +2355,13 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
             tips: tool.tip,
             partsUsed: ["*"],
           },
-          {
+          ...whenParts(carcaseOnly, {
             step: 3,
             title: "Stand the main box — sides, back, front, bottom only",
-            description: `${carcaseOnly.map(cutLine).join("; ") || "Sides, back, front, and bottom."}. Glue and #8 × 1¼" screws: back into both uprights, then bottom, then front. Do NOT glue or screw the lid on as a fixed top — it lifts off.`,
+            description: `${carcaseOnly.map(cutLine).join("; ") }. Glue and #8 × 1¼" screws: back into both uprights, then bottom, then front. Do NOT glue or screw the lid on as a fixed top — it lifts off.`,
             tips: "Check both diagonals before the glue skins. Dry-fit first (assemble without glue) if this is your first box. Leave the lid off the main box.",
             partsUsed: names(carcaseOnly),
-          },
+          }),
           {
             step: 4,
             title: "Set the lift-off lid on the main box",
@@ -2386,13 +2400,13 @@ function uniquePanelSteps(project: YardProject): AssemblyStep[] {
           tips: tool.tip,
           partsUsed: ["*"],
         },
-        {
+        ...whenParts(carcaseOnly, {
           step: 3,
           title: "Stand the main box — sides, back, front, bottom only",
-          description: `${carcaseOnly.map(cutLine).join("; ") || "Sides, back, front, and bottom."}. Glue and #8 × 1¼" screws: back into both uprights, then bottom, then front. Do NOT glue or screw the Lid on as a fixed top — it hinges on next.`,
+          description: `${carcaseOnly.map(cutLine).join("; ") }. Glue and #8 × 1¼" screws: back into both uprights, then bottom, then front. Do NOT glue or screw the Lid on as a fixed top — it hinges on next.`,
           tips: "Check both diagonals before the glue skins. Dry-fit first (assemble without glue) if this is your first box. Leave the Lid off the main box.",
           partsUsed: names(carcaseOnly),
-        },
+        }),
         {
           step: 4,
           ...hangLeafStep({
