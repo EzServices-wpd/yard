@@ -2,7 +2,7 @@ import type { Panel } from "./types";
 import { frontCue } from "./cueRules";
 import { createId } from "@/lib/utils";
 import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
-import { typedLayout } from "./countGrid";
+import { layoutDrawerCount, typedLayout } from "./countGrid";
 import { typedHeadNoun } from "./headNoun";
 
 /**
@@ -41,8 +41,10 @@ export const asksDoors = (lower: string) => /\bdoors?\b/.test(lower) && !isNoDoo
 
 const WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 /** The drawer count the ask names: "3 drawers", "two drawers", "a drawer"; bare "drawers" is two, "drawer" one. */
-export function askedDrawerCount(lower: string): number {
+export function askedDrawerCount(lower: string, fits?: (cols: number, rows: number) => boolean): number {
   if (!asksDrawers(lower)) return 0;
+  const grid = layoutDrawerCount(lower, fits);
+  if (grid != null) return grid;
   const m = lower.match(/\b(\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\b/);
   const n = m ? WORD_N[m[1]] ?? Number(m[1]) : /\bdrawers\b/.test(lower) ? 2 : 1;
   return Math.max(1, Math.min(12, n));
@@ -111,6 +113,18 @@ function columnsFit(o: SectionBox, cols: number): boolean {
   const boxW = colW - (runners ? 0.125 : 1);
   const frontH = Math.round((secH / fewest - 0.125) * 8) / 8;
   return boxW <= DRAWER_COLUMN_MAX_IN + 1e-6 && boxW >= DRAWER_BOX_MIN_IN - 1e-6 && frontH <= DRAWER_ROW_MAX_IN + 1e-6;
+}
+
+/**
+ * A typed rows-by-columns drawer grid's columns are real drawers across this carcase (outside width and depth):
+ * no box past one column and none under a sliver, the box limits `columnsFit` holds a typed column count to.
+ * Rows are not checked here: a tall carcase keeps them in a drawer bank.
+ */
+export function drawerGridFits(cols: number, width: number, depth: number): boolean {
+  const colW = (width - 2 * P - (cols - 1) * P) / cols;
+  const runners = depth - BACK_T < SLIDE_LENGTHS_IN[0];
+  const boxW = colW - (runners ? 0.125 : 1);
+  return boxW <= DRAWER_COLUMN_MAX_IN + 1e-6 && boxW >= DRAWER_BOX_MIN_IN - 1e-6;
 }
 
 /**
