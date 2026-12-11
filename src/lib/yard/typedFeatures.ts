@@ -9,7 +9,7 @@ import { typedHeadNoun } from "./headNoun";
 import { ROLLING, isCasterPart } from "./casterParts";
 import { isClothesRodPrompt, rodsAsked } from "./hangingClearance";
 import { NUM, readCount } from "./countWords";
-import { withGridAsCount } from "./countGrid";
+import { layoutDrawerCount, withGridAsCount } from "./countGrid";
 import { headerShelfCount, shelfLineCount } from "./shelfSpan";
 
 export type TypedFeature = "doors" | "drawers" | "lid" | "casters" | "shelves" | "rods" | "double hang" | "pull-outs";
@@ -82,7 +82,12 @@ function readCounts(prompt: string): Partial<Record<TypedFeature, [number, strin
   // A count grid ("3 by 2 drawers") is its cell count, not the last number.
   const lower = withGridAsCount(prompt.toLowerCase());
   const out: Partial<Record<TypedFeature, [number, string]>> = {};
+  const gridDrawers = layoutDrawerCount(prompt);
   for (const f of COUNTED) {
+    if (f === "drawers" && gridDrawers != null) {
+      out[f] = [gridDrawers, `${gridDrawers} drawers`];
+      continue;
+    }
     const w = f === "rods" && isClothesRodPrompt(lower) ? `(?:${WORDS.rods.source}|(?<!drawer\\s)rails?\\b)` : WORDS[f].source;
     // One reader (countWords.readCount) for the checker and compose.
     const r = readCount(lower, w);

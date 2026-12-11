@@ -21,7 +21,7 @@ import { findRecipe, lastParseProblem, normalizeNoun, parseRecipe, rememberRecip
 import type { Panel, PanelType, YardProject } from "./types";
 import { isOutdoorPrompt } from "./outdoor";
 import { riderFloor, rodArrayFailures, rodArrays, ROW_CLEAR } from "./rodArrays";
-import { askedDrawerCount, bindLayoutPrompt, drawerSection, ignoredLayoutNote, SHARED_DRAWER_ROW_IN } from "./frontSections";
+import { askedDrawerCount, bindLayoutPrompt, drawerGridFits, drawerSection, ignoredLayoutNote, SHARED_DRAWER_ROW_IN } from "./frontSections";
 import { CONTACT } from "./materialForUse";
 import { inchFrac } from "./inchText";
 import { fixedProfile } from "./geometry";
@@ -1499,7 +1499,9 @@ export function buildRecipe(recipe0: Recipe, prompt: string, materialOverride?: 
 
 function buildRecipeOnce(recipe0: Recipe, prompt: string, materialOverride?: string, sizeOverride?: Size): RecipeBuild {
   const lower = prompt.toLowerCase();
-  const count = recipe0.parts.some((q) => /\bdrawer/i.test(`${q.role} ${q.name}`)) ? 0 : askedDrawerCount(lower);
+  // A rows-by-columns grid is the count only when its columns fit the recipe's width.
+  const fits = (c: number) => drawerGridFits(c, sizeOverride?.width ?? recipe0.size.width, sizeOverride?.depth ?? recipe0.size.depth);
+  const count = recipe0.parts.some((q) => /\bdrawer/i.test(`${q.role} ${q.name}`)) ? 0 : askedDrawerCount(lower, fits);
   if (!count) return finishRecipe(buildRecipeBody(recipe0, prompt, materialOverride, sizeOverride), prompt, sizeOverride, recipe0);
   const typedH = sizeOverride?.height ?? typedSize(prompt, recipe0).height;
   const r8 = (n: number) => Math.round(n * 8) / 8;
