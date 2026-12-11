@@ -5,7 +5,7 @@
  * wall-clock budget: past the budget, or while the worker is busy with another card, the default card goes out.
  */
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { cardFacts, type CardFacts } from "./card";
+import { cardFacts, cardIdentity, type CardFacts } from "./card";
 
 /** The longest a card may take; the linen closet, the pocket vanity and the 3 ft stick tower take well under it. */
 export const CARD_BUDGET_MS = 6000;
@@ -21,9 +21,11 @@ if (!isMainThread && (workerData as Record<string, unknown> | null)?.[MARK]) {
   process.on("unhandledRejection", () => {});
   parentPort!.on("message", (token: string) => {
     parentPort!.postMessage({ started: true });
-    let facts: CardFacts | null = null;
+    let facts: CardFacts | null = null, name: string | null = null;
     try { facts = cardFacts(token); } catch { facts = null; }
-    parentPort!.postMessage({ facts });
+    // Tier 2: a build with no exact card may still have an engine name to speak for.
+    if (!facts) try { name = cardIdentity(token); } catch { name = null; }
+    parentPort!.postMessage({ facts, name });
   });
 }
 
@@ -46,7 +48,7 @@ function start(): Worker {
   return new Worker(boot, { ...opts, eval: true });
 }
 
-export type Within = { facts: CardFacts | null; why: "ok" | "busy" | "slow" | "error" };
+export type Within = { facts: CardFacts | null; name?: string | null; why: "ok" | "busy" | "slow" | "error" };
 let worker: Worker | null = null;
 let busy = false;
 
@@ -64,16 +66,19 @@ export function cardFactsWithin(token: string, ms = CARD_BUDGET_MS): Promise<Wit
   return p;
 }
 
+/** A page title's parts: the exact card has a size too; the name-only tier (tier 2) has none. */
+export type Title = { name: string; size?: string };
+
 /** How long a /workspace page waits for its title: past this the plain title goes out (the run goes on for the card). */
 export const TITLE_BUDGET_MS = 1500;
-const titles = new Map<string, { name: string; size: string } | null>();
+const titles = new Map<string, Title | null>();
 const TITLES_MAX = 256;
 
 /** Row 578: the engine's name and size for a build token (the card's own), or null: not built, too slow, busy, no token. */
-export async function engineTitleWithin(token: string, ms = TITLE_BUDGET_MS): Promise<{ name: string; size: string } | null> {
+export async function engineTitleWithin(token: string, ms = TITLE_BUDGET_MS): Promise<Title | null> {
   if (!token) return null;
   if (titles.has(token)) return titles.get(token)!;
-  const title = (r: Within) => r.facts && { name: r.facts.name, size: r.facts.size };
+  const title = (r: Within): Title | null => (r.facts ? { name: r.facts.name, size: r.facts.size } : r.name ? { name: r.name } : null);
   const run = cardFactsWithin(token);
   // Worked out once per token, like the card (built, none or too slow), even after this page stopped waiting.
   void run.then((r) => {
@@ -99,9 +104,9 @@ function startRun(token: string, ms: number): Promise<Within> {
       busy = false; resolve(r);
     };
     const slow = () => finish({ facts: null, why: "slow" }, true);
-    const onMessage = (m: { started?: boolean; facts?: CardFacts | null }) => {
+    const onMessage = (m: { started?: boolean; facts?: CardFacts | null; name?: string | null }) => {
       if (m.started) { clearTimeout(timer); timer = setTimeout(slow, ms); return; }
-      finish({ facts: m.facts ?? null, why: "ok" }, false);
+      finish({ facts: m.facts ?? null, name: m.name ?? null, why: "ok" }, false);
     };
     const onError = () => finish({ facts: null, why: "error" }, true);
     let timer = setTimeout(slow, LOAD_MS + ms);

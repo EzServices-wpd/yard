@@ -37,9 +37,9 @@ export const workbenchToken = ({ q, y }: { q?: string; y?: string }) => y?.trim(
  * Row 578: the workbench's title is the engine's header for the build (name and size, what the bench shows), never
  * the typed words; no engine title (not built, not learned, measured, AI-shaped, too slow) is the plain workbench title.
  */
-export function workbenchHead(engine: { name: string; size: string } | null): { title: string; desc: string } {
+export function workbenchHead(engine: { name: string; size?: string } | null): { title: string; desc: string } {
   if (!engine) return { title: "Workspace · Yard", desc: "Type a build and get a 3D model, cut list, Buy list and plan." };
-  const named = `${engine.name} · ${engine.size}`;
+  const named = engine.size ? `${engine.name} · ${engine.size}` : engine.name;
   return { title: `${named} · Yard`, desc: `${named}: the 3D model, cut list, Buy list and step-by-step plan on Yard.` };
 }
 

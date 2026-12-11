@@ -8,8 +8,9 @@ import { buildPlan } from "@/lib/yard/report";
 import { headerAxes, headerName } from "@/lib/yard/pdf";
 import { planOverviewSvg } from "@/lib/yard/planStepPicture";
 import { ignoredTypedWords } from "@/lib/yard/promptMain";
-import { engineKeepsPrompt, routesToLearner } from "@/lib/yard/formOwnership";
+import { engineKeepsPrompt, genericFormMark, routesToLearner } from "@/lib/yard/formOwnership";
 import { looksLikePocket } from "@/lib/yard/pocket";
+import { needsReader } from "@/lib/yard/aiReader/core";
 import { benchSkipsAi } from "@/components/workspace/run-prompt";
 import { usd } from "@/lib/utils";
 
@@ -39,8 +40,11 @@ export function cardPayload(token: unknown): SharePayload | null {
   return p;
 }
 
-/** The facts the card prints, or null when the default card should go out instead. */
-export function cardFacts(token: unknown): CardFacts | null {
+/**
+ * The build a token opens, or null when no card may speak for it: not a share link, refused or display-only, or words
+ * the bench sends to the learner. Shared by both tiers; the stock and join the link names are not applied.
+ */
+function ownedBuild(token: unknown) {
   const payload = cardPayload(token);
   if (!payload) return null;
   // The bench opens a link by building the words fresh and then setting the stock on that build (shell.tsx), and
@@ -49,13 +53,21 @@ export function cardFacts(token: unknown): CardFacts | null {
   // differently), so only the fresh build's own stock and join get a built card.
   const project = replayShare({ ...payload, stockId: undefined, join: undefined });
   if (project.refused || project.displayOnly) return null;
-  if (payload.stockId != null && payload.stockId !== project.primaryMaterialId) return null;
-  if (payload.join != null && payload.join !== project.shopJoin) return null;
   // A noun the engine does not own goes to the learner on the bench (run-prompt.ts): no engine guess on a card.
   const prompt = payload.prompt.trim(), half = ignoredTypedWords(project, prompt).length > 0;
   if (!engineKeepsPrompt(prompt, project, half) && routesToLearner(prompt, project, half) && !looksLikePocket(prompt)) return null;
+  return { payload, project, prompt };
+}
+
+/** The facts the card prints, or null when the default card should go out instead. */
+export function cardFacts(token: unknown): CardFacts | null {
+  const own = ownedBuild(token);
+  if (!own) return null;
+  const { payload, project, prompt } = own;
+  if (payload.stockId != null && payload.stockId !== project.primaryMaterialId) return null;
+  if (payload.join != null && payload.join !== project.shopJoin) return null;
   // The bench may ask the AI to reshape or reprice other words (reader, house brief, hint, interpret): the card is
-  // the engine's build, so only words the bench builds with no AI call get one (run-prompt.ts benchSkipsAi).
+  // the engine's build, so only words the bench builds with no AI call (run-prompt.ts benchSkipsAi) get one.
   if (!benchSkipsAi(prompt, project)) return null;
   const plan = buildPlan(project);
   if (!(plan.totals.pieces > 0)) return null;
@@ -64,6 +76,38 @@ export function cardFacts(token: unknown): CardFacts | null {
   const cost = usd(plan.totals.estCostUsd);
   const parts = plan.totals.pieces;
   return { name: headerName(project), size: headerAxes(project), parts, price: cost === "—" ? "" : `${cost} estimated`, drawing };
+}
+
+/** One engine class name: letters, spaces, hyphens and apostrophes; no digit, quote or size. */
+const NAME_OK = /^[A-Za-z][A-Za-z '’-]{1,38}[A-Za-z]$/;
+/**
+ * The engine's own class names a name-only card may speak (audited over the 2,729-prompt corpus). Some engine names carry
+ * the sharer's typed words ("Free Bitcoin cabinet", "Walnut Nightstand"): row 578 keeps those off a link preview, so a
+ * name that is not a class name here gets the default card.
+ */
+const CLASS_NAMES = new Set([
+  "Abacus", "Adirondack chair", "Banquette", "Bar cabinet", "Base cabinet", "Bathroom cabinet", "Bean pole tower", "Bee hotel", "Bench", "Birdhouse",
+  "Bookcase", "Broom cabinet", "Bunk bed", "Cabinet", "Changing table", "Chest", "Closet", "Coat closet", "Coat hook board", "Coat rack",
+  "Coffee table", "Corner shelf", "Craft cabinet", "Credenza", "Daybed", "Deck box", "Dining table", "Display cabinet", "Dog crate", "Dresser",
+  "Drying rack", "Entertainment center", "Entry console", "File cabinet", "Fire engine", "Firewood unit", "Floating shelf", "Floating shelves",
+  "Garage cabinet", "Headboard", "Hutch", "Jar rack", "Kitchen base", "Kitchen island", "Lattice tower", "Laundry sorter", "Linen", "Media console",
+  "Medicine cabinet", "Nightstand", "Outdoor cabinet", "Over-toilet", "Pantry", "Pantry cabinet", "Planter box", "Plate rack", "Platform bed",
+  "Range hood", "Record shelf", "Shelf unit", "Shoe cabinet", "Shoe rack", "Shoe rail", "Sideboard", "Sloped-ceiling bookcase", "Spice cabinet",
+  "Spice rack", "Storage unit", "TV console", "TV stand", "Table", "Tool cabinet", "Toolbox", "Toy chest", "Upper cabinet", "Utility cabinet",
+  "Vanity", "Wall cabinet", "Wall cubby", "Wall shelf", "Wardrobe", "Window seat", "Wine cabinet", "Wine rack",
+].map((n) => n.toLowerCase()));
+/**
+ * Tier 2: for a build the engine itself names but the bench may refine with the AI (house brief, interpret), so no
+ * number can be promised, the engine's name alone (headerName, never the typed words). Null: no name to speak for.
+ */
+export function cardIdentity(token: unknown, readerFlag: string | undefined = import.meta.env?.VITE_PUBLIC_AI_READER): string | null {
+  const own = ownedBuild(token);
+  if (!own || genericFormMark(own.project) || own.project.standIn) return null;
+  // With the AI reader on, the bench builds from the reader's rewrite of such words (run-prompt.ts): not this name's build.
+  if (readerFlag === "on" && needsReader(own.prompt)) return null;
+  // A typed size rides on some names ('Bookcase 36" wide'): the class name is what is before the first digit.
+  const name = headerName(own.project).replace(/\s*\d.*$/, "").trim();
+  return NAME_OK.test(name) && CLASS_NAMES.has(name.toLowerCase()) ? name : null;
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -87,9 +131,15 @@ const text = (x: number, y: number, size: number, fill: string, s: string, weigh
 const fit = (s: string, max: number, width: number) => Math.max(20, Math.min(max, Math.floor(width / (0.5 * Math.max(s.length, 1)))));
 
 /** The card SVG: the facts on the dark ground at left, the dimensioned drawing on its sheet at right. */
-export function cardSvg(f: CardFacts | null): string {
+export function cardSvg(f: CardFacts | null, only?: string): string {
   const open = `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}"><rect width="100%" height="100%" fill="${NIGHT.bg}"/>`;
   const brand = text(64, 566, 30, NIGHT.fg, "yard.wiki", 700);
+  if (!f && only) {
+    // Tier 2: the engine's class name and the site's own tagline; no size, parts, price or drawing.
+    const lines = wrap(only, 18), big = lines.length === 1 ? fit(only, 120, CARD_W - 128) : 84;
+    const y = 270 - (lines.length - 1) * 46;
+    return `${open}${lines.map((l, i) => text(64, y + i * 96, big, NIGHT.fg, l, 700)).join("")}${text(64, y + lines.length * 96 + 10, 34, NIGHT.muted, "One model. Every cut, part and step.")}${brand}</svg>`;
+  }
   if (!f) {
     return `${open}${text(64, 250, 96, NIGHT.fg, "Yard", 700)}${text(64, 330, 40, NIGHT.fg, "Think it up. Yard works it out.")}${text(64, 390, 30, NIGHT.muted, "One model. Every cut, part and step.")}${brand}</svg>`;
   }
