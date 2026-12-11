@@ -818,7 +818,9 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const strips = (c: CutLine) => (item?.dims.width && c.widthIn < c.lengthIn ? Math.max(1, Math.ceil((c.widthIn - 0.01) / item.dims.width)) : 1);
     const lengths = lines.flatMap((c) => Array.from({ length: c.quantity * strips(c) }, () => Math.max(c.lengthIn, c.widthIn)));
     // A member longer than the board is half-lap spliced: each joint needs SPLICE_LAP more board (the splice step's 12").
-    const packed = packLengths(lengths.map((n) => (n > stockLen + 0.01 ? n + SPLICE_LAP * Math.ceil((n - stockLen) / (stockLen - SPLICE_LAP)) : n)), stockLen, 0.125);
+    // A glued-up strip is cut 1" long so the blank's ends can be squared after glue-up (the glue-up step's blank length).
+    const blanks = lines.flatMap((c) => Array.from({ length: c.quantity * strips(c) }, () => Math.max(c.lengthIn, c.widthIn) + (strips(c) > 1 ? 1 : 0)));
+    const packed = packLengths(blanks.map((n) => (n > stockLen + 0.01 ? n + SPLICE_LAP * Math.ceil((n - stockLen) / (stockLen - SPLICE_LAP)) : n)), stockLen, 0.125);
     const qty = Math.max(1, packed.sticks);
     const pieceQty = lengths.length;
     const feet = Math.round(stockLen / 12);
