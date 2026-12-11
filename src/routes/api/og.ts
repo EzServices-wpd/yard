@@ -33,9 +33,9 @@ export const Route = createFileRoute("/api/og")({
           const hit = memo.get(token);
           if (hit) return png(hit.body, hit.cache);
           // Off the request thread and inside a time budget: a slow or busy card is the default card.
-          const { facts, why } = token ? await cardFactsWithin(token) : { facts: null, why: "ok" as const };
-          const body = facts ? await svgToPng(cardSvg(facts)) : (site ??= await svgToPng(cardSvg(null)));
-          const cache = facts ? BUILT : why === "busy" ? BUSY : DEFAULT;
+          const { facts, name, why } = token ? await cardFactsWithin(token) : { facts: null, name: null, why: "ok" as const };
+          const body = facts || name ? await svgToPng(cardSvg(facts, name ?? undefined)) : (site ??= await svgToPng(cardSvg(null)));
+          const cache = facts || name ? BUILT : why === "busy" ? BUSY : DEFAULT;
           if (why !== "busy") {
             if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!);
             memo.set(token, { body, cache });
