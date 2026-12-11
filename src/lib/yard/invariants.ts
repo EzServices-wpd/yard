@@ -637,7 +637,9 @@ export function i31(p: YardProject, prompt: string, plan: BuildPlan): Violation[
   for (const d of doors) { const f = fronts.find((q) => face(d, q)); if (f) { out.push(`${d.name} lies over ${f.name}`); break; } }
   for (const sh of shelves) { const b = boxes.find((q) => solid(sh, q)); if (b) { out.push(`${sh.name} runs through ${b.name}`); break; } }
   const typed = /\b(?:\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\b/.test(lower);
-  const want = askedDrawerCount(lower);
+  // A rows-by-columns grid is the count only where the model lays it out in that many columns.
+  const frontCols = new Set(fronts.map((f) => Math.round(f.position.x * 8))).size;
+  const want = askedDrawerCount(lower, (c) => frontCols === c);
   if (want && (typed ? boxes.length !== want : boxes.length === 0)) out.push(`asks for ${typed ? want : "some"} drawer${want === 1 ? "" : "s"}, the model has ${boxes.length}`);
   // A hanging section (rod) keeps its own doors; the drawers get their own section.
   const hangs = p.panels.some((x) => /\bhanging rod\b|\bclothes rod\b/i.test(x.name));
