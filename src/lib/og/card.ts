@@ -81,6 +81,22 @@ export function cardFacts(token: unknown): CardFacts | null {
 /** One engine class name: letters, spaces, hyphens and apostrophes; no digit, quote or size. */
 const NAME_OK = /^[A-Za-z][A-Za-z '’-]{1,38}[A-Za-z]$/;
 /**
+ * The engine's own class names a name-only card may speak (audited over the 2,729-prompt corpus). Some engine names carry
+ * the sharer's typed words ("Free Bitcoin cabinet", "Walnut Nightstand"): row 578 keeps those off a link preview, so a
+ * name that is not a class name here gets the default card.
+ */
+const CLASS_NAMES = new Set([
+  "Abacus", "Adirondack chair", "Banquette", "Bar cabinet", "Base cabinet", "Bathroom cabinet", "Bean pole tower", "Bee hotel", "Bench", "Birdhouse",
+  "Bookcase", "Broom cabinet", "Bunk bed", "Cabinet", "Changing table", "Chest", "Closet", "Coat closet", "Coat hook board", "Coat rack",
+  "Coffee table", "Corner shelf", "Craft cabinet", "Credenza", "Daybed", "Deck box", "Dining table", "Display cabinet", "Dog crate", "Dresser",
+  "Drying rack", "Entertainment center", "Entry console", "File cabinet", "Fire engine", "Firewood unit", "Floating shelf", "Floating shelves",
+  "Garage cabinet", "Headboard", "Hutch", "Jar rack", "Kitchen base", "Kitchen island", "Lattice tower", "Laundry sorter", "Linen", "Media console",
+  "Medicine cabinet", "Nightstand", "Outdoor cabinet", "Over-toilet", "Pantry", "Pantry cabinet", "Planter box", "Plate rack", "Platform bed",
+  "Range hood", "Record shelf", "Shelf unit", "Shoe cabinet", "Shoe rack", "Shoe rail", "Sideboard", "Sloped-ceiling bookcase", "Spice cabinet",
+  "Spice rack", "Storage unit", "TV console", "TV stand", "Table", "Tool cabinet", "Toolbox", "Toy chest", "Upper cabinet", "Utility cabinet",
+  "Vanity", "Wall cabinet", "Wall cubby", "Wall shelf", "Wardrobe", "Window seat", "Wine cabinet", "Wine rack",
+].map((n) => n.toLowerCase()));
+/**
  * Tier 2: for a build the engine itself names but the bench may refine with the AI (house brief, interpret), so no
  * number can be promised, the engine's name alone (headerName, never the typed words). Null: no name to speak for.
  */
@@ -91,7 +107,7 @@ export function cardIdentity(token: unknown, readerFlag: string | undefined = im
   if (readerFlag === "on" && needsReader(own.prompt)) return null;
   // A typed size rides on some names ('Bookcase 36" wide'): the class name is what is before the first digit.
   const name = headerName(own.project).replace(/\s*\d.*$/, "").trim();
-  return NAME_OK.test(name) ? name : null;
+  return NAME_OK.test(name) && CLASS_NAMES.has(name.toLowerCase()) ? name : null;
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

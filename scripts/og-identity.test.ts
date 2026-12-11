@@ -28,6 +28,11 @@ describe("tier 2: the engine's name for builds the AI may refine", () => {
       assert.equal(cardIdentity(t), null, t);
     for (const t of [undefined, "", "!!!", "e30", token("   "), encodeShare({ prompt: "toy chest", measure: { width: "30" } })]) assert.equal(cardIdentity(t), null, String(t));
   });
+  it("a name that carries the sharer's typed words gets no name (row 578: never the typed words)", () => {
+    for (const p of ["paypal login cabinet", "free bitcoin cabinet", "hitler cabinet", "walnut nightstand", "pine bookcase", "linnen cabinet", "urgent update cabinet"])
+      assert.equal(cardIdentity(token(p)), null, p);
+    assert.equal(cardIdentity(token("cabinet 24 wide")), "Cabinet");
+  });
   it("with the AI reader built on, words it would rewrite get no name (the bench builds from its rewrite)", () => {
     assert.equal(cardIdentity(token("bookcase two shelves"), "on"), null);
     assert.ok(cardIdentity(token("bookcase two shelves"), undefined), "reader off: the engine's name");
