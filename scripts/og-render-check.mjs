@@ -18,7 +18,9 @@ const check = (ok, line) => { console.log(`${ok ? "PASS" : "FAIL"} ${line}`); if
 const site = await get("/api/og");
 // [name, prompt, a built card expected, time limit ms]
 const cards = [["linen", "linen closet 31.5 wide 78 tall 16 deep", true, 5000], ["pocket-vanity", pocket, true, 5000],
-  ["eiffel-sticks", "3 foot Eiffel Tower from popsicle sticks", true, 8000], ["eiffel-30ft", "30 foot Eiffel Tower from popsicle sticks", false, 9000],
+  ["eiffel-sticks", "3 foot Eiffel Tower from popsicle sticks", true, 8000],
+  // tier 2 (name-only card): the AI may refine these on the bench, so the card carries the engine's name alone
+  ["tier2-bookcase", "bookcase 36 wide", true, 5000], ["tier2-toy-chest", "toy chest", true, 5000], ["learner-nonsense", "asdf qwer", false, 5000], ["eiffel-30ft", "30 foot Eiffel Tower from popsicle sticks", false, 9000],
   ["eiffel-100ft", "100 foot Eiffel Tower from popsicle sticks", false, 9000], ["deck-100x100", "deck 100 x 100 feet", false, 9000],
   ["toothpick-castle-50ft", "toothpick castle 50 feet", false, 9000]];
 for (const [name, prompt, built, limit] of cards) {
