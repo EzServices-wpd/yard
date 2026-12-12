@@ -13,7 +13,7 @@ import { cutStockOffBuy, duplicateHingeSteps, floorTalkOnSmall, noteStockOffBuy,
 import { contactBuild, interiorSheet } from "./materialForUse";
 import { genericFormMark, routesToLearner } from "./formOwnership";
 import { closedCarcaseReadsAsk } from "./closedStorage";
-import { askedDrawerCount, asksDoors, asksDrawers, DRAWER_COLUMN_MAX_IN } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, DRAWER_COLUMN_MAX_IN, perBankDrawerEach } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import { inchFrac } from "./inchText";
 import { generateFromPrompt, ignoredTypedWords } from "./promptMain";
@@ -640,7 +640,13 @@ export function i31(p: YardProject, prompt: string, plan: BuildPlan): Violation[
   // A rows-by-columns grid is the count only where the model lays it out in that many columns.
   const frontCols = new Set(fronts.map((f) => Math.round(f.position.x * 8))).size;
   const want = askedDrawerCount(lower, (c) => frontCols === c);
-  if (want && (typed ? boxes.length !== want : boxes.length === 0)) out.push(`asks for ${typed ? want : "some"} drawer${want === 1 ? "" : "s"}, the model has ${boxes.length}`);
+  // "N on each side" wants 2N once two banks are built. A height clamp note is that count.
+  // One column (no banks) keeps the typed N, which is what that layout builds.
+  const per = perBankDrawerEach(lower);
+  const bankXs = new Set(boxes.map((b) => Math.round(b.position.x)));
+  const heightClamp = (p.notes ?? []).some((n) => /this height fits \d+ drawers? in each bank/i.test(n));
+  const countOk = boxes.length === want || (per != null && heightClamp && bankXs.size >= 2) || (per != null && bankXs.size < 2 && boxes.length === per);
+  if (want && !countOk && (typed ? true : boxes.length === 0)) out.push(`asks for ${typed ? want : "some"} drawer${want === 1 ? "" : "s"}, the model has ${boxes.length}`);
   // A hanging section (rod) keeps its own doors; the drawers get their own section.
   const hangs = p.panels.some((x) => /\bhanging rod\b|\bclothes rod\b/i.test(x.name));
   if (asksDrawers(lower) && !asksDoors(lower) && doors.length && !hangs) out.push(`names drawers and no doors, the model has ${doors.length} door${doors.length === 1 ? "" : "s"}`);

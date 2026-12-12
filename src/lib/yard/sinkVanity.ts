@@ -2,7 +2,7 @@
 import { createId } from "@/lib/utils";
 import { LEAF_GAP, doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerSection, mixedFrontZones, type BankSide } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { detectMaterial } from "./promptHelpers";
@@ -63,7 +63,14 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const wantDrawers = asksDrawers(lower);
   const wantDoors = asksDoors(lower);
   // A vanity's drawer zones stack their drawers (no typed column layout), so a rows-by-columns grid is not its count.
-  const drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
+  let drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
+  const askedEach = perBankDrawerEach(lower);
+  let sideBankClamp: string | null = null;
+  if (askedEach != null && drawerBankSide(lower) === "both") {
+    const fit = drawerRowsThatFit(askedEach, counterY - (bottomY + bottomT), false);
+    drawerN = fit * 2;
+    if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(lower) ?? `${askedEach} drawers on each side`, fit);
+  }
   const doorFallback = typedDoorCount(prompt) ?? (W > 28 ? 2 : 1);
   const laidDoors = slidingDoorLayout(prompt, W, doorFallback);
   const doorN = isNoDoorsPrompt(lower) ? 0 : wantDoors ? laidDoors.count : wantDrawers ? 0 : W > 28 ? 2 : 1;
@@ -164,6 +171,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
     `${name}. Stands on its own on the floor.`,
     `Unit ${W}" W × ${D}" D × ${H}" H. ¾" plywood.`,
     `Sink base with ${frontTalk}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf runs through that opening.${falseH > 0 ? " A false front sits under the top, where a drawer would hit the bowl." : ""}`,
+    ...(sideBankClamp ? [sideBankClamp] : []),
     ...(wantMirror ? ["The mirror is a bought piece. It is not cut from plywood."] : []),
     ...(laidDoors.note ? [laidDoors.note] : []),
     guidanceConfirmTalk(`${prompt} ${name}`, "floor"),

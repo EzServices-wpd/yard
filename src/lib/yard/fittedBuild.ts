@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -2869,6 +2869,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   }
 
   const hasKnee = (spec.program === "vanity" || spec.program === "desk") && (u.kneeW ?? 0) > 8;
+  let sideBankClamp: string | null = null;
   // Front sections: an ask that names drawers and no doors gets no doors; doors and typed shelves share the carcase
   // with a drawer section only below it.
   const frontLower = prompt.toLowerCase();
@@ -2924,10 +2925,21 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     panels.push(panel("kick", "Left toekick", x0 + P, 0, D - P, leftW - P, 3.5, P));
     panels.push(panel("kick", "Right toekick", kneeR + P, 0, D - P, rightW - P, 3.5, P));
     // Spoken/typed total drawer count drives fronts (pencil=1 → one wing). Else legacy 3/bank.
+    // "N drawers on each side" is N in each wing, not a total split in half.
     const spokenTotal = layoutDrawerCount(prompt) ?? spokenDrawerCount(prompt);
     const leftCounts: number[] = [];
     const rightCounts: number[] = [];
-    if (spokenTotal != null) {
+    const askedEach = perBankDrawerEach(prompt);
+    if (askedEach != null) {
+      const floorTop = (bankFloor ?? 3.5 - P) + P;
+      const opening = doorsBuilt ? boxH - floorTop : boxH - 3.5;
+      const fit = drawerRowsThatFit(askedEach, opening, doorsBuilt);
+      for (let i = 0; i < fit; i++) {
+        leftCounts.push(i);
+        rightCounts.push(i);
+      }
+      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(prompt) ?? `${askedEach} drawers on each side`, fit);
+    } else if (spokenTotal != null) {
       const nL = Math.ceil(spokenTotal / 2);
       const nR = Math.floor(spokenTotal / 2);
       for (let i = 0; i < nL; i++) leftCounts.push(i);
@@ -3024,9 +3036,18 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const sheetPick = (materialId ? getCatalogItem(materialId) : undefined) ?? detectMaterial(prompt);
     const sheetT = sheetPick?.dims?.thickness ?? P;
     const sideSpanLimit = Math.min(36 - P / 2, allowSpanIn(sheetT >= 0.2 && sheetT <= 1.5 ? sheetT : P, "shelf") * SPAN_TOL - P / 2);
+    // "N drawers on each side" is N in each bank (2N). "on both sides" stays the spoken total, split.
+    // A per-bank stack that would come out under a 3" box is clamped, and the note says how many fit.
+    const askedEach = perBankDrawerEach(frontLower);
+    let bankTotal = u.drawersPerBank;
+    if (askedEach != null && bankSide === "both" && !upper) {
+      const fit = drawerRowsThatFit(askedEach, (H - P) - (bottomY + P), false);
+      bankTotal = fit * 2;
+      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(frontLower) ?? `${askedEach} drawers on each side`, fit);
+    }
     // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
     const zones = bankSide && doorsBuilt && !upper && !hangSection && !(bayN >= 2 && /\bbays?\b/.test(frontLower))
-      ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, u.drawersPerBank, bankSide, sideSpanLimit)
+      ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, bankTotal, bankSide, sideSpanLimit)
       : [];
     if (zones.length > 1) {
       // The bank and the door bay are the bays now: equal-bay dividers would run through the drawers.
@@ -3397,6 +3418,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const notes = [
     `${spec.name}. ${alcove ? "Fitted to the opening." : "Stands on its own on the floor."}`,
     `Unit ${u.width}" W × ${u.depth}" D × ${u.height}" H. ¾" plywood. Front reads straight.`,
+    ...(sideBankClamp ? [sideBankClamp] : []),
     hasKnee
       ? deskMediaBehind
         ? `Work surface at ${counterY}". Knee ${u.kneeW}" clear stays open — media shelf behind holds a laptop upright without eating the knee.`
