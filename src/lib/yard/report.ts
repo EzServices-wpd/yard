@@ -32,6 +32,7 @@ import { applyOpenPipeFrame, openPipeDeal, openSplitAgrees } from "./openPipeJoi
 import { withSocketCuts } from "./socketTakeoff";
 import { isSeatedPipeFrame, withoutFalsePlacement } from "./pipeRackFrame";
 import { applyShopJoin, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { phraseStockId, stockPhrases, stockScope } from "./partBoundStock";
 import { spaceCutStep } from "./spaceCuts";
 import { windowBom, windowCuts, windowIssues, windowSteps } from "./windows";
 import { loadIssues, panelBomLines } from "./function";
@@ -458,6 +459,13 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
   const unplaced = counted.unplaced;
   // Two sheet stocks in the nest (a stand's 1/2" skirt and 3/4" top): one Buy row per stock and size, each with its own sheets.
   const sheetStocks = nestSheetsByStock(nest.sheets);
+  const partSheetKeys = new Set(
+    project.panels
+      .map((p) => p.materialId)
+      .filter((id): id is string => !!id && /^plywood-/.test(id) && stockScope(project.prompt ?? "", id) === "parts")
+      .map((id) => id.replace(/-\d+x\d+$/, "")),
+  );
+  const sheetsOn8 = (key: string) => sheetStocks.filter((g) => g.stock === key).reduce((s, g) => s + g.on8, 0);
   // Every stock needs its own catalog sheet in each size it is laid out on (there is no 1/2" 4×10), else the single-row path.
   // Ezra approved this for the selling-stand family only (PR #163); other two-stock layouts keep the single-row path until approved.
   const mixedStock = realObjectKind(project.typedPrompt ?? project.prompt ?? "") === "stand" && sheetStocks.length > 1 && sheetStocks.every((g) => getCatalogItem(`${g.stock}-4x8`) && (!g.on10 || getCatalogItem(`${g.stock}-4x10`)));
@@ -685,9 +693,10 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     } else if (mixedStock && !isNamedLumberPrimary) {
       bom.push(...stockRows("4x8", tail8));
     } else {
+      const partSheets = [...partSheetKeys].reduce((s, key) => s + sheetsOn8(key), 0);
       const n = isNamedLumberPrimary
         ? honestBuyWoodQty(structuralQty)
-        : nestSheetQty;
+        : Math.max(0, nestSheetQty - (mixedStock ? 0 : partSheets));
       // Named-species primary bind (board densify): Buy lead speaks densifyLabel.
       // The nest line buys the sheet the parts are nested on (a 2×2 frame's deck is plywood, not 2×2).
       const nestStock =
@@ -698,7 +707,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       const sheetName = isNamedLumberPrimary
         ? namedStockDisplayName(project.prompt ?? "", sheet ?? namedLumber!)
         : (buySheet?.name ?? '3/4" plywood 4x8');
-      bom.push({
+      if (n > 0) bom.push({
         name: sheetName,
         quantity: n,
         unit: isNamedLumberPrimary
@@ -725,6 +734,23 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       });
     }
   }
+  if (partSheetKeys.size && !mixedStock) {
+    for (const key of partSheetKeys) {
+      const count = sheetsOn8(key);
+      const item = getCatalogItem(`${key}-4x8`);
+      if (!count || !item || bom.some((b) => b.catalogId === item.id)) continue;
+      const parts = project.panels.filter((p) => p.materialId === item.id);
+      bom.push({
+        name: item.name,
+        quantity: count,
+        unit: count === 1 ? "sheet" : "sheets",
+        catalogId: item.id,
+        searchQuery: item.searchQuery ?? item.name,
+        estimatedCost: (item.unitCostUsd ?? 42) * count,
+        notes: `From nest · ${count} sheet${count === 1 ? "" : "s"} · 1/8" kerf. ${parts.length} part${parts.length === 1 ? "" : "s"} (${[...new Set(parts.map((p) => p.name.replace(/\s*\d+$/, "")))].join(", ")}).`,
+      });
+    }
+  }
   const solidNamedBuy =
     project.primaryMaterialId === CATALOG_LUMBER_BIND &&
     !!namedLumber &&
@@ -743,8 +769,12 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       boardsBought.add(id);
       const plan = planSolidBoards(lines.map((c) => ({ name: c.name, lengthIn: c.lengthIn, widthIn: c.widthIn, qty: c.quantity })), item.dims.width ?? 3.5);
       const partsQty = lines.reduce((n, c) => n + c.quantity, 0);
+      const said = lines.every((c) => c.material && c.material === lines[0]?.material) ? lines[0]?.material ?? "" : "";
+      // The cut line's species label rides on the Buy row only when the prompt itself names that species.
+      const speciesTyped = !!namedLumberFromPrompt(project.prompt ?? "") || stockPhrases(project.prompt ?? "").some((p) => !!p.species && phraseStockId(p) === id);
+      const label = speciesTyped && /^[A-Z][a-z]+ \d+×\d+$/.test(said) ? said : item.name;
       bom.push({
-        name: item.name,
+        name: label,
         quantity: plan.boards,
         unit: plan.boards === 1 ? "board" : "boards",
         catalogId: id,

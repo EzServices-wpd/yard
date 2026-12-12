@@ -37,6 +37,7 @@ import {
   typedOpeningStorageAxes, typedClassDefaultAxes, isClassDefaultDensifyPrompt, classDefaultDensifyTitle,
   classDefaultAssumedNotes, normalizeUserPrompt, spokenAxisInches, spokenDiameterInches, guidanceConfirmTalk,
 } from "./voiceHonesty";
+import { stockPhrases, stockScope } from "./partBoundStock";
 import { namedStockFromPrompt } from "./weekendStockHonesty";
 import { detectMaterial, isWireStock } from "./promptHelpers";
 import { namedLumberFromPrompt } from "./namedLumberSpecies";
@@ -959,11 +960,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
                           : (clothesRodDefaultDepth(lower, program) ?? 16));
     if (trip.d == null) {
       const board = detectMaterial(prompt);
-      const face = snapToBoardFace(depth, board);
+      const scope = stockScope(prompt, board.id);
+      // Sides named in one board ("with 1x12 pine sides") set the box depth the same way the whole-build read does.
+      const sides = scope === "parts" ? stockPhrases(prompt).find((p) => p.boardId === board.id && /^(?:sides?|uprights?)$/.test(p.role)) : undefined;
+      const face = scope === "build" || sides ? snapToBoardFace(depth, board) : null;
       if (face) {
         const size = board.name.match(/\d\s*[×x]\s*\d+/)?.[0].replace(/\s|x/g, (c) => (c === "x" ? "×" : "")) ?? board.name;
-        const species = namedLumberFromPrompt(prompt)?.display;
-        boardSnapNote = boardFaceNote(species ? `${species} ${size}` : size, face, depth);
+        const species = sides ? sides.species?.display : namedLumberFromPrompt(prompt)?.display;
+        boardSnapNote = boardFaceNote(species ? `${species} ${size}` : size, face, depth, sides?.role);
         depth = face;
       }
     }

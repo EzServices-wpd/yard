@@ -11,6 +11,7 @@ import { FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { FOOD_BOARD, FOOD_SURFACE } from "./foodSurface";
 import { inchFrac } from "./inchText";
 import { partThickness, stockThickness } from "./stockThickness";
+import { typedHeadNoun } from "./headNoun";
 import { applySpokenThickness } from "./partBoundStock";
 import { notUsedStockNote, seatThickness } from "./weekendStockHonesty";
 import type { Panel, YardProject } from "./types";
@@ -47,7 +48,7 @@ const MATERIAL_WORDS: { re: RegExp; said: string; pane?: RegExp }[] = [
 /** Hardware named in a material ("metal hinges", "steel brackets") is bought, not cut from that material. */
 const HARDWARE_AFTER = /^\s*(?:hinges?|handles?|pulls?|knobs?|brackets?|screws?|bolts?|nails?|casters?|wheels?|hardware|slides?|latch(?:es)?|hooks?|rods?|braces?|corner\s+braces?|wool)\b/i;
 /** A part named in a material ("glass top", "metal hairpin legs"): the note says what that part is cut from. */
-const PART_AFTER = /^\s*(?:hairpin\s+)?(legs?|tops?|frames?|base|doors?|lids?|fronts?|shel(?:f|ves)|roof|sides?|posts?|rails?)\b/i;
+const PART_AFTER = /^\s*(?:hairpin\s+)?(drawer\s+fronts?|drawer\s+bottoms?|legs?|tops?|frames?|base|doors?|lids?|fronts?|shel(?:f|ves)|roof|sides?|posts?|rails?|backs?|bottoms?|uprights?)\b/i;
 
 type MissingWord = { said: string; pane: boolean; part?: string };
 
@@ -71,7 +72,9 @@ function missingMaterials(prompt: string, project: YardProject): MissingWord[] {
     // "glass top table" and "with steel legs" name a part; "steel shelf" is the whole build.
     const at = (live[0].index ?? 0) + live[0][0].length;
     const pm = hay.slice(at).match(PART_AFTER) ?? hay.slice(at).match(HARDWARE_AFTER)?.[0].match(/(\w+)$/);
-    const isPart = pm && (hay.slice(at + pm[0].length).trim() !== "" || /\bwith\s+(?:\w+\s+){0,2}$/i.test(hay.slice(0, live[0].index ?? 0)));
+    const head = typedHeadNoun(hay);
+    const stem = (pm?.[1] ?? "").toLowerCase().split(/\s+/).pop()?.replace(/ves$/, "f").replace(/s$/, "") ?? "";
+    const isPart = pm && (hay.slice(at + pm[0].length).trim() !== "" || /\bwith\s+(?:\w+\s+){0,2}$/i.test(hay.slice(0, live[0].index ?? 0)) || (!!head && stem !== head));
     const part = isPart ? pm[1].toLowerCase() : undefined;
     out.push({ said: row.said, pane: !!row.pane, part });
   }
