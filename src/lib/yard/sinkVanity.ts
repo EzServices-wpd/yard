@@ -1,6 +1,6 @@
 /** Sink base for a bath, powder room, sink, or plumbing cue, or a bare vanity with a typed counter of 30–36. Bedroom, makeup, seating, stool, table, or mirror cues stay the knee-hole desk. The plumbing corridor stays clear. */
 import { createId } from "@/lib/utils";
-import { LEAF_GAP, doorLeaves, doorRise } from "./hingedLeaf";
+import { LEAF_GAP, doorFaceAsk, doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
 import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
@@ -14,15 +14,103 @@ const DESK = /\b(?:bedrooms?|makeup|make-up|dressing|seating)\b|\bsit(?:s|ting)?
 const SPAN_OK = 14;
 const BACK_T = 0.25;
 
+/** "double sink", "dual sink", "two sink", "double vanity", "his and hers vanity". A single sink is not one. */
+export function asksDoubleSink(lower: string): boolean {
+  if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
+  if (/\b(?:single|one)\s+sinks?\b/.test(lower)) return false;
+  if (/\bhis\s+and\s+hers\b/.test(lower)) return true;
+  if (/\b(?:double|dual|twin)\s+(?:sink\s+)?vanit/.test(lower)) return true;
+  return /\b(?:two|2|dual|double|twin)\s+sinks?\b/.test(lower);
+}
+
 export function isSinkVanityPrompt(lower: string, typedHeight?: number): boolean {
   if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
+  if (asksDoubleSink(lower) && !DESK.test(lower)) return true;
   if (PLUMB.test(lower)) return true;
   if (DESK.test(lower)) return false;
   const h = typedHeightInches(lower) ?? typedHeight;
   return h != null && h >= 30 && h <= 36;
 }
 
-type Zone = { x: number; w: number; doors: number; drawers: number; pocket?: string };
+type Zone = { x: number; w: number; doors: number; drawers: number; pocket?: string; sink?: "left" | "right" };
+
+/** A pair of doors under one sink, each leaf at least the width that is still a door and not a strip. */
+const SINK_LEAF = 10.5;
+const SINK_BANK_MIN = 11;
+const SINK_BANK_AIM = 14;
+const SINK_BANK_MAX = 16;
+const sinkPair = () => 2 * SINK_LEAF + 2 * LEAF_GAP.reveal + LEAF_GAP.between;
+const r8 = (n: number) => Math.round(n * 8) / 8;
+const leafOf = (bay: number, n: number) => (bay - 2 * LEAF_GAP.reveal - Math.max(0, n - 1) * LEAF_GAP.between) / Math.max(1, n);
+
+function tileZones(innerX: number, innerW: number, parts: { w: number; doors: number; drawers: number; sink?: "left" | "right" }[]): Zone[] | null {
+  let x = innerX;
+  const out: Zone[] = parts.map((part, i) => {
+    const last = i === parts.length - 1;
+    const w = last ? r8(innerX + innerW - x) : r8(part.w);
+    const zone: Zone = { x, w, doors: part.doors, drawers: part.drawers, sink: part.sink };
+    x = r8(x + w + (last ? 0 : P));
+    return zone;
+  });
+  const bayOk = (z: Zone) => !z.sink || (z.doors >= 2 ? leafOf(z.w, z.doors) + 1e-6 >= SINK_LEAF : z.w + 1e-6 >= sinkPair());
+  if (out.some((z) => !(z.w > 0) || !bayOk(z) || (z.drawers > 0 && z.w + 1e-6 < SINK_BANK_MIN))) return null;
+  return out;
+}
+
+/**
+ * Two sink bays, with a center drawer bank or a divider between them, or a drawer bank at each end
+ * when the ask puts drawers on each side. Null when a sink leaf would come out under 10 1/2".
+ */
+function layoutDoubleSink(innerX: number, innerW: number, o: { doors: number; sideDrawers: number; end: "left" | "right" | null; endDrawers: number; centerDrawers: number; inventCenter: boolean }): Zone[] | null {
+  const minBay = sinkPair();
+  const bankW = (room: number) => r8(Math.min(SINK_BANK_MAX, room + 1e-6 >= SINK_BANK_AIM ? SINK_BANK_AIM : room));
+  if (o.sideDrawers >= 2) {
+    const gaps = 3 * P;
+    const room = (innerW - gaps - 2 * minBay) / 2;
+    if (room + 1e-6 < SINK_BANK_MIN) return null;
+    const bank = bankW(room);
+    const bay = r8((innerW - gaps - 2 * bank) / 2);
+    const leftN = Math.ceil(o.sideDrawers / 2);
+    return tileZones(innerX, innerW, [
+      { w: bank, doors: 0, drawers: leftN },
+      { w: bay, doors: o.doors, drawers: 0, sink: "left" },
+      { w: bay, doors: o.doors, drawers: 0, sink: "right" },
+      { w: bank, doors: 0, drawers: o.sideDrawers - leftN },
+    ]);
+  }
+  if (o.end && o.endDrawers > 0) {
+    const gaps = 2 * P;
+    const room = innerW - gaps - 2 * minBay;
+    if (room + 1e-6 < SINK_BANK_MIN) return null;
+    const bank = bankW(room);
+    const bay = r8((innerW - gaps - bank) / 2);
+    const sinkL = { w: bay, doors: o.doors, drawers: 0, sink: "left" as const };
+    const sinkR = { w: bay, doors: o.doors, drawers: 0, sink: "right" as const };
+    const stack = { w: bank, doors: 0, drawers: o.endDrawers };
+    return tileZones(innerX, innerW, o.end === "left" ? [stack, sinkL, sinkR] : [sinkL, sinkR, stack]);
+  }
+  if (o.centerDrawers > 0) {
+    const gaps = 2 * P;
+    const room = innerW - gaps - 2 * minBay;
+    if (room + 1e-6 >= SINK_BANK_MIN) {
+      const bank = bankW(room);
+      const bay = r8((innerW - gaps - bank) / 2);
+      const banked = tileZones(innerX, innerW, [
+        { w: bay, doors: o.doors, drawers: 0, sink: "left" },
+        { w: bank, doors: 0, drawers: o.centerDrawers },
+        { w: bay, doors: o.doors, drawers: 0, sink: "right" },
+      ]);
+      if (banked) return banked;
+    }
+    if (!o.inventCenter) return null;
+  }
+  if (innerW - P + 1e-6 < 2 * minBay) return null;
+  const bay = r8((innerW - P) / 2);
+  return tileZones(innerX, innerW, [
+    { w: bay, doors: o.doors, drawers: 0, sink: "left" },
+    { w: bay, doors: o.doors, drawers: 0, sink: "right" },
+  ]);
+}
 
 function zones(innerX: number, innerW: number, doorN: number, drawerN: number, pocket: { w: number; name: string } | null, side: BankSide | null, spanLimit: number): Zone[] {
   if (pocket && pocket.w + 10 < innerW) {
@@ -99,9 +187,45 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const sheetT = mat0.dims.thickness ?? mat0.dims.height ?? P;
   const thinSheet = sheetT <= 0.3;
   const maxClear = sheetT <= 0.3 ? SPAN_OK : sheetT >= 1.1 ? 72 : 36;
-  const front = zones(innerX, innerW, doorN, drawerN, pocket, drawerBankSide(lower), Math.max(8, maxClear - P / 2));
+  const side = drawerBankSide(lower);
   const gap = counterY - (bottomY + bottomT);
-  const falseH = drawerN === 0 && doorN > 0 && gap > 12 ? 5 : 0;
+  let doubleNarrow: string | null = null;
+  let centerClamp: string | null = null;
+  let front = zones(innerX, innerW, doorN, drawerN, pocket, side, Math.max(8, maxClear - P / 2));
+  if (asksDoubleSink(lower) && !pocket && !doorFaceAsk(lower).sliding) {
+    const clear = gap;
+    let center = 0;
+    let invent = false;
+    if (side !== "both" && side !== "left" && side !== "right") {
+      if (wantDrawers) center = drawerRowsThatFit(drawerN, clear, false);
+      else {
+        const fit = drawerRowsThatFit(3, clear, false);
+        if (clear / fit - 0.125 >= 3 - 1e-6) { center = fit; invent = true; }
+      }
+    }
+    const laid = layoutDoubleSink(innerX, innerW, {
+      doors: isNoDoorsPrompt(lower) ? 0 : 2,
+      sideDrawers: side === "both" ? drawerN : 0,
+      end: side === "left" || side === "right" ? side : null,
+      endDrawers: side === "left" || side === "right" ? drawerN : 0,
+      centerDrawers: center,
+      inventCenter: invent,
+    });
+    if (laid) {
+      front = laid;
+      if (wantDrawers && side !== "both" && side !== "left" && side !== "right" && center < drawerN) {
+        const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
+        centerClamp = `You asked for ${word(drawerN)}. This height fits ${word(center)}, so ${word(center)} ${center === 1 ? "is" : "are"} built.`;
+      }
+    } else doubleNarrow = side === "both" && wantDrawers
+      ? `You asked for two sinks. With the drawer banks, this ${W}" width fits one sink, so this vanity has one sink bay.`
+      : `You asked for two sinks. This ${W}" width fits one sink, so this vanity has one sink bay.`;
+  }
+  const talkDoors = front.reduce((n, z) => n + z.doors, 0);
+  const talkDrawers = front.reduce((n, z) => n + z.drawers, 0);
+  const sinkBays = front.filter((z) => z.sink);
+  const twoSinks = sinkBays.length >= 2;
+  const falseH = (twoSinks ? talkDoors > 0 : talkDrawers === 0 && talkDoors > 0) && gap > 12 ? 5 : 0;
   const panels: Panel[] = [];
   panels.push(panel("upright", "Left upright", x0, 0, 0, P, H, D));
   panels.push(panel("upright", "Right upright", x0 + W - P, 0, 0, P, H, D));
@@ -124,7 +248,13 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const zoneW = sink.length ? Math.max(...sink.map((z) => z.x + z.w)) - zoneX : innerW;
   const bayW = Math.min(zoneW, sheetT <= 0.3 ? SPAN_OK : Math.max(SPAN_OK, maxClear - 1));
   const bayX = zoneX + (zoneW - bayW) / 2;
-  const hitsBay = (x: number, w = P) => x < bayX + bayW - 0.02 && x + w > bayX + 0.02;
+  const plumb = twoSinks
+    ? sinkBays.map((z) => {
+        const w = Math.min(z.w, sheetT <= 0.3 ? SPAN_OK : Math.max(SPAN_OK, maxClear - 1));
+        return { x: z.x + (z.w - w) / 2, w };
+      })
+    : [{ x: bayX, w: bayW }];
+  const hitsBay = (x: number, w = P) => plumb.some((b) => x < b.x + b.w - 0.02 && x + w > b.x + 0.02);
   const xs: number[] = [];
   const addX = (x: number) => {
     if (x < innerX + 0.4 || x + P > innerX + innerW - 0.4 || hitsBay(x) || xs.some((q) => Math.abs(q - x) < P)) return;
@@ -133,8 +263,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   front.forEach((zone, i) => { if (i < front.length - 1) addX(zone.x + zone.w); });
   const stops = () => [innerX, ...xs.map((x) => x + P / 2), innerX + innerW].sort((a, b) => a - b);
   if (stops().reduce((m, x, i, a) => (i ? Math.max(m, x - a[i - 1]) : 0), 0) > maxClear) {
-    addX(bayX - P);
-    addX(bayX + bayW);
+    for (const b of plumb) { addX(b.x - P); addX(b.x + b.w); }
   }
   // A thin face is planed in place, so the stile stands on the floor in front of the bottom instead of notching it.
   const thin = sheetT <= 0.3 && xs.length > 0;
@@ -163,6 +292,10 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
       const rise = doorRise(bottomY + bottomT, counterY - falseH - (bottomY + bottomT));
       if (rise.h > 0.25 && zone.w > 1) {
         const leaves = doorLeaves({ x: zone.x, w: zone.w, count: zone.doors });
+        if (zone.sink) {
+          const tag = zone.sink === "left" ? "Left sink" : "Right sink";
+          leaves.forEach((leaf, i) => { leaf.name = leaves.length === 1 ? `${tag} door` : `${tag} ${i === 0 ? "left" : "right"} door`; });
+        }
         const lap = LEAF_GAP.reveal + 0.25;
         if (zone.x <= innerX + 0.2) { leaves[0].x -= lap; leaves[0].w += lap; }
         if (zone.x + zone.w >= innerX + innerW - 0.2) leaves[leaves.length - 1].w += lap;
@@ -170,7 +303,13 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
       }
     }
   });
-  if (falseH > 0) faceStrips("rail", "False front", innerX - 0.25, counterY - falseH, D, innerW + 0.5, falseH, P);
+  if (falseH > 0 && twoSinks) {
+    for (const zone of sinkBays) {
+      const outerL = zone.x <= innerX + 0.2;
+      const outerR = zone.x + zone.w >= innerX + innerW - 0.2;
+      panels.push(panel("rail", zone.sink === "left" ? "Left false front" : "Right false front", zone.x - (outerL ? 0.25 : 0), counterY - falseH, D, zone.w + (outerL ? 0.25 : 0) + (outerR ? 0.25 : 0), falseH, P));
+    }
+  } else if (falseH > 0) faceStrips("rail", "False front", innerX - 0.25, counterY - falseH, D, innerW + 0.5, falseH, P);
 
   const wantMirror = /\bmirrors?\b/.test(lower) && !/\bno\s+mirror\b/.test(lower);
   if (wantMirror) {
@@ -181,11 +320,19 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   }
 
   const name = classDefaultDensifyTitle("Vanity", prompt, { width: W, height: H, depth: D });
-  const frontTalk = doorN && drawerN ? `${doorN} door${doorN === 1 ? "" : "s"} and ${drawerN} drawer${drawerN === 1 ? "" : "s"}` : doorN ? `${doorN} door${doorN === 1 ? "" : "s"}` : drawerN ? `${drawerN} drawer${drawerN === 1 ? "" : "s"}` : "an open front";
+  const nWord = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const frontTalk = talkDoors && talkDrawers ? `${nWord(talkDoors, "door")} and ${nWord(talkDrawers, "drawer")}` : talkDoors ? nWord(talkDoors, "door") : talkDrawers ? nWord(talkDrawers, "drawer") : "an open front";
+  const where = side === "both" ? "on the sides" : side === "left" ? "on the left" : side === "right" ? "on the right" : "between them";
+  const doubleTalk = talkDoors ? `${nWord(talkDoors, "door")} in two sink bays` : "two sink bays";
+  const sinkTalk = twoSinks
+    ? `Sink base with ${doubleTalk}${talkDrawers ? ` and ${nWord(talkDrawers, "drawer")} ${where}` : ""}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf or drawer runs through either sink opening.${falseH > 0 ? " A false front sits under each sink, where a drawer would hit the bowl." : ""}`
+    : `Sink base with ${frontTalk}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf runs through that opening.${falseH > 0 ? " A false front sits under the top, where a drawer would hit the bowl." : ""}`;
   const notes = [
     `${name}. Stands on its own on the floor.`,
     `Unit ${W}" W × ${D}" D × ${H}" H. ¾" plywood.`,
-    `Sink base with ${frontTalk}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf runs through that opening.${falseH > 0 ? " A false front sits under the top, where a drawer would hit the bowl." : ""}`,
+    sinkTalk,
+    ...(doubleNarrow ? [doubleNarrow] : []),
+    ...(centerClamp ? [centerClamp] : []),
     ...(sideBankClamp ? [sideBankClamp] : []),
     ...(wantMirror ? ["The mirror is a bought piece. It is not cut from plywood."] : []),
     ...(laidDoors.note ? [laidDoors.note] : []),
@@ -207,7 +354,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
     fitted: {
       ...spec,
       name,
-      unit: { ...u, width: W, depth: D, height: H, counterH: H, kneeW: undefined, shelfCount: 0, doors: doorN > 0, drawersPerBank: drawerN || undefined, mirror: wantMirror, rod: false },
+      unit: { ...u, width: W, depth: D, height: H, counterH: H, kneeW: undefined, shelfCount: 0, doors: talkDoors > 0, drawersPerBank: talkDrawers || undefined, mirror: wantMirror, rod: false },
     },
     assumptions: { load: "medium", units: "inches", installMode: "freestanding", wallType: "wood_stud" },
   };
