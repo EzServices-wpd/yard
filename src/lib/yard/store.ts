@@ -1,4 +1,5 @@
 import { roughBlock, roughNote } from "./recipeBuild";
+import { isLearning } from "../../components/workspace/learning-state";
 import { findRecipe } from "./recipes";
 import { solveModel } from "./solve";
 import { create } from "zustand";
@@ -954,9 +955,12 @@ export function hydrateYard() {
   const stored = loadProject();
   if (!stored) return;
   // A restored engine guess for a noun nothing owns (a stick cloud) comes back as the display-only block.
-  const loaded = !stored.displayOnly && (stored.unmatched || stored.standIn) && stored.prompt && !findRecipe(stored.prompt)
-    ? { ...roughBlock(stored.prompt, stored), notes: [roughNote(stored.prompt, [])] }
-    : stored;
+  // A restored "Yard is learning" block has no lookup behind it any more (the page that ran it is gone): say so.
+  const loaded = isLearning(stored)
+    ? { ...stored, notes: [roughNote(stored.name, []), ...stored.notes.slice(1)] }
+    : !stored.displayOnly && (stored.unmatched || stored.standIn) && stored.prompt && !findRecipe(stored.prompt)
+      ? { ...roughBlock(stored.prompt, stored), notes: [roughNote(stored.prompt, [])] }
+      : stored;
   const flags = defaultGhostFlags(loaded.kind, loaded.prompt, loaded.historic);
   useYard.setState({
     project: {

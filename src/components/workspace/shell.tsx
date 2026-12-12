@@ -54,7 +54,7 @@ import { runYardPrompt } from "@/components/workspace/run-prompt";
 import { loadIssues } from "@/lib/yard/function";
 import { withSupports } from "@/lib/yard/spanCheck";
 import { holdWalkKey } from "@/components/workspace/walk-rig";
-import { isLearning, workspacePending } from "@/components/workspace/learning-state";
+import { isLearning, overlaySuperseded, workspacePending } from "@/components/workspace/learning-state";
 
 /** (b) A build still pending after this long stops the lamp and offers builds that always work. */
 export const STALL_MS = 45_000;
@@ -69,6 +69,8 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
   const [planOpen, setPlanOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [promptDirty, setPromptDirty] = useState(true);
+  // The bench project that was on screen when a new prompt was pressed: its overlay must not keep naming old words.
+  const [pressedOver, setPressedOver] = useState<unknown>(null);
   const [trayOpen, setTrayOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // A tool that reframes the model (See inside, Open doors) folds the tray when it turns on, so the card never
@@ -362,7 +364,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
       </a>
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2 sm:h-14 sm:px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Link to="/" className="shrink-0">
+          <Link to="/" className="flex min-h-11 shrink-0 items-center">
             <Logo />
           </Link>
           <span className="hidden truncate font-display text-sm text-muted md:inline" data-yard-workbench-title>
@@ -376,7 +378,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Link to="/ideas" className="hidden px-2 text-sm text-muted hover:text-fg sm:inline">
+          <Link to="/ideas" className="hidden min-h-11 items-center px-2 text-sm text-muted hover:text-fg sm:inline-flex">
             Ideas
           </Link>
           {/* While Yard is learning these words, the main button stays busy: a "Build" press (or Enter) on the same words
@@ -395,7 +397,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
               type="button"
               aria-label="More tools"
               onClick={() => setMoreOpen((v) => !v)}
-              className="grid size-11 place-items-center rounded-md text-muted hover:bg-elevated hover:text-fg sm:size-8"
+              className="grid size-11 place-items-center rounded-md text-muted hover:bg-elevated hover:text-fg"
             >
               <MoreHorizontal className="size-4" />
             </button>
@@ -491,6 +493,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           // An open plan stays open across a new submit: it holds the last plan until the new build
           // (and any house brief) lands, then swaps in place. Closing it here was the 0.33 s close.
           setSide(null);
+          setPressedOver(useYard.getState().project);
         }}
         onStock={() => setSide("catalog")}
         onMeasure={() => setSide("measure")}
@@ -582,8 +585,8 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
               {userText(project.notes[0].replace(/^Unverified:\s*/, ""))}
             </p>
           )}
-          {ready && project.displayOnly && (
-            <p data-yard-not-learned={learning ? "learning" : "1"} className="pointer-events-none absolute left-1/2 top-3 z-10 max-w-md -translate-x-1/2 rounded-xl border border-border bg-surface/90 px-4 py-2 text-center text-sm text-fg backdrop-blur">
+          {ready && project.displayOnly && !overlaySuperseded(project, pressedOver, promptDirty) && (
+            <p role="status" data-yard-not-learned={learning ? "learning" : "1"} className="pointer-events-none absolute left-1/2 top-3 z-10 max-w-md -translate-x-1/2 rounded-xl border border-border bg-surface/90 px-4 py-2 text-center text-sm text-fg backdrop-blur">
               {learning
                 ? `Yard is learning the ${project.name.toLowerCase()}. The real parts appear here in a minute or two; keep this page open.`
                 : `Yard couldn't learn the ${project.name.toLowerCase()} yet. The grey block is a placeholder: no parts, price or stock.`}
