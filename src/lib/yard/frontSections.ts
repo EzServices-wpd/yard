@@ -34,6 +34,88 @@ function panel(type: Panel["type"], name: string, x: number, y: number, z: numbe
   return { id: createId(type.slice(0, 2)), type, name, position: { x, y, z }, size: { width: w, height: h, depth: d }, materialId };
 }
 
+/** A drawer bank beside hinged doors, named by side. Top and bottom rows are not sides. */
+export type BankSide = "left" | "right" | "both";
+
+/**
+ * "3 drawers on the right", "left-side drawers", "drawers on both sides".
+ * Null when the prompt never puts the drawers on a side.
+ */
+export function drawerBankSide(text: string): BankSide | null {
+  const lower = text.toLowerCase();
+  if (!/\bdrawers?\b/.test(lower)) return null;
+  if (/\bdrawers?\s+(?:on|to|at)\s+(?:both|either|each)\s+sides?\b/.test(lower)) return "both";
+  if (/\b(?:both|either|each)\s+sides?\s+(?:have|with)\s+(?:the\s+)?drawers?\b/.test(lower)) return "both";
+  const right = /\bdrawers?\s+(?:on|to|at)\s+the\s+right(?:\s+side)?\b|\bright[\s-]+side\s+drawers?\b/.test(lower);
+  const left = /\bdrawers?\s+(?:on|to|at)\s+the\s+left(?:\s+side)?\b|\bleft[\s-]+side\s+drawers?\b/.test(lower);
+  if (right && left) return "both";
+  if (right) return "right";
+  if (left) return "left";
+  return null;
+}
+
+export type OpeningZone = { x: number; w: number; doors: number; drawers: number };
+
+const BANK_MIN = 11;
+const BANK_AIM = 14;
+const BANK_MAX = 16;
+/** A hinged door narrower than this is a strip, not a door. */
+const LEAF_MIN = 10.5;
+/** Narrower than this a hinged leaf cannot carry a hinge and a pull. */
+const LEAF_FLOOR = 6;
+
+/**
+ * Place the drawer bank(s) first, then give every remaining inch of the opening to the door bay.
+ * Each bank stays a real drawer (about 11–16") and neither the bank nor the door bay is left wider
+ * than `spanLimit`, so the sheet does not need a filler stile inside the doors.
+ * The last zone absorbs rounding so the zones tile the opening.
+ */
+export function mixedFrontZones(
+  innerX: number,
+  innerW: number,
+  doorN: number,
+  drawerN: number,
+  side: BankSide,
+  spanLimit: number,
+): OpeningZone[] {
+  const leftN = side === "right" ? 0 : side === "left" ? drawerN : Math.ceil(drawerN / 2);
+  const rightN = side === "left" ? 0 : drawerN - leftN;
+  const banks = (leftN > 0 ? 1 : 0) + (rightN > 0 ? 1 : 0);
+  if (banks === 0 || doorN < 1) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+  const gaps = banks * P;
+  const r8 = (n: number) => Math.round(n * 8) / 8;
+  const limit = spanLimit > 0 ? spanLimit : innerW;
+  let bank = (innerW - gaps - Math.max(14, doorN * LEAF_MIN)) / banks;
+  bank = Math.min(BANK_MAX, Math.max(BANK_MIN, Math.min(BANK_AIM, bank)));
+  let doorBay = innerW - banks * bank - gaps;
+  if (doorBay < doorN * 9) {
+    bank = Math.max(8, (innerW - gaps - doorN * 9) / banks);
+    doorBay = innerW - banks * bank - gaps;
+  }
+  if (doorBay > limit) {
+    doorBay = limit;
+    bank = (innerW - gaps - doorBay) / banks;
+  }
+  if (bank > limit) bank = limit;
+  const bankR = r8(Math.max(P, bank));
+  const doorR = r8(Math.max(P, innerW - banks * bankR - gaps));
+  // The opening is too narrow for a bank beside these doors: no leaf may come out a strip.
+  // The caller keeps the layout it had without a named side.
+  if ((doorR - (doorN - 1) * 0.125) / doorN < LEAF_FLOOR) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+  const parts: { doors: number; drawers: number; w: number }[] = [];
+  if (leftN > 0) parts.push({ doors: 0, drawers: leftN, w: bankR });
+  parts.push({ doors: doorN, drawers: 0, w: doorR });
+  if (rightN > 0) parts.push({ doors: 0, drawers: rightN, w: bankR });
+  let x = innerX;
+  return parts.map((part, i) => {
+    const last = i === parts.length - 1;
+    const w = last ? r8(innerX + innerW - x) : part.w;
+    const zone = { x, w, doors: part.doors, drawers: part.drawers };
+    x += w + (last ? 0 : P);
+    return zone;
+  });
+}
+
 /** The ask names drawers (and does not take them away). */
 export const asksDrawers = (lower: string) => /\bdrawers?\b/.test(lower) && !isNoDrawersPrompt(lower);
 /** The ask names doors (and does not take them away). */

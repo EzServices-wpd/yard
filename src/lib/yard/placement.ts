@@ -1005,7 +1005,9 @@ export function stepPlacements(project: YardProject, steps: AssemblyStep[], cutL
     if (/\bpulls?\b|\bknobs?\b/.test(text)) {
       const fronts = pick("front", /drawer front/);
       const doorsNow = /\bdoors?\b/.test(text) ? pick("door", /\bdoors?\b/) : [];
-      const drawers = fronts.length ? [] : /drawer/.test(text) ? pick("drawer", /drawer/) : [];
+      // A door step that only mentions a drawer part ("Drawer bay bottom") is not fitting drawer fronts.
+      // Measuring a hollow drawer's 3/4" side as the front puts the pull on that edge.
+      const drawers = fronts.length || /\bbar pull\b/.test(text) ? [] : /drawer/.test(text) ? pick("drawer", /drawer/) : [];
       if (doorsNow.length && /\bhinges?\b|\bdoors?\b/.test(text)) pullTalk(ctx, doorsNow, "door", out);
       if (fronts.length) pullTalk(ctx, fronts, "drawer front", out);
       else if (drawers.length) pullTalk(ctx, drawers, "drawer front", out);
