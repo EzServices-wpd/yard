@@ -5,6 +5,7 @@ import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
 import { countGrid, frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
 import { closetShelfClearIn, SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
 import { typedHeadNoun } from "./headNoun";
+import { perBankDrawerEach } from "./fittedShared";
 
 /**
  * Front sections (class F17 doors-drawers, 10-17). A carcase's front is split into sections, and each section owns its
@@ -48,7 +49,7 @@ export function drawerBankSide(text: string): BankSide | null {
   if (/\bdrawers?\s+(?:on|to|at)\s+(?:both|either|each)\s+sides?\b/.test(lower)) return "both";
   if (/\b(?:both|either|each)\s+sides?\s+(?:have|with)\s+(?:the\s+)?drawers?\b/.test(lower)) return "both";
   // "3 drawers per side" / "4 drawers a side" are banks on both sides. The count is per bank, not a total to split.
-  if (/\bdrawers?\s+(?:per|a)\s+side\b/.test(lower)) return "both";
+  if (/\bdrawers?\s+(?:per|a|each|either)\s+side\b/.test(lower)) return "both";
   const right = /\bdrawers?\s+(?:on|to|at)\s+the\s+right(?:\s+side)?\b|\bright[\s-]+side\s+drawers?\b/.test(lower);
   const left = /\bdrawers?\s+(?:on|to|at)\s+the\s+left(?:\s+side)?\b|\bleft[\s-]+side\s+drawers?\b/.test(lower);
   if (right && left) return "both";
@@ -126,25 +127,7 @@ export const asksDoors = (lower: string) => /\bdoors?\b/.test(lower) && !isNoDoo
 
 const WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
-/**
- * N in each bank, not a total to split: "4 drawers on each side", "3 drawers per side",
- * "2 drawers a side", "4 drawers on either side". "on both sides" is not this — that total is split.
- */
-const PER_BANK_PHRASE = /\b(\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\s+(?:(?:on|to|at)\s+(?:each|either)\s+sides?|(?:per|a)\s+side)\b/;
-
-/** The phrase as typed ("4 drawers on each side"), or null when the count is not per bank. */
-export function perBankDrawerPhrase(text: string): string | null {
-  return text.toLowerCase().match(PER_BANK_PHRASE)?.[0] ?? null;
-}
-
-/** Drawers asked in one bank. Null when the phrase is not per-bank ("on both sides", "on the right"). */
-export function perBankDrawerEach(text: string): number | null {
-  const m = text.toLowerCase().match(PER_BANK_PHRASE);
-  if (!m) return null;
-  const n = WORD_N[m[1]] ?? Number(m[1]);
-  if (!Number.isFinite(n) || n < 1) return null;
-  return Math.min(12, Math.round(n));
-}
+export { perBankDrawerEach, perBankDrawerPhrase } from "./fittedShared";
 
 /** The shortest drawer box shopPlural.drawerBoxFromOpening will cut. Under this, the 1/8" gaps crush. */
 const DRAWER_BOX_FLOOR_IN = 3;

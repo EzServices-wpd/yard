@@ -172,9 +172,28 @@ export function isNoDoorsPrompt(lower: string): boolean {
   return frontCue(lower, "doors").none;
 }
 
+const EACH_WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+/** N in each bank, not a total to split: "4 drawers on each side", "3 drawers each side", "3 per side", "2 a side", "on either side". "On both sides" is a total. */
+const PER_BANK_PHRASE = /\b(\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\s+(?:(?:(?:on|to|at)\s+)?(?:each|either)\s+sides?|(?:per|a)\s+side)\b/;
+/** The phrase as typed ("4 drawers on each side"), or null when the count is not per bank. */
+export function perBankDrawerPhrase(text: string): string | null {
+  return text.toLowerCase().match(PER_BANK_PHRASE)?.[0] ?? null;
+}
+/** Drawers asked in one bank. Null when the phrase is not per-bank ("on both sides", "on the right"). */
+export function perBankDrawerEach(text: string): number | null {
+  const m = text.toLowerCase().match(PER_BANK_PHRASE);
+  if (!m) return null;
+  const n = EACH_WORD_N[m[1]] ?? Number(m[1]);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return Math.min(12, Math.round(n));
+}
+
 /** Spoken/typed drawer count — digits or words; overrides family defaults (nightstand=1, bank=3). */
 export function spokenDrawerCount(text: string): number | null {
   const lower = text.toLowerCase();
+  // "3 drawers on each side" is 3 in each bank: 6 in all, whatever builder reads the count.
+  const each = perBankDrawerEach(lower);
+  if (each != null) return Math.min(12, each * 2);
   const digit = lower.match(/\b(\d+)\s*-?\s*drawers?\b/);
   if (digit) {
     const n = parseInt(digit[1], 10);

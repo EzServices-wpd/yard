@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -3040,13 +3040,17 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A per-bank stack that would come out under a 3" box is clamped, and the note says how many fit.
     const askedEach = perBankDrawerEach(frontLower);
     let bankTotal = u.drawersPerBank;
-    if (askedEach != null && bankSide === "both" && !upper) {
-      const fit = drawerRowsThatFit(askedEach, (H - P) - (bottomY + P), false);
+    // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
+    const zonesWanted = !!bankSide && doorsBuilt && !upper && !hangSection && !(bayN >= 2 && /\bbays?\b/.test(frontLower));
+    // Banks beside the doors own their height; a bank under a shared section (doors, typed shelves, a rod) gets the shared stack.
+    const bankShared = !zonesWanted && ((doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper));
+    const perBank = askedEach != null && bankSide === "both" && !upper && u.grid?.family !== "drawer";
+    if (perBank) {
+      const fit = drawerRowsThatFit(askedEach, (H - P) - (bottomY + P), bankShared);
       bankTotal = fit * 2;
       if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(frontLower) ?? `${askedEach} drawers on each side`, fit);
     }
-    // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
-    const zones = bankSide && doorsBuilt && !upper && !hangSection && !(bayN >= 2 && /\bbays?\b/.test(frontLower))
+    const zones = zonesWanted
       ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, bankTotal, bankSide, sideSpanLimit)
       : [];
     if (zones.length > 1) {
@@ -3112,12 +3116,12 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       yBottom: bottomY + P,
       yTop,
       depth: D,
-      count: u.drawersPerBank,
+      count: perBank ? bankTotal : u.drawersPerBank,
       width: W,
       shares: lowerShared || bank,
       atFoot: bank,
       rowIn: bank ? BANK_DRAWER_ROW_IN : undefined,
-      columns: u.grid?.family === "drawer" ? u.grid.cols : undefined,
+      columns: u.grid?.family === "drawer" ? u.grid.cols : perBank && (W - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN ? 2 : undefined,
     });
     panels.push(...sec.panels);
     drawerSectionY0 = sec.y0;

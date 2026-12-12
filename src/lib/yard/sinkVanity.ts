@@ -34,6 +34,21 @@ function zones(innerX: number, innerW: number, doorN: number, drawerN: number, p
     const banked = mixedFrontZones(innerX, innerW, doorN, drawerN, side ?? "both", spanLimit);
     if (banked.length > 1) return banked;
   }
+  // "N drawers on each side" with no doors: a bank at each end and the sink bay open between them.
+  if (drawerN >= 2 && doorN === 0 && side === "both") {
+    const gaps = 2 * P;
+    const bay = Math.min(innerW * 0.5, Math.max(14, innerW * 0.3));
+    const bankW = Math.round(Math.min(16, (innerW - gaps - bay) / 2) * 8) / 8;
+    if (bankW >= 11) {
+      const leftN = Math.ceil(drawerN / 2);
+      const midW = innerW - 2 * bankW - gaps;
+      return [
+        { x: innerX, w: bankW, doors: 0, drawers: leftN },
+        { x: innerX + bankW + P, w: midW, doors: 0, drawers: 0 },
+        { x: innerX + bankW + P + midW + P, w: bankW, doors: 0, drawers: drawerN - leftN },
+      ];
+    }
+  }
   if (drawerN > 0) {
     const bank = Math.min(16, Math.max(doorN > 0 ? 11 : 12, innerW * (doorN > 0 ? 0.38 : 0.4)));
     return [

@@ -642,10 +642,9 @@ export function i31(p: YardProject, prompt: string, plan: BuildPlan): Violation[
   const want = askedDrawerCount(lower, (c) => frontCols === c);
   // "N on each side" wants 2N once two banks are built. A height clamp note is that count.
   // One column (no banks) keeps the typed N, which is what that layout builds.
-  const per = perBankDrawerEach(lower);
-  const bankXs = new Set(boxes.map((b) => Math.round(b.position.x)));
-  const heightClamp = (p.notes ?? []).some((n) => /this height fits \d+ drawers? in each bank/i.test(n));
-  const countOk = boxes.length === want || (per != null && heightClamp && bankXs.size >= 2) || (per != null && bankXs.size < 2 && boxes.length === per);
+  // The clamp note names the count it built, and the model has to have exactly that many.
+  const clamped = [...(p.notes ?? []).join(" ").matchAll(/this height fits \d+ drawers? in each bank, so (\d+) drawers? (?:are|is) built/gi)].map((m) => Number(m[1]));
+  const countOk = boxes.length === want || (perBankDrawerEach(lower) != null && clamped.includes(boxes.length));
   if (want && !countOk && (typed ? true : boxes.length === 0)) out.push(`asks for ${typed ? want : "some"} drawer${want === 1 ? "" : "s"}, the model has ${boxes.length}`);
   // A hanging section (rod) keeps its own doors; the drawers get their own section.
   const hangs = p.panels.some((x) => /\bhanging rod\b|\bclothes rod\b/i.test(x.name));
