@@ -2,9 +2,7 @@
  * Specialty fitted carcase builders (bench, hung, beds, litter, …).
  */
 import { doorFaceAsk, doorHingeCount, doorLeaves, doorRise } from "./hingedLeaf";
-import { placedDoorOpening } from "./frontSections";
-import { shelvesThatFit } from "./hangingClearance";
-import { SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
+import { placedDoorOpening, placedDoorShelfYs } from "./frontSections";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { createId } from "@/lib/utils";
 import { typedAxisNumber, typedDepth } from "./typedAxis";
@@ -950,26 +948,12 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
   panels.push(panel("back", "Back", x0 + P, 0, 0, innerW, H, backT));
   panels.push(panel("bottom", "Bottom", x0 + P, 0, backT, innerW, P, box - backT));
   panels.push(panel("top", "Top", x0 + P, H - P, backT, innerW, P, box - backT));
-  const doorZone = fold ? null : placedDoorOpening(prompt, 0, H);
+  const placedZone = fold ? null : placedDoorOpening(prompt, 0, H);
+  const zoneYs = placedZone ? placedDoorShelfYs(placedZone, P, H - P, Math.max(1, shelfN), !!(u.shelfCount && u.shelfCount > 0)) : null;
+  const doorZone = zoneYs ? placedZone : null;
   if (!fold) {
-    if (doorZone) {
-      const n = Math.max(1, shelfN);
-      const at = (i: number, y: number) => panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, backT, innerW, P, face.shelfDepth));
-      const openYs = (y0: number, y1: number) => {
-        const room = y1 - y0;
-        const rest = Math.min(n - 1, shelvesThatFit(room, P, SHELF_CLEAR_FLOOR_IN));
-        if (rest <= 0 || room < P + 2) return [] as number[];
-        return Array.from({ length: rest }, (_, k) => y0 + (room * (k + 1)) / (rest + 1));
-      };
-      if (doorZone.place === "bottom") {
-        at(1, doorZone.y1);
-        openYs(doorZone.y1 + P, H - P).forEach((y, k) => at(k + 2, y));
-      } else {
-        const cap = doorZone.y0 - P;
-        const below = openYs(P, cap);
-        below.forEach((y, k) => at(k + 1, y));
-        at(below.length + 1, cap);
-      }
+    if (zoneYs) {
+      zoneYs.forEach((y, k) => panels.push(panel("shelf", `Shelf ${k + 1}`, x0 + P, y, backT, innerW, P, face.shelfDepth)));
     } else {
       const innerH = H - P * 2;
       for (let i = 1; i <= shelfN; i++) {
@@ -1039,7 +1023,7 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
         height: H,
         depth: D,
         doors: true,
-        shelfCount: fold ? 0 : shelfN,
+        shelfCount: fold ? 0 : zoneYs ? zoneYs.length : shelfN,
         drawersPerBank: undefined,
         rod: false,
         kneeW: undefined,

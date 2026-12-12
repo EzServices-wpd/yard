@@ -124,3 +124,54 @@ describe("lower and upper door zones", () => {
     assert.match((low.notes ?? []).join("\n"), /You asked for a door on the bottom/);
   });
 });
+
+describe("door zones keep usable openings (split-X)", () => {
+  const levels = (p: YardProject) => [...new Set(shelves(p).map((s) => Math.round(s.position.y * 8) / 8))].sort((a, b) => a - b);
+  const openings = (p: YardProject) => {
+    const hz = p.panels.filter((x) => ["shelf", "bottom", "top"].includes(x.type) && x.size.height < 1.6);
+    const ys = [...new Set(hz.map((x) => Math.round(x.position.y * 64) / 64))].sort((a, b) => a - b);
+    return ys.slice(1).map((y, k) => y - (ys[k] + 0.75));
+  };
+
+  it("a default shelf count never crushes the open part under the 7 inch shelf clear", () => {
+    const bad: string[] = [];
+    for (const q of [
+      "bookcase 36 wide 48 tall with doors on the bottom",
+      "bookcase 36 wide 48 tall with doors on top",
+      "bookcase 36 wide 42 tall with lower doors",
+      "pantry 36 wide 60 tall with lower doors",
+      "wall cabinet 30 wide 42 tall with lower doors",
+      "bookcase 36 wide 72 tall with 2 bottom doors",
+    ]) {
+      const p = generateFromPrompt(q);
+      honest(q, p);
+      const d = doors(p);
+      const partial = d.length && d.every((leaf) => leaf.size.height < p.overall.height - 6);
+      const tight = openings(p).filter((g) => g < 7 - 0.02 && g > 0.02);
+      if (partial && tight.length) bad.push(`${q}: ${tight.map((g) => g.toFixed(2)).join(",")}`);
+    }
+    assert.deepEqual(bad, []);
+  });
+
+  it("a short case or a hanging wardrobe keeps full-height doors and says so", () => {
+    for (const q of ["bookcase 36 wide 36 tall with 2 bottom doors", "credenza 36 wide 36 tall with doors on top", "wardrobe 36 wide 72 tall with lower doors", "wardrobe 36 wide 84 tall with doors on top"]) {
+      const p = generateFromPrompt(q);
+      honest(q, p);
+      const d = doors(p);
+      assert.ok(d.length >= 1, q);
+      assert.ok(d.every((leaf) => leaf.size.height > p.overall.height - 8), `${q} door ${d.map((leaf) => leaf.size.height).join(",")}`);
+      assert.match((p.notes ?? []).join("\n"), /You asked for .*full-height door/, q);
+    }
+  });
+
+  it("a typed shelf count that fits is kept, the rest going inside the closed part", () => {
+    for (const [q, n] of [["bookcase 36 wide 48 tall with 5 shelves and lower doors", 5], ["cabinet 36 wide 48 tall with 6 shelves and top doors", 6]] as [string, number][]) {
+      const p = generateFromPrompt(q);
+      honest(q, p);
+      assert.equal(levels(p).length, n, `${q} levels ${levels(p).join(",")}`);
+      assert.ok(!(p.notes ?? []).some((x) => /^You asked for \d+ shelves/.test(x)), q);
+      const d = doors(p);
+      assert.ok(d.every((leaf) => leaf.size.height <= 30.05), q);
+    }
+  });
+});

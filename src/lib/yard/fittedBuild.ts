@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, placedDoorOpening, seatDrawerBayWalls } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -3231,27 +3231,17 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   }
   // A door place with no drawers ("on the bottom", "lower doors", "on top") closes only that zone.
   // The shelf at the cut is the zone cap. The other shelves stay in the open part of the case.
-  const doorOnly =
-    doorsBuilt && !kneeDoorsDone && !hutchLowerDoors && !u.upperStart && !u.drawersPerBank
+  // A hanging rod needs the full height under it, so a wardrobe keeps full-height doors (the place note says so).
+  // So does a case too short to keep one opening at the shelf clear past the cap.
+  const placed =
+    doorsBuilt && !kneeDoorsDone && !hutchLowerDoors && !u.upperStart && !u.drawersPerBank && rodY == null
       ? placedDoorOpening(prompt, 0, H)
       : null;
-  if (doorOnly && shelves < 1) shelves = 1;
+  const zoneYs = placed ? placedDoorShelfYs(placed, zoneY0, shelfZone1, Math.max(1, shelves), countTyped) : null;
+  const doorOnly = zoneYs ? placed : null;
+  if (zoneYs && shelves < zoneYs.length) shelves = zoneYs.length;
   const shelfYs: number[] = (() => {
-    if (doorOnly) {
-      const n = Math.max(1, shelves);
-      const openYs = (y0: number, y1: number) => {
-        const room = y1 - y0;
-        const rest = Math.min(n - 1, shelvesThatFit(room, P, SHELF_CLEAR_FLOOR_IN));
-        if (rest <= 0 || room < P + 2) return [] as number[];
-        return Array.from({ length: rest }, (_, k) => y0 + (room * (k + 1)) / (rest + 1));
-      };
-      if (doorOnly.place === "bottom") {
-        const cap = doorOnly.y1;
-        return [cap, ...openYs(cap + P, shelfZone1)];
-      }
-      const cap = doorOnly.y0 - P;
-      return [...openYs(zoneY0, cap), cap];
-    }
+    if (zoneYs) return zoneYs;
     const y0 = zoneY0;
     const y1 = shelfZone1;
     // No room between the rod (or the floor) and the drawer section above: no shelf there.
