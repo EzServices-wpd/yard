@@ -111,8 +111,28 @@ function clauseCore(clause: string): string {
     .toLowerCase();
 }
 
+/**
+ * A component of the host, not a second product beside it.
+ * "mirror doors" / "glass doors" name the doors. "face frame" is the cabinet front.
+ * A shelf with a place ("open shelf at the bottom", "open shelf below", "shelf on top")
+ * is that piece's shelf. Bare "shelf", "open shelf" and "open shelves" stay products
+ * ("picture frame with a shelf", "coffee table with an open shelf", "nightstand with open shelves").
+ */
+function componentOfHost(core: string): boolean {
+  if (/^(?:[a-z]+\s+){0,2}face\s+frames?$/.test(core)) return true;
+  if (
+    /\bshel(?:f|ves)\b/.test(core) &&
+    /\b(?:below|above|beneath|underneath)\b|\b(?:at|on|under)\s+(?:the\s+)?(?:bottom|top|base)\b/.test(core)
+  ) {
+    return true;
+  }
+  const head = core.split(/\s+/).pop() ?? "";
+  return /^(?:doors?|drawers?)$/.test(head) && core !== head;
+}
+
 function partNotProduct(core: string): boolean {
   if (FEATURE.has(core)) return true;
+  if (componentOfHost(core)) return true;
   if (/\bknee(?:\s*space)?\b/.test(core) && !/\b(?:desk|bench|vanity|table)\b/.test(core)) return true;
   // "two shelves", "one lower shelf", "four hooks" belong to the host.
   // Bare "shelf" does not — "picture frame with a shelf" is two products.
@@ -151,6 +171,16 @@ function card1Text(prompt: string): string {
     if (/^ (?:wide|tall|deep)\b/.test(s.slice(l.end))) s = s.slice(0, l.start) + String(Math.round(l.inches * 10000) / 10000) + s.slice(l.end);
   }
   return s;
+}
+
+/** A clause that names a part of the host ("1 drawer on top", "2 doors") and not its own product. */
+function hostFeatureClause(clause: string): boolean {
+  if (stemOf(clause)) return false;
+  const core = clauseCore(clause);
+  if (!core) return false;
+  if (partNotProduct(core)) return true;
+  const head = core.replace(/\s+(?:on|at|in)\s+(?:the\s+)?(?:top|bottom|left|right|front|back|side)$/, "").split(/\s+/).pop() ?? "";
+  return FEATURE.has(head);
 }
 
 function stemOf(clause: string): string | null {
@@ -313,7 +343,12 @@ export function composeProducts(
   const found = clauses
     .map((clause) => ({ clause, stem: stemOf(clause) }))
     .filter((c): c is { clause: string; stem: string } => !!c.stem);
-  const kept = found.filter((c) => !accessory(c.stem, found.filter((o) => o !== c).map((o) => o.stem)));
+  // "open shelf and 1 drawer" describes one piece. A lone "open shelf" / "a shelf" / "1 shelf"
+  // stays a second product, which is what "coffee table with an open shelf" and
+  // "desk with 2 doors and 1 shelf" already build.
+  const featureBeside = clauses.some(hostFeatureClause);
+  const products = found.filter((c) => !(featureBeside && c.stem === "Shelf" && clauseCore(c.clause) === "open shelf"));
+  const kept = products.filter((c) => !accessory(c.stem, products.filter((o) => o !== c).map((o) => o.stem)));
   if (kept.length < 2) return null;
   // Class F (row 570, card 1): "host with 1 shelf / an open shelf" builds the host with its own shelf, not a second
   // Shelf product. Only the whole-prompt form above; everything else keeps the release build.

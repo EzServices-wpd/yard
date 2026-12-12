@@ -12,7 +12,7 @@ import { NUM, readCount } from "./countWords";
 import { layoutDrawerCount, withGridAsCount } from "./countGrid";
 import { headerShelfCount, shelfLineCount } from "./shelfSpan";
 
-export type TypedFeature = "doors" | "drawers" | "lid" | "casters" | "shelves" | "rods" | "double hang" | "pull-outs";
+export type TypedFeature = "doors" | "drawers" | "lid" | "casters" | "shelves" | "rods" | "double hang" | "pull-outs" | "mirror doors" | "face frame";
 /** The nouns a feature word can be. A build titled by one of these when the typed head noun is not one picked the wrong family. */
 export const FEATURE_NOUN = /^(?:doors?|drawers?|lids?|wheels?|casters?|castors?|shel(?:f|ves))$/;
 
@@ -25,6 +25,9 @@ const WORDS: Record<TypedFeature, RegExp> = {
   rods: /\b(?:(?:hanging|clothes|closet)\s+)?rods?\b/,
   "double hang": /\bdouble[\s-]*(?:hang(?:ing)?|rods?)\b/,
   "pull-outs": /\b(?:pull|slide|roll)[\s-]*outs?(?:\s+(?:shel(?:f|ves)|drawers?|trays?|baskets?|bins?))?\b/,
+  // The door finish, not a second Mirror. A bare "with a mirror" is not this phrase.
+  "mirror doors": /\bmirror(?:ed)?\s+doors?\b/,
+  "face frame": /\bface\s+frames?\b/,
 };
 const NEGATED = (w: string) => new RegExp(`\\b(?:no|without|w/o|minus)\\s+(?:a\\s+|any\\s+)?(?:[a-z]+\\s+)?${w}`);
 
@@ -144,6 +147,8 @@ export function featureBuilt(p: YardProject, f: TypedFeature): boolean {
   if (f === "casters" && p.panels.some(isCasterPart)) return true;
   if (f === "drawers" && p.panels.some((x) => !!(x as { drawerPart?: string }).drawerPart)) return true;
   if (f === "doors" && p.kind !== "opening" && p.panels.some((x) => x.type === "door")) return true;
+  // Mirror glass set in a door counts. A plain door does not.
+  if (f === "mirror doors") return p.panels.some((x) => x.type === "mirror" || /mirror glass/i.test(x.name));
   return WORDS[f].test(partText(p).toLowerCase());
 }
 
