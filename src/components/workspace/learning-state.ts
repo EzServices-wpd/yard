@@ -15,3 +15,8 @@ export function isLearning(p: Pick<YardProject, "displayOnly" | "notes">): boole
 export function workspacePending(o: { building: boolean; grokBusy: boolean; initialPrompt?: string; ready: boolean; learning: boolean }): boolean {
   return !o.learning && (o.building || o.grokBusy || (Boolean(o.initialPrompt?.trim()) && !o.ready));
 }
+
+/** The overlay still names a learning block the user has already pressed a new prompt over: hide it until the new build lands. */
+export function overlaySuperseded(project: unknown, pressedOver: unknown, promptDirty: boolean): boolean {
+  return promptDirty && project === pressedOver;
+}
