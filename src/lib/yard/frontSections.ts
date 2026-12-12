@@ -5,6 +5,7 @@ import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
 import { countGrid, frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
 import { closetShelfClearIn, SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
 import { typedHeadNoun } from "./headNoun";
+import { perBankDrawerEach } from "./fittedShared";
 
 /**
  * Front sections (class F17 doors-drawers, 10-17). A carcase's front is split into sections, and each section owns its
@@ -47,6 +48,8 @@ export function drawerBankSide(text: string): BankSide | null {
   if (!/\bdrawers?\b/.test(lower)) return null;
   if (/\bdrawers?\s+(?:on|to|at)\s+(?:both|either|each)\s+sides?\b/.test(lower)) return "both";
   if (/\b(?:both|either|each)\s+sides?\s+(?:have|with)\s+(?:the\s+)?drawers?\b/.test(lower)) return "both";
+  // "3 drawers per side" / "4 drawers a side" are banks on both sides. The count is per bank, not a total to split.
+  if (/\bdrawers?\s+(?:per|a|each|either)\s+side\b/.test(lower)) return "both";
   const right = /\bdrawers?\s+(?:on|to|at)\s+the\s+right(?:\s+side)?\b|\bright[\s-]+side\s+drawers?\b/.test(lower);
   const left = /\bdrawers?\s+(?:on|to|at)\s+the\s+left(?:\s+side)?\b|\bleft[\s-]+side\s+drawers?\b/.test(lower);
   if (right && left) return "both";
@@ -123,9 +126,41 @@ export const asksDrawers = (lower: string) => /\bdrawers?\b/.test(lower) && !isN
 export const asksDoors = (lower: string) => /\bdoors?\b/.test(lower) && !isNoDoorsPrompt(lower);
 
 const WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-/** The drawer count the ask names: "3 drawers", "two drawers", "a drawer"; bare "drawers" is two, "drawer" one. */
+
+export { perBankDrawerEach, perBankDrawerPhrase } from "./fittedShared";
+
+/** The shortest drawer box shopPlural.drawerBoxFromOpening will cut. Under this, the 1/8" gaps crush. */
+const DRAWER_BOX_FLOOR_IN = 3;
+
+/**
+ * How many of `count` stacked drawers fit in `clear` inches with each box at least 3" before the 1/8" gap.
+ * A shared section (doors under the bank) uses the same height drawerSection gives a shared stack.
+ * At least one drawer is kept so the ask is never dropped to none.
+ */
+export function drawerRowsThatFit(count: number, clear: number, shares = false): number {
+  let n = Math.max(1, Math.round(count));
+  if (!(clear > 0.125)) return n;
+  const rawBox = (k: number) => {
+    const sec = shares ? Math.min(clear / 2, k * SHARED_DRAWER_ROW_IN) : clear;
+    return sec / k - 0.125;
+  };
+  while (n > 1 && rawBox(n) < DRAWER_BOX_FLOOR_IN - 1e-6) n -= 1;
+  return n;
+}
+
+/** The clamp note. It quotes the ask, so a count checker does not also say the built total was the ask. */
+export function sideBankHeightNote(phrase: string, fit: number): string {
+  const built = fit * 2;
+  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
+  return `You asked for ${phrase}. This height fits ${word(fit)} in each bank, so ${word(built)} are built.`;
+}
+
+/** The drawer count the ask names: "3 drawers", "two drawers", "a drawer"; bare "drawers" is two, "drawer" one.
+ * "N drawers on each side" is N per bank, so the total is 2N. */
 export function askedDrawerCount(lower: string, fits?: (cols: number, rows: number) => boolean): number {
   if (!asksDrawers(lower)) return 0;
+  const each = perBankDrawerEach(lower);
+  if (each != null) return each * 2;
   const grid = layoutDrawerCount(lower, fits);
   if (grid != null) return grid;
   const m = lower.match(/\b(\d+|an?|one|single|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+)?drawers?\b/);

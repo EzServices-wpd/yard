@@ -10,6 +10,7 @@ import { ROLLING, isCasterPart } from "./casterParts";
 import { isClothesRodPrompt, rodsAsked } from "./hangingClearance";
 import { NUM, readCount } from "./countWords";
 import { layoutDrawerCount, withGridAsCount } from "./countGrid";
+import { perBankDrawerEach, perBankDrawerPhrase } from "./frontSections";
 import { headerShelfCount, shelfLineCount } from "./shelfSpan";
 
 export type TypedFeature = "doors" | "drawers" | "lid" | "casters" | "shelves" | "rods" | "double hang" | "pull-outs" | "mirror doors" | "face frame";
@@ -86,7 +87,13 @@ function readCounts(prompt: string): Partial<Record<TypedFeature, [number, strin
   const lower = withGridAsCount(prompt.toLowerCase());
   const out: Partial<Record<TypedFeature, [number, string]>> = {};
   const gridDrawers = layoutDrawerCount(prompt);
+  // "4 drawers on each side" is 4 in each bank (8). The phrase is what a mismatch note quotes.
+  const eachBank = perBankDrawerEach(prompt);
   for (const f of COUNTED) {
+    if (f === "drawers" && eachBank != null) {
+      out[f] = [eachBank * 2, perBankDrawerPhrase(prompt) ?? `${eachBank} drawers`];
+      continue;
+    }
     if (f === "drawers" && gridDrawers != null) {
       out[f] = [gridDrawers, `${gridDrawers} drawers`];
       continue;
