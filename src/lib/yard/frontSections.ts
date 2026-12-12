@@ -2,7 +2,7 @@ import type { Panel } from "./types";
 import { frontCue } from "./cueRules";
 import { createId } from "@/lib/utils";
 import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
-import { layoutDrawerCount, typedLayout } from "./countGrid";
+import { frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
 import { typedHeadNoun } from "./headNoun";
 
 /**
@@ -153,7 +153,9 @@ export function ignoredLayoutNote(
 ): string | null {
   const layout = typedLayout(prompt);
   if (!layout) return null;
-  const head = typedHeadNoun(prompt) ?? "build";
+  const noun = typedHeadNoun(prompt);
+  // "chest of drawers" heads on "drawers": never call the case a drawer or a door.
+  const head = noun && !/^(?:drawers?|doors?)$/.test(noun) ? noun : "build";
   const say = (built: number) => `You asked for ${layout.words}; this ${head} has ${built || "none"}.`;
   if (layout.family === "drawer" && (layout.cols != null || layout.rows != null)) {
     const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
@@ -204,7 +206,7 @@ export type DrawerSection = {
  * (the bottom's top face). It fills the carcase when nothing else shares the front; otherwise it takes a sensible
  * height at the top and sits on its own floor, so the doors or shelves below have their own opening.
  */
-export function drawerSection(o: { x0: number; innerW: number; yBottom: number; yTop: number; depth: number; count: number; width: number; shares: boolean; rowIn?: number; atFoot?: boolean; columns?: number }): DrawerSection {
+export function drawerSection(o: { x0: number; innerW: number; yBottom: number; yTop: number; depth: number; count: number; width: number; shares: boolean; rowIn?: number; atFoot?: boolean; columns?: number; serial?: { n: number } }): DrawerSection {
   const fromPrompt = o.columns == null ? layoutColumns({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }) : 0;
   const forced = o.columns != null && o.columns >= 1 ? Math.max(1, Math.min(o.count, Math.round(o.columns))) : fromPrompt;
   const columns = forced ? splitCount(o.count, forced) : drawerColumns(o.count, o.width);
@@ -231,10 +233,11 @@ export function drawerSection(o: { x0: number; innerW: number; yBottom: number; 
     for (let i = 0; i < m; i++) {
       // Side-mount slides take 1/2" a side; wood runners a 1/16" a side.
       const box = { boxW: r8(colW - (runners ? 0.125 : 1)), boxH: r8(rowH - 0.125), frontW: r8(colW - (runners ? 0.0625 : 0.25)) };
+      const serialN = o.serial ? ++o.serial.n : 0;
       const one = o.count === 1;
       const word = COLUMN_WORD(k, cols);
-      const boxName = one ? "Drawer" : `${word}${word ? "drawer" : "Drawer"} ${i + 1}`;
-      const frontName = one ? "Drawer front" : `${word}${word ? "drawer" : "Drawer"} front ${i + 1}`;
+      const boxName = serialN ? `Drawer ${serialN}` : one ? "Drawer" : `${word}${word ? "drawer" : "Drawer"} ${i + 1}`;
+      const frontName = serialN ? `Drawer front ${serialN}` : one ? "Drawer front" : `${word}${word ? "drawer" : "Drawer"} front ${i + 1}`;
       const y = y0 + i * rowH;
       const z = o.depth - boxD;
       panels.push(panel("drawer", boxName, cx + (colW - box.boxW) / 2, y, z, box.boxW, box.boxH, boxD));
@@ -242,4 +245,280 @@ export function drawerSection(o: { x0: number; innerW: number; yBottom: number; 
     }
   });
   return { panels, y0, belowTop: o.shares && !foot ? y0 - P : null, aboveBottom: foot ? y0 + secH + P : null, columns };
+}
+
+/** A full-height bay wall stops at a drawer-row floor or cap instead of running through it. */
+export function seatDrawerBayWalls(panels: Panel[]): void {
+  const crosses = (a: Panel, b: Panel) =>
+    Math.min(a.position.x + a.size.width, b.position.x + b.size.width) - Math.max(a.position.x, b.position.x) > 0.05 &&
+    Math.min(a.position.y + a.size.height, b.position.y + b.size.height) - Math.max(a.position.y, b.position.y) > 0.05 &&
+    Math.min(a.position.z + a.size.depth, b.position.z + b.size.depth) - Math.max(a.position.z, b.position.z) > 0.05;
+  const floors = panels.filter((p) => p.name === "Drawer bay bottom");
+  const caps = panels.filter((p) => p.name === "Drawer bay top");
+  for (const div of panels) {
+    if (div.type !== "divider" || /drawer bay divider/i.test(div.name)) continue;
+    for (const floor of floors) {
+      if (!crosses(div, floor)) continue;
+      const end = floor.position.y;
+      if (div.position.y < end - 0.05 && div.position.y + div.size.height > end + 0.05) {
+        div.size = { ...div.size, height: Math.max(0.5, end - div.position.y) };
+      }
+    }
+    for (const cap of caps) {
+      if (!crosses(div, cap)) continue;
+      const start = cap.position.y + cap.size.height;
+      const divTop = div.position.y + div.size.height;
+      if (div.position.y < start - 0.05 && divTop > start + 0.05) {
+        div.size = { ...div.size, height: Math.max(0.5, divTop - start) };
+        div.position = { ...div.position, y: start };
+      }
+    }
+  }
+  // A wall that still runs through a drawer (a stacked lower band has no cap to stop on) comes out:
+  // that band's own drawer dividers carry the floor above it.
+  const drawerParts = panels.filter((p) => p.type === "drawer");
+  for (let i = panels.length - 1; i >= 0; i--) {
+    const div = panels[i];
+    if (div.type !== "divider" || /drawer bay divider/i.test(div.name)) continue;
+    if (drawerParts.some((d) => crosses(div, d))) panels.splice(i, 1);
+  }
+}
+
+export type BandedDrawers = {
+  panels: Panel[];
+  y0: number | null;
+  belowTop: number | null;
+  aboveBottom: number | null;
+  /** Drawers occupy the whole front, so doors and shelves have no opening of their own. */
+  fills: boolean;
+  /** Door leaves belong above the drawer band. */
+  doorsAbove: boolean;
+};
+
+function fittingCols(count: number, box: SectionBox, want: number): number | null {
+  for (let c = Math.min(count, Math.max(1, want)); c >= 1; c--) {
+    if (columnsFit({ ...box, count }, c)) return c;
+  }
+  return null;
+}
+
+function chooseCols(band: { row: boolean; cols?: number }, count: number, box: SectionBox): number {
+  const want = band.cols ?? (band.row ? count : drawerColumns(count, box.width).length);
+  return fittingCols(count, box, want) ?? 1;
+}
+
+function bandCount(band: FrontBand, other: FrontBand | undefined, fallback: number): number {
+  if (band.count != null) return band.count;
+  if (other?.count != null && fallback > other.count) return fallback - other.count;
+  return Math.max(1, fallback);
+}
+
+/**
+ * Drawer bands a vertical place names, or null when the prompt names none.
+ * A top row sits under the top on its own floor. A bottom row sits on the carcase bottom under its own cap.
+ * Two bands stack: the top row on its floor, and the lower drawers in the opening under that floor.
+ */
+export function bandedDrawers(o: {
+  prompt: string;
+  x0: number;
+  innerW: number;
+  width: number;
+  depth: number;
+  yBottom: number;
+  yTop: number;
+  fallbackCount: number;
+  doors: boolean;
+}): BandedDrawers | null {
+  const bands = frontBands(o.prompt);
+  if (!bands) return null;
+  const drawers = bands.filter((b) => b.kind === "drawer");
+  const top = drawers.find((b) => b.place === "top");
+  const bot = drawers.find((b) => b.place === "bottom");
+  if (!top && !bot) return null;
+  const doorTop = bands.some((b) => b.kind === "door" && b.place === "top");
+  const span = (count: number, yBottom: number, yTop: number, shares: boolean, rowIn?: number): SectionBox => ({
+    count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom, yTop, shares, rowIn,
+  });
+  const place = (count: number, yBottom: number, yTop: number, shares: boolean, columns: number, atFoot: boolean, serial?: { n: number }, rowIn?: number) =>
+    drawerSection({
+      x0: o.x0, innerW: o.innerW, yBottom, yTop, depth: o.depth, count, width: o.width, shares, rowIn, atFoot, columns, serial,
+    });
+
+  if (top && bot) {
+    const topN = bandCount(top, bot, o.fallbackCount);
+    const botN = bandCount(bot, top, o.fallbackCount);
+    const serial = { n: 0 };
+    const topCols = chooseCols(top, topN, span(topN, o.yBottom, o.yTop, true, SHARED_DRAWER_ROW_IN));
+    const topSec = place(topN, o.yBottom, o.yTop, true, topCols, false, serial, SHARED_DRAWER_ROW_IN);
+    const yTop = topSec.belowTop ?? o.yTop;
+    // Fill the opening under the top row when every front stays a real drawer. A wide case cannot
+    // hold a full-width stack, so the lower count becomes one row at the foot, no wider than one column.
+    const fillCols = bot.row ? null : fittingCols(botN, span(botN, o.yBottom, yTop, false), bot.cols ?? drawerColumns(botN, o.width).length);
+    const botSec = fillCols != null
+      ? place(botN, o.yBottom, yTop, false, fillCols, false, serial)
+      : place(botN, o.yBottom, yTop, true, fittingCols(botN, span(botN, o.yBottom, yTop, true, DRAWER_ROW_MAX_IN), botN) ?? chooseCols(bot, botN, span(botN, o.yBottom, yTop, true, DRAWER_ROW_MAX_IN)), true, serial, DRAWER_ROW_MAX_IN);
+    return { panels: [...topSec.panels, ...botSec.panels], y0: topSec.y0, belowTop: null, aboveBottom: null, fills: true, doorsAbove: false };
+  }
+
+  if (top) {
+    const n = bandCount(top, undefined, o.fallbackCount);
+    const shares = top.row || o.doors || drawersTooTallToFill(n, o.width, o.yTop - o.yBottom);
+    const cols = chooseCols(top, n, span(n, o.yBottom, o.yTop, shares));
+    const sec = place(n, o.yBottom, o.yTop, shares, cols, false);
+    return { panels: sec.panels, y0: sec.y0, belowTop: sec.belowTop, aboveBottom: null, fills: sec.belowTop == null, doorsAbove: false };
+  }
+
+  const n = bandCount(bot!, undefined, o.fallbackCount);
+  const cols = chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
+  const sec = place(n, o.yBottom, o.yTop, true, cols, true);
+  return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: o.doors || doorTop };
+}
+
+function frontRows(panels: { name: string; position: { y: number } }[]): { y: number; n: number }[] {
+  const map = new Map<number, number>();
+  for (const f of panels) {
+    const y = Math.round(f.position.y * 2) / 2;
+    map.set(y, (map.get(y) ?? 0) + 1);
+  }
+  return [...map.entries()].map(([y, n]) => ({ y, n })).sort((a, b) => a.y - b.y);
+}
+
+/** True when every drawer front is above every door, false when below, null when they share a height or one is missing. */
+function drawersAboveDoors(fronts: { position: { y: number }; size: { height: number } }[], doors: { position: { y: number }; size: { height: number } }[]): boolean | null {
+  if (!fronts.length || !doors.length) return null;
+  const lowF = Math.min(...fronts.map((f) => f.position.y));
+  const highF = Math.max(...fronts.map((f) => f.position.y + f.size.height));
+  const lowD = Math.min(...doors.map((d) => d.position.y));
+  const highD = Math.max(...doors.map((d) => d.position.y + d.size.height));
+  if (lowF >= highD - 0.6) return true;
+  if (lowD >= highF - 0.6) return false;
+  return null;
+}
+
+function caseEdges(project: { panels: { type: string; name: string; position: { y: number }; size: { height: number } }[] }): { top?: number; bottom: number } {
+  const tops = project.panels.filter((p) => p.type === "top" || p.type === "counter");
+  const bottoms = project.panels.filter((p) => p.type === "bottom");
+  const top = tops.length ? Math.max(...tops.map((p) => p.position.y)) : undefined;
+  const bottom = bottoms.length ? Math.min(...bottoms.map((p) => p.position.y + p.size.height)) : 0;
+  return { top, bottom };
+}
+
+function bandsHonored(
+  project: { panels: { type: string; name: string; position: { x: number; y: number }; size: { height: number } }[] },
+  bands: FrontBand[],
+): boolean {
+  const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
+  const doors = project.panels.filter((x) => x.type === "door");
+  const hasDrawerBand = bands.some((b) => b.kind === "drawer");
+  // "2 rows of 3 drawers below": that band's own fronts keep the typed rows and columns.
+  const gridOk = (b: FrontBand) => {
+    if (b.rows == null && b.cols == null) return true;
+    const all = frontRows(fronts);
+    const hiY = all.length ? all[all.length - 1].y : null;
+    const split = bands.filter((x) => x.kind === "drawer").length > 1 && hiY != null;
+    const own = split ? fronts.filter((f) => (Math.round(f.position.y * 2) / 2 === hiY) === (b.place === "top")) : fronts;
+    const nRows = frontRows(own).length;
+    const nCols = new Set(own.map((f) => Math.round(f.position.x))).size;
+    return (b.rows == null || nRows === b.rows) && (b.cols == null || nCols === b.cols);
+  };
+  if (!bands.every(gridOk)) return false;
+  // Drawers "below" / "underneath" with nothing else placed hang under the top: any drawer honors it.
+  // Drawers "below" in a build that also has doors still have to sit under those doors.
+  if (bands.every((b) => b.relative && b.kind === "drawer") && !doors.length) {
+    return fronts.length > 0 && bands.every((b) => b.count == null || fronts.length === b.count);
+  }
+  if (!hasDrawerBand) {
+    // Door rows alone: the doors stop short of the other end of the case.
+    if (!doors.length) return false;
+    const e = caseEdges(project);
+    const lowD = Math.min(...doors.map((d) => d.position.y));
+    const highD = Math.max(...doors.map((d) => d.position.y + d.size.height));
+    const doorTop = bands.some((b) => b.place === "top");
+    const doorBot = bands.some((b) => b.place === "bottom");
+    if (doorTop && doorBot) return false;
+    if (doorBot && !(e.top != null && e.top - highD > 3)) return false;
+    if (doorTop && !(lowD - e.bottom > 3)) return false;
+    return true;
+  }
+  if (!fronts.length) return false;
+  const rows = frontRows(fronts);
+  const drawers = bands.filter((b) => b.kind === "drawer");
+  const top = drawers.find((b) => b.place === "top");
+  const bot = drawers.find((b) => b.place === "bottom");
+  const doorTop = bands.some((b) => b.kind === "door" && b.place === "top");
+  const doorBot = bands.some((b) => b.kind === "door" && b.place === "bottom");
+  const above = drawersAboveDoors(fronts, doors);
+  const edge = caseEdges(project);
+  const lowY = Math.min(...fronts.map((f) => f.position.y));
+  const highY = Math.max(...fronts.map((f) => f.position.y + f.size.height));
+  const gapBelow = lowY - edge.bottom > 3;
+  const gapAbove = edge.top != null && edge.top - highY > 3;
+  const reachesTop = edge.top != null && edge.top - highY < 2.5;
+
+  if (doorBot || doorTop) {
+    if (!doors.length) return false;
+  }
+  if ((doorBot || (top && !bot && doors.length)) && above !== true) return false;
+  if ((doorTop || (bot && !top && doors.length)) && above !== false) return false;
+
+  if (top?.row) {
+    const hi = rows[rows.length - 1];
+    if (!hi) return false;
+    if (top.count != null && hi.n !== top.count) return false;
+    if (!bot && rows.length !== 1) return false;
+    if (!bot && !doors.length && !gapBelow) return false;
+    if (!bot && !reachesTop) return false;
+  }
+  if (bot?.row && !top) {
+    if (rows.length !== 1) return false;
+    if (bot.count != null && rows[0].n !== bot.count) return false;
+    if (!doors.length && !gapAbove) return false;
+  }
+  if (top && bot) {
+    if (top.count != null && bot.count != null && fronts.length !== top.count + bot.count) return false;
+    if (top.count != null && rows[rows.length - 1]?.n !== top.count && top.row) return false;
+    if (bot.count != null && fronts.length - (top.row ? rows[rows.length - 1]?.n ?? 0 : 0) !== bot.count && top.row) return false;
+  }
+  if (top && !top.row && !bot) {
+    if (top.count != null && fronts.length !== top.count) return false;
+    if (!reachesTop) return false;
+  }
+  if (bot && !bot.row && !top) {
+    if (bot.count != null && fronts.length !== bot.count) return false;
+    if (!gapAbove && !doors.length) return false;
+  }
+  return true;
+}
+
+function describeFront(project: { panels: { type: string; name: string; position: { x: number; y: number }; size: { height: number } }[] }): string {
+  const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
+  const doors = project.panels.filter((x) => x.type === "door");
+  const cols = new Set(fronts.map((f) => Math.round(f.position.x))).size;
+  const rows = frontRows(fronts).length;
+  const above = drawersAboveDoors(fronts, doors);
+  const where = above === true ? " above the doors" : above === false ? " below the doors" : doors.length && fronts.length ? " beside the doors" : "";
+  const drawers = fronts.length
+    ? `${fronts.length} drawer${fronts.length === 1 ? "" : "s"} in ${cols} column${cols === 1 ? "" : "s"} and ${rows} row${rows === 1 ? "" : "s"}${where}`
+    : "no drawers";
+  const e = caseEdges(project);
+  const full = doors.length > 0 && e.top != null && doors.every((d) => d.position.y - e.bottom < 3 && e.top! - (d.position.y + d.size.height) < 3);
+  const leaves = doors.length ? `${doors.length}${full ? " full-height" : ""} door${doors.length === 1 ? "" : "s"}` : "no doors";
+  return `${drawers} and ${leaves}`;
+}
+
+/**
+ * What the build did instead of a drawer/door place ("across the top", "below", "bottom row").
+ * Null when the front follows those bands, or the prompt names none.
+ */
+export function ignoredBandNote(
+  project: { panels: { type: string; name: string; position: { x: number; y: number }; size: { height: number } }[] },
+  prompt: string,
+): string | null {
+  const bands = frontBands(prompt);
+  if (!bands) return null;
+  if (bandsHonored(project, bands)) return null;
+  const noun = typedHeadNoun(prompt);
+  // "chest of drawers" heads on "drawers": never call the case a drawer or a door.
+  const head = noun && !/^(?:drawers?|doors?)$/.test(noun) ? noun : "build";
+  return `You asked for ${bands.map((b) => b.words).join(" and ")}; this ${head} has ${describeFront(project)}.`;
 }
