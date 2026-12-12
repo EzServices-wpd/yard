@@ -31,7 +31,8 @@ import { binderBom, buyCatalogWays, countSlipFittings, effectiveJoin, screwBoxUn
 import { applyOpenPipeFrame, openPipeDeal, openSplitAgrees } from "./openPipeJoints";
 import { withSocketCuts } from "./socketTakeoff";
 import { isSeatedPipeFrame, withoutFalsePlacement } from "./pipeRackFrame";
-import { applyShopJoin, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { applyShopJoin, faceScrewInches, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { stockScope } from "./partBoundStock";
 import { spaceCutStep } from "./spaceCuts";
 import { windowBom, windowCuts, windowIssues, windowSteps } from "./windows";
 import { loadIssues, panelBomLines } from "./function";
@@ -458,6 +459,13 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
   const unplaced = counted.unplaced;
   // Two sheet stocks in the nest (a stand's 1/2" skirt and 3/4" top): one Buy row per stock and size, each with its own sheets.
   const sheetStocks = nestSheetsByStock(nest.sheets);
+  const partSheetKeys = new Set(
+    project.panels
+      .map((p) => p.materialId)
+      .filter((id): id is string => !!id && /^plywood-/.test(id) && stockScope(project.prompt ?? "", id) === "parts")
+      .map((id) => id.replace(/-\d+x\d+$/, "")),
+  );
+  const sheetsOn8 = (key: string) => sheetStocks.filter((g) => g.stock === key).reduce((s, g) => s + g.on8, 0);
   // Every stock needs its own catalog sheet in each size it is laid out on (there is no 1/2" 4×10), else the single-row path.
   // Ezra approved this for the selling-stand family only (PR #163); other two-stock layouts keep the single-row path until approved.
   const mixedStock = realObjectKind(project.typedPrompt ?? project.prompt ?? "") === "stand" && sheetStocks.length > 1 && sheetStocks.every((g) => getCatalogItem(`${g.stock}-4x8`) && (!g.on10 || getCatalogItem(`${g.stock}-4x10`)));
@@ -685,9 +693,10 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     } else if (mixedStock && !isNamedLumberPrimary) {
       bom.push(...stockRows("4x8", tail8));
     } else {
+      const partSheets = [...partSheetKeys].reduce((s, key) => s + sheetsOn8(key), 0);
       const n = isNamedLumberPrimary
         ? honestBuyWoodQty(structuralQty)
-        : nestSheetQty;
+        : Math.max(0, nestSheetQty - (mixedStock ? 0 : partSheets));
       // Named-species primary bind (board densify): Buy lead speaks densifyLabel.
       // The nest line buys the sheet the parts are nested on (a 2×2 frame's deck is plywood, not 2×2).
       const nestStock =
@@ -698,7 +707,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       const sheetName = isNamedLumberPrimary
         ? namedStockDisplayName(project.prompt ?? "", sheet ?? namedLumber!)
         : (buySheet?.name ?? '3/4" plywood 4x8');
-      bom.push({
+      if (n > 0) bom.push({
         name: sheetName,
         quantity: n,
         unit: isNamedLumberPrimary
@@ -725,6 +734,23 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       });
     }
   }
+  if (partSheetKeys.size && !mixedStock) {
+    for (const key of partSheetKeys) {
+      const count = sheetsOn8(key);
+      const item = getCatalogItem(`${key}-4x8`);
+      if (!count || !item || bom.some((b) => b.catalogId === item.id)) continue;
+      const parts = project.panels.filter((p) => p.materialId === item.id);
+      bom.push({
+        name: item.name,
+        quantity: count,
+        unit: count === 1 ? "sheet" : "sheets",
+        catalogId: item.id,
+        searchQuery: item.searchQuery ?? item.name,
+        estimatedCost: (item.unitCostUsd ?? 42) * count,
+        notes: `From nest · ${count} sheet${count === 1 ? "" : "s"} · 1/8" kerf. ${parts.length} part${parts.length === 1 ? "" : "s"} (${[...new Set(parts.map((p) => p.name.replace(/\s*\d+$/, "")))].join(", ")}).`,
+      });
+    }
+  }
   const solidNamedBuy =
     project.primaryMaterialId === CATALOG_LUMBER_BIND &&
     !!namedLumber &&
@@ -743,8 +769,10 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       boardsBought.add(id);
       const plan = planSolidBoards(lines.map((c) => ({ name: c.name, lengthIn: c.lengthIn, widthIn: c.widthIn, qty: c.quantity })), item.dims.width ?? 3.5);
       const partsQty = lines.reduce((n, c) => n + c.quantity, 0);
+      const said = lines.every((c) => c.material && c.material === lines[0]?.material) ? lines[0]?.material ?? "" : "";
+      const label = /^[A-Z][a-z]+ \d+×\d+$/.test(said) ? said : item.name;
       bom.push({
-        name: item.name,
+        name: label,
         quantity: plan.boards,
         unit: plan.boards === 1 ? "board" : "boards",
         catalogId: id,
@@ -943,7 +971,42 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const joinScrews = cornerUnit
       ? cornerShelves * 4 + cornerWallPanelScrews
       : floating ? Math.max(8, project.panels.filter((p) => p.type === "shelf").length * 4) : Math.max(4, modelScrews.screws);
-    const screwLen = inchFrac(projectFaceScrewInches(project)).replace(" ", "-");
+    const projectLen = projectFaceScrewInches(project);
+    const byId = new Map(project.panels.map((p) => [p.id, p]));
+    const partLen = (id: string) => {
+      const p = byId.get(id);
+      if (!p || stockScope(project.prompt ?? "", p.materialId) !== "parts") return null;
+      const t = getCatalogItem(p.materialId)?.dims.thickness;
+      if (t == null) return null;
+      const len = faceScrewInches(t);
+      return Math.abs(len - projectLen) > 0.01 ? len : null;
+    };
+    const partScrews = new Map<number, number>();
+    let restScrews = 0;
+    for (const joint of buyJoints) {
+      const len = partLen(joint.a) ?? partLen(joint.b);
+      if (len != null) partScrews.set(len, (partScrews.get(len) ?? 0) + joint.screws);
+      else restScrews += joint.screws;
+    }
+    const pushScrews = (lenIn: number, count: number, note: string) => {
+      if (count <= 0) return;
+      const screwLen = inchFrac(lenIn).replace(" ", "-");
+      const boxes = Math.ceil(count / SCREWS_PER_BOX);
+      bom.push({
+        name: `#8 x ${screwLen}" wood screws`,
+        quantity: boxes,
+        unit: screwBoxUnit(boxes),
+        catalogId: "screws-8",
+        searchQuery: `#8 wood screws ${screwLen}`,
+        estimatedCost: 8,
+        notes: note,
+      });
+    };
+    if (partScrews.size && !cornerUnit && !floating) {
+      pushScrews(projectLen, Math.max(4, restScrews), modelScrews.screws >= 4 ? modelScrews.note : `${Math.max(4, restScrews)} screws for the few joints in the model.`);
+      for (const [len, count] of partScrews) pushScrews(len, count, `${count} screws for the part-bound sheet, at the screw length that sheet takes.`);
+    } else {
+    const screwLen = inchFrac(projectLen).replace(" ", "-");
     bom.push({
       name: `#8 x ${screwLen}" wood screws`,
       quantity: Math.ceil(joinScrews / SCREWS_PER_BOX),
@@ -963,6 +1026,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
           ? modelScrews.note
           : `${joinScrews} screws for the few joints in the model.`,
     });
+    }
   }
   // Drawer fronts are typed as rail with "Drawer front" names — slides count boxes only.
   const drawers = drawerBoxes(project.panels);

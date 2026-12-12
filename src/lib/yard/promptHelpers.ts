@@ -1,6 +1,6 @@
 import { UNIT_SIZES } from "./unitSizes";
 import { lumberNominalRe, stockSizeSource, stockSizeToken } from "./stockToken";
-import { boardScope } from "./partBoundStock";
+import { stockScope } from "./partBoundStock";
 import { checkParts } from "./partCeiling";
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
@@ -530,7 +530,9 @@ export function detectStructure(lower: string): StructureKind {
 export function hasExplicitStock(prompt: string): boolean {
   const item = detectMaterial(prompt);
   if (isWireStock(item)) return false;
-  if (item.category === "lumber" && item.formFactor === "board" && boardScope(prompt, item.id) !== "build") return false;
+  if ((item.category === "lumber" && item.formFactor === "board") || item.category === "sheet_goods" || item.formFactor === "sheet") {
+    if (stockScope(prompt, item.id) !== "build") return false;
+  }
   return true;
 }
 

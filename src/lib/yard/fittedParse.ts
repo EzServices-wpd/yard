@@ -37,6 +37,7 @@ import {
   typedOpeningStorageAxes, typedClassDefaultAxes, isClassDefaultDensifyPrompt, classDefaultDensifyTitle,
   classDefaultAssumedNotes, normalizeUserPrompt, spokenAxisInches, spokenDiameterInches, guidanceConfirmTalk,
 } from "./voiceHonesty";
+import { stockScope } from "./partBoundStock";
 import { namedStockFromPrompt } from "./weekendStockHonesty";
 import { detectMaterial, isWireStock } from "./promptHelpers";
 import { namedLumberFromPrompt } from "./namedLumberSpecies";
@@ -959,7 +960,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
                           : (clothesRodDefaultDepth(lower, program) ?? 16));
     if (trip.d == null) {
       const board = detectMaterial(prompt);
-      const face = snapToBoardFace(depth, board);
+      const face = stockScope(prompt, board.id) === "build" ? snapToBoardFace(depth, board) : null;
       if (face) {
         const size = board.name.match(/\d\s*[×x]\s*\d+/)?.[0].replace(/\s|x/g, (c) => (c === "x" ? "×" : "")) ?? board.name;
         const species = namedLumberFromPrompt(prompt)?.display;

@@ -54,7 +54,7 @@ import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk, stripSizeStamp } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
-import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, seatThickness, seatSwitchedThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, applyPartBoundStock, seatThickness, seatSwitchedThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
 import { peelStockThickness } from "./stockThicknessRead";
 import { notesNameRealStock } from "./noteRealStock";
@@ -68,6 +68,7 @@ import { landmarkTitle } from "./formLandmarks";
 import { pickPrimitive, looksLikeFallback, fallbackNote, primitiveNotes, primitivePrompt, isToyScaleBed, petSurfaceHeight, tidyNotes } from "./fallbackPrimitive";
 import { buildToyBedFrame } from "./toyBed";
 import type { BuildScale, CatalogItem, JoinMethod, Panel, StructureKind, YardInstance, YardProject } from "./types";
+import { stockScope, stockPhrases } from "./partBoundStock";
 import { detectStructure, detectMaterial, parseSize, toProject, defaultSizeFor, isWireStock, hasExplicitSize, stripLumberStock, hasExplicitStock } from "./promptHelpers";
 import { bodyStockClauses, CATALOG_LUMBER_BIND, namedLumberFromPrompt, promptTypedSheet, speciesBesideSheet } from "./namedLumberSpecies";
 import { pricedBoardId } from "./pricedStock";
@@ -146,6 +147,8 @@ function requestedStock(prompt: string, materialOverride?: string): CatalogItem 
   if (picked && !isWireStock(picked)) return picked;
   const named = detectMaterial(prompt);
   if (isWireStock(named)) return null;
+  // A species that only names one part ("oak plywood doors", "1 inch thick oak top") is not the carcase stock.
+  if (named.id === CATALOG_LUMBER_BIND && !namedLumberFromPrompt(prompt) && stockPhrases(prompt).some((p) => p.species)) return null;
   // "from plywood" already wins inside detectMaterial. A leading sheet word is the same ask.
   if (bodyStockClauses(prompt).length) return named;
   if (named.formFactor === "sheet" || named.category === "cardboard" || named.category === "sheet_goods") return named;
@@ -276,6 +279,8 @@ function finishHouse(
     next = recastPanelsAsStock(next, stock);
   } else if (kind === "board" && stock && next.primaryMaterialId !== stock.id) {
     next = applyExplicitBoardCarcase(next, stock);
+  } else if (kind === "sheet" && stock && stockScope(prompt, stock.id) === "parts") {
+    // The part pass cuts this sheet onto the named part. The carcase stays the default.
   } else if (kind === "sheet" && stock && (stock.id !== next.primaryMaterialId || stock.id !== "plywood-3-4-4x8")) {
     const already =
       stock.id === next.primaryMaterialId &&
@@ -836,7 +841,7 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   const stood0 = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
   const stoodHeld = args[1] && stood0.fitted ? formSpanStock(prompt, args[1]) : null;
   const stood = withShelfSpanSupports(withLegFrameBraces(stood0), prompt, stoodHeld ?? undefined, true);
-  const asked = applyTypedAsk(stood, prompt);
+  const asked = applyTypedAsk(applyPartBoundStock(stood), prompt);
   const done = withAxisOrderNote(
     withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(asked, args), prompt), prompt), prompt),
     args,
