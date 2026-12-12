@@ -69,3 +69,33 @@ test("a hinged door count on a narrow box is not treated as sliding doors", () =
   assert.doesNotMatch(notes, /sliding door/i);
   assert.doesNotMatch(notes, /10 1\/2/);
 });
+
+test("face words and pairs between the count and 'doors' are the same typed sliding count", () => {
+  const cases: [string, number][] = [
+    ["credenza 48 wide with 3 sliding glass doors", 3],
+    ["credenza 72 wide with 2 glass sliding doors", 2],
+    ["cabinet 72 wide with 2 slatted sliding doors", 2],
+    ["sideboard 72 wide with 4 frosted sliding doors", 4],
+    ["wardrobe 72 wide with 3 mirrored sliding doors", 3],
+    ["credenza 72 wide with a pair of sliding doors", 2],
+    ["wardrobe 72 wide with two pairs of sliding doors", 4],
+    ["credenza 72 wide with 2 bypass glass doors", 2],
+  ];
+  for (const [q, n] of cases) {
+    const p = generateFromPrompt(q);
+    const leaves = (p.panels ?? []).filter((x) => x.name === "Sliding door");
+    assert.equal(leaves.length, n, q);
+    assert.doesNotMatch((p.notes ?? []).join("\n"), FALSE_COUNT, q);
+  }
+  const { doors, notes } = build("credenza 24 wide with 4 sliding glass doors");
+  assert.equal(doors.length, 2);
+  assert.match(notes, /You asked for 4 sliding glass doors\. 2 doors are built/);
+});
+
+test("a count of something else before a sliding ask is not the door count", () => {
+  for (const q of ["credenza 72 wide with 4 shelves and sliding doors", "credenza 72 wide with 3 drawers and sliding glass doors"]) {
+    const { doors, notes } = build(q);
+    assert.notEqual(doors.length, q.includes("4 shelves") ? 4 : -1, q);
+    assert.doesNotMatch(notes, /You asked for \d+ (?:shelves|drawers)/, q);
+  }
+});

@@ -4,7 +4,7 @@
  * still meets the door-width floor, and the build says so.
  */
 import { doorFaceAsk, LEAF_GAP } from "./hingedLeaf";
-import { readCount } from "./countWords";
+import { NUM, readCount, type Count } from "./countWords";
 import { inchFrac } from "./inchText";
 import { P } from "./fittedShared";
 
@@ -36,6 +36,26 @@ export function slidingLeavesThatFit(outerW: number, cap: number, ply = P): numb
   return 1;
 }
 
+/** Face and finish words that can sit between a typed count and "doors" ("3 sliding glass doors", "2 frosted bypass doors"). */
+const FACE_WORD = "(?:sliding|bypass|slider|glass|glazed|frosted|mirrored|mirror|clear|wood|wooden|solid|slatted|louvered|louvred|shaker|flat|painted|reeded|fluted|caned|cane|rattan|panel|plywood)";
+const COUNT_WORD = `\\d+|${Object.keys(NUM).join("|")}`;
+const numberOf = (w: string) => (/\d/.test(w) ? parseInt(w, 10) : NUM[w]);
+
+/**
+ * The typed door count on a sliding ask. Face words between the count and "doors" are part of the same ask,
+ * and "a pair of" / "two pairs of" doors is two leaves a pair.
+ */
+export function askedSlidingCount(prompt: string): Count | null {
+  const lower = prompt.toLowerCase();
+  const plain = readCount(lower, "doors?");
+  if (plain) return plain;
+  const faced = lower.match(new RegExp(`(?<![\\d/.x×-])(?<!\\d\\s)\\b(${COUNT_WORD})[\\s-]+(?:${FACE_WORD}[\\s-]+){1,3}doors?\\b`));
+  if (faced) return { n: numberOf(faced[1]), words: faced[0], at: faced.index ?? 0 };
+  const pair = lower.match(new RegExp(`\\b(a|${COUNT_WORD})\\s+pairs?\\s+of\\s+(?:${FACE_WORD}[\\s-]+){0,3}doors?\\b`));
+  if (pair) return { n: 2 * (pair[1] === "a" ? 1 : numberOf(pair[1])), words: pair[0], at: pair.index ?? 0 };
+  return null;
+}
+
 export type SlidingDoorLayout = { count: number; note: string | null };
 
 /**
@@ -44,7 +64,7 @@ export type SlidingDoorLayout = { count: number; note: string | null };
  */
 export function slidingDoorLayout(prompt: string, outerW: number, fallback: number, ply = P): SlidingDoorLayout {
   if (!doorFaceAsk(prompt).sliding) return { count: fallback, note: null };
-  const asked = readCount(prompt.toLowerCase(), "doors?");
+  const asked = askedSlidingCount(prompt);
   if (!asked || asked.n < 1 || asked.n > 8) return { count: fallback, note: null };
   const count = slidingLeavesThatFit(outerW, asked.n, ply);
   if (count === asked.n) return { count, note: null };
