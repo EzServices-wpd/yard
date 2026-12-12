@@ -279,8 +279,8 @@ function finishHouse(
     next = recastPanelsAsStock(next, stock);
   } else if (kind === "board" && stock && next.primaryMaterialId !== stock.id) {
     next = applyExplicitBoardCarcase(next, stock);
-  } else if (kind === "sheet" && stock && stockScope(prompt, stock.id) === "parts") {
-    // The part pass cuts this sheet onto the named part. The carcase stays the default.
+  } else if (kind === "sheet" && stock && stock.id !== materialOverride && stockScope(prompt, stock.id) === "parts") {
+    // The part pass cuts this sheet onto the named part. The carcase stays the default (a chip pick is the carcase, never this).
   } else if (kind === "sheet" && stock && (stock.id !== next.primaryMaterialId || stock.id !== "plywood-3-4-4x8")) {
     const already =
       stock.id === next.primaryMaterialId &&
