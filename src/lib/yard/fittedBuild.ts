@@ -2,6 +2,7 @@
  * buildFitted — FittedSpec → YardProject (main carcase assembly).
  */
 import { doorLeaves, doorRise } from "./hingedLeaf";
+import { slidingDoorLayout } from "./slidingDoorCount";
 import { featureBay } from "./heldObjects";
 import { countGrid, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
 import { boxPhrase, inchFrac } from "./inchText";
@@ -177,7 +178,7 @@ function fillCountGridFront(
     unitDoors?: boolean;
     openWall: boolean;
   },
-): { drawers: number; doors: boolean } {
+): { drawers: number; doors: boolean; slidingNote: string | null } {
   const lower = o.prompt.toLowerCase();
   const spoken = isNoDrawersPrompt(lower) ? 0 : spokenDrawerCount(lower);
   const asked = !isNoDrawersPrompt(lower) && (asksDrawers(lower) || (o.unitDrawers ?? 0) > 0);
@@ -233,7 +234,7 @@ function fillCountGridFront(
     !DOOR_AS_PLACE.test(lower) &&
     !(asksDrawers(lower) && !asksDoors(lower)) &&
     (asksDoors(lower) || (!o.openWall && !!o.unitDoors));
-  if (!wantDoors) return { drawers: built, doors: false };
+  if (!wantDoors) return { drawers: built, doors: false, slidingNote: null };
   const open: { c: number; r: number }[] = [];
   for (let r = o.rows - 1; r >= 0; r--) {
     // Doors named on one row hang only there; the other cells stay open.
@@ -243,7 +244,9 @@ function fillCountGridFront(
       open.push({ c, r });
     }
   }
-  const doorN = Math.min(open.length, typedDoorCount(lower) ?? open.length);
+  const doorFallback = Math.min(open.length, typedDoorCount(lower) ?? open.length);
+  const laidDoors = slidingDoorLayout(o.prompt, o.W, doorFallback);
+  const doorN = Math.min(open.length, laidDoors.count);
   for (let i = 0; i < doorN; i++) {
     const cell = open[i];
     const box = colBox(cell.c);
@@ -260,7 +263,7 @@ function fillCountGridFront(
       }
     }
   }
-  return { drawers: built, doors: doorN > 0 };
+  return { drawers: built, doors: doorN > 0, slidingNote: doorN === laidDoors.count ? laidDoors.note : null };
 }
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
@@ -294,6 +297,13 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   }
 
   const u = spec.unit;
+  // A typed sliding count is leaves across the opening. The note says when the width floor cut it back.
+  let slidingDoorNote: string | null = null;
+  const countSliding = (width: number, fallback: number) => {
+    const laid = slidingDoorLayout(prompt, width, fallback);
+    if (laid.note) slidingDoorNote = laid.note;
+    return laid.count;
+  };
   // BATCH6: bookshelf/bookcase fitted to W×H×D opening — honor opening order on the carcase.
   {
     const pl = prompt.toLowerCase();
@@ -1289,7 +1299,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           unitDoors: !!u.doors,
           openWall,
         })
-      : { drawers: 0, doors: false };
+      : { drawers: 0, doors: false, slidingNote: null };
     const bayCount = openingGrid ? openingGrid.cols * openingGrid.rows : cubbyN;
     const bayW = openingGrid ? Math.round(cellW * 10) / 10 : Math.round(((W - P * (cubbyN + 1)) / cubbyN) * 10) / 10;
     const name = `${stem} ${boxPhrase(W, D, H)}`;
@@ -1305,6 +1315,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       notes: [
         `${name}. ${front.drawers > 0 || front.doors ? "Cubby wall" : "Open cubby wall"} with ${bayCount} bays (~${bayW}" wide) and dividers — not a hollow Storage box and not a sit bench. ¾" plywood.`,
         `Glue and screw each cubby divider into the shelves and back. Hit studs if wall-lagged. Guidance only — confirm the ${boxPhrase(W, D, H)} opening.`,
+        ...(front.slidingNote ? [front.slidingNote] : []),
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: H, depth: D },
@@ -2365,7 +2376,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // ask takes them away (or asks for open shelving). Typed counts win; the doors and drawers close their own openings.
     const openIsland = /\bopen\b/.test(islandLower) && !asksDoors(islandLower);
     const nDrawers = isNoDrawersPrompt(islandLower) || openIsland ? 0 : layoutDrawerCount(islandLower) ?? spokenDrawerCount(islandLower) ?? Math.ceil(W / 36 - 1e-6);
-    const nDoors = isNoDoorsPrompt(islandLower) || openIsland || !doorsKept(islandLower, true) ? 0 : typedDoorCount(islandLower) ?? (W > 28 ? 2 : 1);
+    const nDoors = isNoDoorsPrompt(islandLower) || openIsland || !doorsKept(islandLower, true) ? 0 : countSliding(W, typedDoorCount(islandLower) ?? (W > 28 ? 2 : 1));
     const closed = nDrawers > 0 || nDoors > 0;
     panels.push(panel("upright", "Left upright", x0, 0, 0, P, boxH, D));
     panels.push(panel("upright", "Right upright", x0 + W - P, 0, 0, P, boxH, D));
@@ -2404,6 +2415,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           : `Kitchen island ${boxPhrase(W, D, stackH)}. Open both sides — no back. ¾" plywood carcase; ${counterPlies(panels.find((p) => p.type === "counter"))}; 3½" toekick.`,
         shelfY > 0 ? `Bottom shelf and one middle shelf are glued in.` : "The bottom shelf is glued in.",
         "Guidance only — level it on the floor. Confirm the real kitchen.",
+        ...(slidingDoorNote ? [slidingDoorNote] : []),
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: stackH, depth: D, kind: "room" },
@@ -2778,7 +2790,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     );
     // Front sections: a typed door closes the open bay under the drawer, never the drawer's own opening.
     const nsLower = prompt.toLowerCase();
-    const nsDoors = asksDoors(nsLower) ? typedDoorCount(nsLower) ?? (W > 28 ? 2 : 1) : 0;
+    const nsDoors = asksDoors(nsLower) ? countSliding(W, typedDoorCount(nsLower) ?? (W > 28 ? 2 : 1)) : 0;
     for (const leaf of nsDoors ? doorLeaves({ x: x0, w: W, count: nsDoors }) : []) {
       const rise = doorRise(0, shelfY + P / 2);
       panels.push(panel("door", leaf.name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
@@ -2797,6 +2809,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         `${name}. One ${drawerH}" drawer over ${nsDoors ? `a bay behind ${nsDoors === 1 ? "a door" : `${nsDoors} doors`}` : "an open shelf"}. ¾" plywood, ¼" back. Not a mini dresser.`,
         `The drawer is 1" narrower than the bay so a pair of side-mount slides fit. The shelf is glued — it is the floor of the drawer bay.`,
         "Guidance only — level it on the floor. Confirm the bedside height.",
+        ...(slidingDoorNote ? [slidingDoorNote] : []),
       ],
       historic: false,
       opening: { ...spec.opening, width: W, height: H, depth: D, kind: "room" },
@@ -2932,7 +2945,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       // Front sections on the banks: each bank's drawers own a section at the top and its door the opening below.
       kneeDoorsDone = true;
       const typedDoors = typedDoorCount(prompt);
-      const doorsTotal = Math.max(1, typedDoors ?? 2);
+      const doorsTotal = Math.max(1, countSliding(W, typedDoors ?? 2));
       const banks = [
         { word: "Left", x: x0, w: leftW, n: leftCounts.length, doors: Math.ceil(doorsTotal / 2) },
         { word: "Right", x: kneeR, w: rightW, n: rightCounts.length, doors: Math.floor(doorsTotal / 2) },
@@ -3006,7 +3019,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A named side ("drawers on the right") is a bank beside the doors, and the doors take the width that remains.
     const upper = !!u.upperStart && u.upperStart < H - 4;
     const bankSide = drawerBankSide(frontLower);
-    const doorCount = Math.max(1, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1));
+    const doorCount = Math.max(1, countSliding(W, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1)));
     // No bay is wider than the sheet's top and shelves can span (rule of thumb, with its tolerance).
     const sheetPick = (materialId ? getCatalogItem(materialId) : undefined) ?? detectMaterial(prompt);
     const sheetT = sheetPick?.dims?.thickness ?? P;
@@ -3346,7 +3359,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const doorH = doorTop - doorY;
     const typedDoors = typedDoorCount(prompt);
     // One layout for every count: typed, one per bay, a pair over a wide box, or a single door.
-    const count = typedDoors ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1);
+    // A sliding count that fits the opening is that many leaves, not one leaf per bay.
+    const count = countSliding(W, typedDoors ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
     for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
       const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
       const rise = doorRise(doorY, doorH);
@@ -3370,14 +3384,14 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
               ? `Media shelf / ledge carcase with a real soundbar hold envelope — front lip cradles the bar, never a flat decal.`
               : isAvTower(mediaPromptLower)
                 ? mediaWantsDoors
-                  ? `AV tower floor carcase with doors that earn keep.`
+                  ? `AV tower floor carcase with doors that earn their keep.`
                   : `AV tower floor carcase with three usable open bays matching the cut list. Open front. No leftover doors.`
                 : isStereoCabinet(mediaPromptLower)
-                  ? `Stereo cabinet floor carcase${mediaWantsDoors ? " with doors that earn keep" : ""}.`
+                  ? `Stereo cabinet floor carcase${mediaWantsDoors ? " with doors that earn their keep" : ""}.`
                   : mediaWantsDoors
                     ? bayN >= 2
-                      ? `${bayN} bays with divider${bayN > 2 ? "s" : ""} so the top and shelves don't span the full ${W}". Doors that earn keep.${/\b(?:tv|media\s*console|console)\b/.test(mediaPromptLower) && !/\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower) ? " TV sits on top." : ""}`
-                      : `Floor carcase with doors that earn keep.${/\b(?:tv|media\s*console|console)\b/.test(mediaPromptLower) && !/\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower) ? " TV sits on top." : ""}`
+                      ? `${bayN} bays with divider${bayN > 2 ? "s" : ""} so the top and shelves don't span the full ${W}", with doors that earn their keep.${/\b(?:tv|media\s*console|console)\b/.test(mediaPromptLower) && !/\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower) ? " TV sits on top." : ""}`
+                      : `Floor carcase with doors that earn their keep.${/\b(?:tv|media\s*console|console)\b/.test(mediaPromptLower) && !/\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower) ? " TV sits on top." : ""}`
                     : bayN >= 2
                       ? `Open front. ${bayN} bays with divider${bayN > 2 ? "s" : ""} so the top and shelves don't span the full ${W}".${/\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower) ? "" : " TV sits on top."} No leftover doors.`
                       : /\b(?:sideboard|buffet|credenza)\b/.test(mediaPromptLower)
@@ -3503,6 +3517,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
           }
           return stampFull(stem);
         })();
+  if (slidingDoorNote) notes.push(slidingDoorNote);
   const notesNamed = notes.map((n, i) => (i === 0 ? n.replace(spec.name, name) : n));
 
   return {
