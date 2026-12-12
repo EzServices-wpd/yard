@@ -26,7 +26,7 @@ const WORDS: Record<TypedFeature, RegExp> = {
   "double hang": /\bdouble[\s-]*(?:hang(?:ing)?|rods?)\b/,
   "pull-outs": /\b(?:pull|slide|roll)[\s-]*outs?(?:\s+(?:shel(?:f|ves)|drawers?|trays?|baskets?|bins?))?\b/,
   // The door finish, not a second Mirror. A bare "with a mirror" is not this phrase.
-  "mirror doors": /\bmirror(?:ed)?\s+doors?\b/,
+  "mirror doors": /\bmirror(?:ed)?\s+doors?\b|\bmirrors?\s+(?:on|in|inside|for)\s+(?:the\s+|each\s+|both\s+)?doors?\b|\bdoor\s+mirrors?\b/,
   "face frame": /\bface\s+frames?\b/,
 };
 const NEGATED = (w: string) => new RegExp(`\\b(?:no|without|w/o|minus)\\s+(?:a\\s+|any\\s+)?(?:[a-z]+\\s+)?${w}`);

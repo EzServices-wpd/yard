@@ -119,3 +119,23 @@ test("real two-object builds still join, including the corpus rows that combine 
     assert.ok(p.overall.width > 40, `${q} width ${p.overall.width}`);
   }
 });
+
+test("a feature phrase never swaps the host for the feature noun, and mirror-on-the-door is said", () => {
+  // The component reading stands only when one build of the whole prompt is still the host.
+  // Otherwise the pair joins as in release (a wall shelf over a desk is its own object).
+  for (const q of ["desk with a wall shelf above", "bed with shelf below", "plant stand with shelf below", "sideboard with a wall shelf above"]) {
+    const { p } = box(q);
+    const host = q.split(" with ")[0];
+    assert.ok(combined(p) || p.name.toLowerCase().includes(host.split(" ").pop() as string), `${q}: built ${p.name}`);
+  }
+  // A qualifier-named host ("Linen" for "linen closet") is still the host, not a pair to join.
+  for (const q of ["linen closet with mirror doors", "linen closet with a face frame"]) {
+    const { p } = box(q);
+    assert.ok(!combined(p) && /linen|closet/i.test(p.name), `${q}: built ${p.name}`);
+  }
+  for (const q of ["wardrobe with mirror on the door", "closet with a mirror inside the door", "cabinet with a door mirror"]) {
+    const { p } = box(q);
+    assert.ok(!combined(p), q);
+    assert.ok((p.notes ?? []).some((n) => /You asked for a (?:door )?mirror[^;]*; this \w+ is built without one for now\./.test(n)), `${q}: ${(p.notes ?? []).join(" | ")}`);
+  }
+});
