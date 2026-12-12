@@ -2,7 +2,7 @@
 import { createId } from "@/lib/utils";
 import { LEAF_GAP, doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { askedDrawerCount, asksDoors, asksDrawers, drawerSection } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerSection, mixedFrontZones, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
 import { detectMaterial } from "./promptHelpers";
 import { classDefaultAssumedNotes, classDefaultDensifyTitle, guidanceConfirmTalk } from "./voiceHonesty";
@@ -23,24 +23,20 @@ export function isSinkVanityPrompt(lower: string, typedHeight?: number): boolean
 
 type Zone = { x: number; w: number; doors: number; drawers: number; pocket?: string };
 
-function zones(innerX: number, innerW: number, doorN: number, drawerN: number, pocket: { w: number; name: string } | null): Zone[] {
+function zones(innerX: number, innerW: number, doorN: number, drawerN: number, pocket: { w: number; name: string } | null, side: BankSide | null, spanLimit: number): Zone[] {
   if (pocket && pocket.w + 10 < innerW) {
-    return [{ x: innerX, w: pocket.w, doors: 0, drawers: 0, pocket: pocket.name }, ...zones(innerX + pocket.w + P, innerW - pocket.w - P, doorN, drawerN, null)];
+    return [{ x: innerX, w: pocket.w, doors: 0, drawers: 0, pocket: pocket.name }, ...zones(innerX + pocket.w + P, innerW - pocket.w - P, doorN, drawerN, null, side, spanLimit)];
   }
-  if (drawerN > 0 && doorN >= 2 && drawerN >= 2 && innerW >= 36) {
-    const side = Math.min(14, Math.max(11, (innerW - SPAN_OK) / 2));
-    const leftN = Math.ceil(drawerN / 2);
-    return [
-      { x: innerX, w: side, doors: 0, drawers: leftN },
-      { x: innerX + side + P, w: innerW - side * 2 - 2 * P, doors: doorN, drawers: 0 },
-      { x: innerX + innerW - side, w: side, doors: 0, drawers: drawerN - leftN },
-    ];
+  // A named side, or a wide pair of doors with a stack of drawers, is banks plus the door bay that remains.
+  // One door and one drawer with no side named keeps the single left bank it has always had.
+  if (drawerN > 0 && doorN > 0 && (side || (doorN >= 2 && drawerN >= 2 && innerW >= 36))) {
+    return mixedFrontZones(innerX, innerW, doorN, drawerN, side ?? "both", spanLimit);
   }
   if (drawerN > 0) {
-    const side = Math.min(16, Math.max(doorN > 0 ? 11 : 12, innerW * (doorN > 0 ? 0.38 : 0.4)));
+    const bank = Math.min(16, Math.max(doorN > 0 ? 11 : 12, innerW * (doorN > 0 ? 0.38 : 0.4)));
     return [
-      { x: innerX, w: side, doors: 0, drawers: drawerN },
-      { x: innerX + side + P, w: innerW - side - P, doors: doorN, drawers: 0 },
+      { x: innerX, w: bank, doors: 0, drawers: drawerN },
+      { x: innerX + bank + P, w: innerW - bank - P, doors: doorN, drawers: 0 },
     ];
   }
   return [{ x: innerX, w: innerW, doors: doorN, drawers: 0 }];
@@ -73,16 +69,17 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const corridorX = innerX + (innerW - Math.min(SPAN_OK, innerW)) / 2;
   const pocketW = bay ? Math.min(Math.max(bay.object.width + 2, 8.5), Math.max(P * 2, corridorX - innerX - P)) : 0;
   const pocket = bay && pocketW + 10 < innerW ? { w: pocketW, name: bay.object.label } : null;
-  const front = zones(innerX, innerW, doorN, drawerN, pocket);
+  const mat0 = detectMaterial(prompt);
+  const sheetT = mat0.dims.thickness ?? mat0.dims.height ?? P;
+  const thinSheet = sheetT <= 0.3;
+  const maxClear = sheetT <= 0.3 ? SPAN_OK : sheetT >= 1.1 ? 72 : 36;
+  const front = zones(innerX, innerW, doorN, drawerN, pocket, drawerBankSide(lower), Math.max(8, maxClear - P / 2));
   const gap = counterY - (bottomY + bottomT);
   const falseH = drawerN === 0 && doorN > 0 && gap > 12 ? 5 : 0;
   const panels: Panel[] = [];
   panels.push(panel("upright", "Left upright", x0, 0, 0, P, H, D));
   panels.push(panel("upright", "Right upright", x0 + W - P, 0, 0, P, H, D));
   const boxD = Math.max(P * 2, D - BACK_T);
-  const mat0 = detectMaterial(prompt);
-  const sheetT = mat0.dims.thickness ?? mat0.dims.height ?? P;
-  const thinSheet = sheetT <= 0.3;
   panels.push(panel("top", "Counter", innerX, counterY, thinSheet ? 0 : BACK_T, innerW, counterT, boxD + (thinSheet ? BACK_T : 0)));
   const uprightLen = Math.max(H, D);
   const faceStrips = (type: Panel["type"], name: string, x: number, y: number, z: number, w: number, h: number, d: number) => {
@@ -95,7 +92,6 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const railY = counterY - railH - (thinSheet ? 0 : 0.2);
   if (railH >= 2 && innerW > 4 && railY > bottomY + bottomT) panels.push(panel("back", "Back", innerX, railY, 0, innerW, railH, BACK_T));
 
-  const maxClear = sheetT <= 0.3 ? SPAN_OK : sheetT >= 1.1 ? 72 : 36;
   const doors = front.filter((z) => z.doors > 0);
   const sink = doors.length ? doors : front.filter((z) => !z.pocket && z.drawers === 0);
   const zoneX = sink.length ? Math.min(...sink.map((z) => z.x)) : innerX;

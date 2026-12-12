@@ -11,7 +11,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerSection, drawersTooTallToFill, seatDrawerBayWalls } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, seatDrawerBayWalls } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -3001,7 +3001,34 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // Front sections: the drawers own their section. It fills the carcase unless doors or typed shelves share the
     // front, then it sits on its own floor at the top and the doors or shelves get the opening below.
     // A named row or place ("across the top", "below", "bottom row") stacks those bands instead.
+    // A named side ("drawers on the right") is a bank beside the doors, and the doors take the width that remains.
     const upper = !!u.upperStart && u.upperStart < H - 4;
+    const bankSide = drawerBankSide(frontLower);
+    if (bankSide && doorsBuilt && !upper && !hangSection) {
+      const innerX = x0 + P;
+      const innerW = W - 2 * P;
+      const doorCount = Math.max(1, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1));
+      const zones = mixedFrontZones(innerX, innerW, doorCount, u.drawersPerBank, bankSide, 36 - P / 2);
+      const yBottom = bottomY + P;
+      const yTop = H - P;
+      for (const zone of zones) {
+        if (zone.drawers < 1) continue;
+        panels.push(...drawerSection({
+          x0: zone.x, innerW: zone.w, yBottom, yTop, depth: D, count: zone.drawers, width: zone.w, shares: false,
+        }).panels);
+      }
+      for (let i = 0; i < zones.length - 1; i++) {
+        const x = zones[i].x + zones[i].w;
+        panels.push(panel("divider", "Bay divider", x, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
+      }
+      const doorZone = zones.find((z) => z.doors > 0) ?? zones[0];
+      const rise = doorRise(0, H);
+      for (const leaf of doorLeaves({ x: doorZone.x, w: doorZone.w, count: doorCount })) {
+        panels.push(panel("door", leaf.name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+      }
+      doorsBuilt = false;
+      drawersFillLower = true;
+    } else {
     const lowerShared = (doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper);
     const yTop = upper ? u.upperStart! : H - P;
     const banded = bandedDrawers({
@@ -3046,6 +3073,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     drawerBelowTop = sec.belowTop;
     drawerAboveBottom = sec.aboveBottom;
     drawersFillLower = sec.belowTop == null && sec.aboveBottom == null;
+    }
     }
   }
 
