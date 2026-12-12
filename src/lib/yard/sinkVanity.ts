@@ -4,6 +4,7 @@ import { LEAF_GAP, doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
 import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerSection, mixedFrontZones, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
+import { slidingDoorLayout } from "./slidingDoorCount";
 import { detectMaterial } from "./promptHelpers";
 import { classDefaultAssumedNotes, classDefaultDensifyTitle, guidanceConfirmTalk } from "./voiceHonesty";
 import type { FittedSpec, Panel, YardProject } from "./types";
@@ -63,7 +64,9 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const wantDoors = asksDoors(lower);
   // A vanity's drawer zones stack their drawers (no typed column layout), so a rows-by-columns grid is not its count.
   const drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
-  const doorN = isNoDoorsPrompt(lower) ? 0 : wantDoors ? typedDoorCount(prompt) ?? (W > 28 ? 2 : 1) : wantDrawers ? 0 : W > 28 ? 2 : 1;
+  const doorFallback = typedDoorCount(prompt) ?? (W > 28 ? 2 : 1);
+  const laidDoors = slidingDoorLayout(prompt, W, doorFallback);
+  const doorN = isNoDoorsPrompt(lower) ? 0 : wantDoors ? laidDoors.count : wantDrawers ? 0 : W > 28 ? 2 : 1;
   const bay = featureBay(prompt);
   const innerX = x0 + P;
   const innerW = Math.max(P, W - 2 * P);
@@ -162,6 +165,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
     `Unit ${W}" W × ${D}" D × ${H}" H. ¾" plywood.`,
     `Sink base with ${frontTalk}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf runs through that opening.${falseH > 0 ? " A false front sits under the top, where a drawer would hit the bowl." : ""}`,
     ...(wantMirror ? ["The mirror is a bought piece. It is not cut from plywood."] : []),
+    ...(laidDoors.note ? [laidDoors.note] : []),
     guidanceConfirmTalk(`${prompt} ${name}`, "floor"),
     ...classDefaultAssumedNotes(prompt, "Vanity", { width: W, height: H, depth: D }),
   ];

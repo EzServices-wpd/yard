@@ -7500,7 +7500,7 @@ console.log("STRANGER PLAN OK", {
 {
   const openFrontLie = (notes: string[]) =>
     notes.some((n) => /Open front/i.test(n) || /No leftover doors/i.test(n));
-  const doorsEarn = (notes: string[]) => notes.some((n) => /doors that earn keep|Doors that earn keep/i.test(n));
+  const doorsEarn = (notes: string[]) => notes.some((n) => /doors that earn their keep/i.test(n));
 
   for (const doorPrompt of [
     "media console 60 wide 18 deep 24 tall with two doors",
@@ -7535,7 +7535,7 @@ console.log("STRANGER PLAN OK", {
       });
     }
     if (!doorsEarn(notes)) {
-      failHonesty("spoken media doors must note doors that earn keep", {
+      failHonesty("spoken media doors must note doors that earn their keep", {
         prompt: doorPrompt,
         notes: notes.slice(0, 4),
       });
@@ -7583,7 +7583,7 @@ console.log("STRANGER PLAN OK", {
       }
     }
     if (doorsEarn(notes)) {
-      failHonesty("open-front / no-doors must not claim doors that earn keep", {
+      failHonesty("open-front / no-doors must not claim doors that earn their keep", {
         prompt: openPrompt,
         notes: notes.slice(0, 4),
       });
