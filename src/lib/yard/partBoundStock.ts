@@ -3,16 +3,17 @@
  * "2x4 workbench" is still the whole build. "2x4 and plywood" is the frame and the panels.
  * One read, used where a board is applied and where a spoken thickness is applied.
  */
-import { FORGE_CATALOG } from "./catalog";
-import { readNumber } from "./lengthReader";
+import { FORGE_CATALOG, getCatalogItem } from "./catalog";
+import { typedHeadNoun } from "./headNoun";
+import { plainFractions, readNumber } from "./lengthReader";
+import { namedLumberFromPrompt, setPartSpeciesMask, speciesAliasAtEnd, type NamedLumberSpecies } from "./namedLumberSpecies";
 import { partThickness, stockThickness } from "./stockThickness";
-import { stockSizeToken } from "./stockToken";
-import { namedLumberFromPrompt } from "./namedLumberSpecies";
+import { lumberNominalRe, stockSizeToken } from "./stockToken";
 import type { Panel, YardProject } from "./types";
 
 export type BoardScope = "build" | "frame" | "parts";
 
-const ROLE = String.raw`(legs?|posts?|tops?|seats?|desktops?|shel(?:f|ves)|frames?|panels?|rails?|aprons?|stretchers?|uprights?|stiles?|dividers?)`;
+const ROLE = String.raw`(drawer\s+fronts?|drawer\s+bottoms?|desktops?|uprights?|stretchers?|dividers?|toekicks?|stringers?|supports?|shel(?:f|ves)|aprons?|frames?|panels?|stiles?|braces?|bottoms?|doors?|sides?|backs?|seats?|posts?|rails?|legs?|tops?)`;
 const AFTER = new RegExp(String.raw`^\s*${ROLE}\b`, "i");
 const BEFORE = new RegExp(String.raw`\b${ROLE}\s+(?:of|from|made\s+of)\s+$`, "i");
 const FRAME = /\b(?:legs?|posts?|uprights?|rails?|aprons?|stretchers?|stiles?|dividers?|toekicks?|stringers?|braces?|supports?)\b/i;
@@ -48,17 +49,273 @@ function mentions(prompt: string, id: string): Mention[] {
   return out;
 }
 
-/** How this board was named: the whole build, the frame beside a sheet, or one part. */
-export function boardScope(prompt: string, id: string): BoardScope {
+const PART_WORD = String.raw`drawer\s+fronts?|drawer\s+bottoms?|desktops?|uprights?|stretchers?|dividers?|toekicks?|stringers?|supports?|shel(?:f|ves)|aprons?|frames?|panels?|stiles?|braces?|bottoms?|doors?|sides?|backs?|seats?|posts?|rails?|legs?|tops?`;
+const PART_FIND = new RegExp(String.raw`\b(${PART_WORD})\b`, "gi");
+const AXIS_AFTER = /^\s+(?:height|width|depth|high|tall|wide|deep|long)\b/i;
+const NUM_TOKEN = String.raw`\d+\s*-\s*\d+\/\d+|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\s*\/\s*\d+`;
+const FORWARD_STOCK = /^\s+(?:of|from|made\s+of)\s+/i;
+
+export type StockSheet = "plywood" | "ply" | "mdf";
+
+/** One stock phrase tied to the part noun that follows it (or "sides of 1x12"). */
+export type StockPhrase = {
+  start: number;
+  end: number;
+  role: string;
+  boardId: string | null;
+  thick: number | null;
+  thickRaw: string | null;
+  sheet: StockSheet | null;
+  species: NamedLumberSpecies | null;
+  speciesStart: number | null;
+  speciesEnd: number | null;
+};
+
+type Peel = {
+  rest: string;
+  at: number;
+  filler?: boolean;
+  unit?: boolean;
+  sheet?: StockSheet;
+  species?: NamedLumberSpecies;
+  speciesRaw?: string;
+  boardId?: string;
+  thick?: number;
+  thickRaw?: string;
+};
+
+function wordStem(word: string): string {
+  const last = word.toLowerCase().trim().split(/\s+/).pop() ?? "";
+  if (last === "shelves") return "shelf";
+  return last.replace(/s$/, "");
+}
+
+function boardIdOf(raw: string): string | null {
+  const m = raw.toLowerCase().replace(/\s+/g, "").match(/^([124])x(2|3|4|6|8|10|12)/);
+  if (!m) return null;
+  const id = `lumber-${m[1]}x${m[2]}-8`;
+  return getCatalogItem(id) ? id : null;
+}
+
+/** Peel one stock token, filler, or species off the end of `text`. `at` is where `text` ends in the prompt. */
+function peelEnd(text: string, at: number): Peel | null {
+  const t = text.replace(/\s+$/g, "");
+  if (!t) return null;
+  const end = at - (text.length - t.length);
+  const cut = (raw: string, token: Omit<Peel, "rest" | "at">): Peel => ({
+    rest: t.slice(0, t.length - raw.length).replace(/\s+$/g, ""),
+    at: end - raw.length,
+    ...token,
+  });
+  const filler = t.match(/(?:^|\s)(a|an|the|of|inch|inches|in|thick)$/i) ?? t.match(/(["″”])$/);
+  if (filler?.[1] && (filler.index ?? 0) + filler[0].length === t.length) {
+    const raw = filler[1];
+    return cut(raw, { filler: true, unit: /^(?:inch(?:es)?|in|thick|["″”])$/i.test(raw) });
+  }
+  const sheet = t.match(/(?:^|\s)(plywood|medium[-\s]density\s+fib(?:re|er)board|mdf|ply)$/i);
+  if (sheet?.[1] && (sheet.index ?? 0) + sheet[0].length === t.length) {
+    const word = sheet[1].toLowerCase();
+    const kind: StockSheet = word === "ply" ? "ply" : word === "plywood" ? "plywood" : "mdf";
+    return cut(sheet[1], { sheet: kind });
+  }
+  const species = speciesAliasAtEnd(t);
+  if (species) return cut(species.raw, { species: species.species, speciesRaw: species.raw });
+  const boards = [...t.matchAll(lumberNominalRe("gi"))].filter((m) => (m.index ?? 0) + m[0].length === t.length);
+  if (boards[0]) {
+    const id = boardIdOf(boards[0][0]);
+    if (id) return cut(boards[0][0], { boardId: id });
+  }
+  const glued = t.match(new RegExp(String.raw`(?:^|\s)((${NUM_TOKEN})(?:in|inch|inches))$`, "i"));
+  if (glued?.[1] && glued[2] && (glued.index ?? 0) + glued[0].length === t.length) {
+    const value = readNumber(plainFractions(glued[2]).replace(/\s*-\s*/g, " ").replace(/\s*\/\s*/g, "/"));
+    if (value > 0 && value <= 4) return cut(glued[1], { thick: value, thickRaw: glued[2].trim(), unit: true });
+  }
+  const num = t.match(new RegExp(String.raw`(?:^|\s)(${NUM_TOKEN})$`, "i"));
+  if (num?.[1] && (num.index ?? 0) + num[0].length === t.length) {
+    const value = readNumber(plainFractions(num[1]).replace(/\s*-\s*/g, " ").replace(/\s*\/\s*/g, "/"));
+    if (value > 0 && value <= 4) return cut(num[1], { thick: value, thickRaw: num[1].trim() });
+  }
+  return null;
+}
+
+function parseTail(text: string, endAt: number): (Omit<StockPhrase, "role" | "start" | "end"> & { from: number }) | null {
+  let rest = text;
+  let at = endAt;
+  let boardId: string | null = null;
+  let thick: number | null = null;
+  let thickRaw: string | null = null;
+  let sheet: StockSheet | null = null;
+  let species: NamedLumberSpecies | null = null;
+  let speciesStart: number | null = null;
+  let speciesEnd: number | null = null;
+  let real = false;
+  // A thickness is a number plus inch or thick. A bare "3 shelves" is a count, not 3" stock.
+  let unit = false;
+  let afterSheet = false;
+  for (let n = 0; n < 8 && rest.trim(); n++) {
+    const peeled = peelEnd(rest, at);
+    if (!peeled) break;
+    // A fraction right before the sheet word ("1/4 plywood") is its thickness; a glued "1/2in" carries its unit.
+    const ownUnit = peeled.thick != null && peeled.unit === true;
+    const sheetFraction = peeled.thick != null && afterSheet && /\/|\./.test(peeled.thickRaw ?? "");
+    if (peeled.thick != null && !unit && !ownUnit && !sheetFraction) break;
+    afterSheet = !!peeled.sheet;
+    rest = peeled.rest;
+    at = peeled.at;
+    if (peeled.filler) {
+      unit = !!peeled.unit;
+      continue;
+    }
+    unit = false;
+    real = true;
+    if (peeled.boardId) boardId = peeled.boardId;
+    if (peeled.thick != null) {
+      thick = peeled.thick;
+      thickRaw = peeled.thickRaw ?? thickRaw;
+    }
+    if (peeled.sheet) sheet = peeled.sheet;
+    if (peeled.species) {
+      species = peeled.species;
+      speciesStart = peeled.at;
+      speciesEnd = peeled.at + (peeled.speciesRaw?.length ?? 0);
+    }
+  }
+  // A species alone ("pine top") still names the whole build. A board, a thickness, or a sheet makes it this part's.
+  if (!real || (!boardId && thick == null && !sheet)) return null;
+  return { boardId, thick, thickRaw, sheet, species, speciesStart, speciesEnd, from: at };
+}
+
+/** Every stock phrase in the prompt. The part noun is not the thing being built ("plywood shelf"). */
+export function stockPhrases(prompt: string): StockPhrase[] {
+  const text = prompt || "";
+  const head = typedHeadNoun(text);
+  const out: StockPhrase[] = [];
+  const seen = new Set<string>();
+  const push = (phrase: StockPhrase) => {
+    const key = `${phrase.start}:${phrase.end}:${phrase.role}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(phrase);
+  };
+  for (const m of text.matchAll(PART_FIND)) {
+    const role = m[1].toLowerCase().replace(/\s+/g, " ");
+    if (head && wordStem(role) === wordStem(head)) continue;
+    const at = m.index ?? 0;
+    const after = text.slice(at + m[0].length);
+    if (AXIS_AFTER.test(after)) continue;
+    const before = parseTail(text.slice(0, at), at);
+    if (before) push({ ...before, role, start: before.from, end: at + m[0].length });
+    const lead = after.match(FORWARD_STOCK);
+    if (!before && lead) {
+      const body = after.slice(lead[0].length).split(/\s+(?:and|with)\b|[,.]/)[0] ?? "";
+      const forward = parseTail(body, at + m[0].length + lead[0].length + body.length);
+      if (forward) push({ ...forward, role, start: at, end: at + m[0].length + lead[0].length + body.trimEnd().length });
+    }
+  }
+  return out;
+}
+
+/** The prompt with each part-bound species blanked, so the whole-build species read does not see it. */
+export function promptOutsidePartStock(prompt: string): string {
+  let out = prompt || "";
+  const cuts = stockPhrases(out)
+    .filter((p) => p.speciesStart != null && p.speciesEnd != null)
+    .sort((a, b) => (b.speciesStart ?? 0) - (a.speciesStart ?? 0));
+  for (const p of cuts) {
+    const a = p.speciesStart ?? 0;
+    const b = p.speciesEnd ?? a;
+    out = `${out.slice(0, a)}${" ".repeat(Math.max(0, b - a))}${out.slice(b)}`;
+  }
+  return out;
+}
+
+/** A species that is not inside a part-bound phrase still names the whole build. */
+export function speciesOutside(prompt: string): boolean {
+  return namedLumberFromPrompt(prompt || "") != null;
+}
+
+setPartSpeciesMask(promptOutsidePartStock);
+
+/** The sheet this phrase buys. MDF is not a catalog sheet; a typed thickness buys the plywood of that thickness. */
+export function phraseSheetId(phrase: StockPhrase): string | null {
+  // A sheet word with no thickness read ("plywood back", "oak plywood doors") keeps the part as drawn.
+  const thick = phrase.thick;
+  if (thick == null) return null;
+  if (!phrase.sheet && !phrase.boardId) return null;
+  if (phrase.sheet === "mdf" || phrase.sheet === "plywood" || phrase.sheet === "ply") {
+    if (thick <= 0.3) return "plywood-1-4-4x8";
+    if (thick <= 0.55) return "plywood-1-2-4x8";
+    return "plywood-3-4-4x8";
+  }
+  return null;
+}
+
+/** The catalog row this phrase applies: the board, the sheet, or the species' 1×4 when only a thickness was named. */
+export function phraseStockId(phrase: StockPhrase): string | null {
+  if (phrase.boardId) return phrase.boardId;
+  const sheet = phraseSheetId(phrase);
+  if (sheet) return sheet;
+  if (phrase.species && phrase.thick != null) return "lumber-1x4-8";
+  return null;
+}
+
+function phraseSelects(phrase: StockPhrase, id: string): boolean {
+  return phraseStockId(phrase) === id;
+}
+
+type PartRef = { name: string; type?: string; materialId?: string; drawerPart?: string };
+
+function partRef(part: string | PartRef): PartRef {
+  return typeof part === "string" ? { name: part } : part;
+}
+
+/** The part noun, matched on the panel's type and on its name. A drawer part is not the carcase part. */
+export function roleMatches(role: string, part: string | PartRef): boolean {
+  const ref = partRef(part);
+  const name = ref.name;
+  const type = ref.type ?? "";
+  const drawer = ref.drawerPart;
+  if (/^drawer\s+fronts?$/.test(role)) return drawer === "front" || /drawer front/i.test(name);
+  if (/^drawer\s+bottoms?$/.test(role)) return drawer === "bottom" || /drawer bottom/i.test(name);
+  if (/^sides?$/.test(role)) return !drawer && ((type === "upright" && !/\b(?:leg|post)\b/i.test(name)) || /\bsides?\b/i.test(name));
+  if (/^uprights?$/.test(role)) return !drawer && (type === "upright" || /\buprights?\b/i.test(name));
+  if (/^backs?$/.test(role)) return !drawer && (type === "back" || /^back(?: panel)?(?: \d+)?$/i.test(name));
+  if (/^bottoms?$/.test(role)) return !drawer && (type === "bottom" || /\bbottoms?\b/i.test(name));
+  if (/^doors?$/.test(role)) return type === "door" || /\bdoors?\b/i.test(name);
+  if (/^tops?$|^seats?$|^desktops?$/.test(role)) return type === "top" || type === "counter" || /\b(?:top|seat|desktop)\b/i.test(name);
+  if (/^shel/.test(role)) return type === "shelf" || /\bshel(?:f|ves)\b/i.test(name);
+  return roleTest(role).test(name);
+}
+
+/** The species a part-bound phrase gives this panel, once the panel is cut from that phrase's stock. */
+export function speciesForPanel(prompt: string, panel: PartRef): NamedLumberSpecies | null {
+  for (const phrase of stockPhrases(prompt || "")) {
+    if (!phrase.species || !roleMatches(phrase.role, panel)) continue;
+    const id = phraseStockId(phrase);
+    if (panel.materialId && id && panel.materialId !== id) continue;
+    return phrase.species;
+  }
+  return null;
+}
+
+/**
+ * How this stock was named: the whole build, or one part.
+ * A species outside any part phrase keeps the whole-build read ("pine bookcase with 2x4 legs").
+ */
+export function stockScope(prompt: string, id: string): BoardScope {
+  if (speciesOutside(prompt || "")) return "build";
+  if (stockPhrases(prompt || "").some((p) => phraseSelects(p, id))) return "parts";
   const found = mentions(prompt || "", id);
   if (!found.length) return "build";
-  // "pine top and 2x4 legs": the species names the rest of the build, so the board is not one part's alone.
-  if (namedLumberFromPrompt(prompt || "")) return "build";
   if (found.every((m) => m.role)) return "parts";
-  if (found.some((m) => m.role)) return "build";
   // "2x4 and plywood" stays the whole-build read: a recast frame beside sheet parts mixes 1 1/2" sides with
   // sheet-length screws, posts that grow past the typed box, and leg talk that names stock not on the Buy list.
   return "build";
+}
+
+/** How this board was named: the whole build, the frame beside a sheet, or one part. */
+export function boardScope(prompt: string, id: string): BoardScope {
+  return stockScope(prompt, id);
 }
 
 function roleTest(role: string): RegExp {
@@ -75,11 +332,14 @@ export function isFrameMember(name: string): boolean {
   return FRAME.test(name);
 }
 
-/** True when this part is one the prompt's board was tied to. */
-export function panelInBoardScope(name: string, prompt: string, id: string, scope: BoardScope): boolean {
-  if (scope === "frame") return isFrameMember(name);
+/** True when this part is one the prompt's stock was tied to. */
+export function panelInBoardScope(part: string | PartRef, prompt: string, id: string, scope: BoardScope): boolean {
+  const ref = partRef(part);
+  if (scope === "frame") return isFrameMember(ref.name);
   if (scope !== "parts") return true;
-  return mentions(prompt, id).some((m) => !!m.role && roleTest(m.role).test(name));
+  const phrases = stockPhrases(prompt).filter((p) => phraseSelects(p, id));
+  if (phrases.length) return phrases.some((p) => roleMatches(p.role, ref));
+  return mentions(prompt, id).some((m) => !!m.role && roleMatches(m.role ?? "", ref));
 }
 
 function inchesOf(raw: string): number {
@@ -95,6 +355,15 @@ function asks(prompt: string): ThickAsk[] {
   const taken: [number, number][] = [];
   const cover = (index: number, length: number) => taken.push([index, index + length]);
   const free = (index: number) => !taken.some(([a, b]) => index >= a && index < b);
+  for (const phrase of stockPhrases(prompt)) {
+    if (phrase.thick == null) continue;
+    if (phraseStockId(phrase)) continue;
+    const said = phrase.thickRaw?.trim() || String(phrase.thick);
+    const role = roleTest(phrase.role);
+    const stick = /^legs?$|^posts?$|^frames?$/.test(phrase.role);
+    out.push({ thick: phrase.thick, said, role, stick });
+    cover(phrase.start, Math.max(0, phrase.end - phrase.start));
+  }
   const push = (raw: string, part: string | undefined, index: number, length: number) => {
     const thick = inchesOf(raw);
     if (!(thick > 0) || thick > 4) return;

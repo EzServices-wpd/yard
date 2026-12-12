@@ -50,7 +50,8 @@ import {
   namedLumberFromPrompt,
 } from "./namedLumberSpecies";
 import { honorSpeciesInTitle } from "./voiceHonesty";
-import { boardScope, panelInBoardScope, type BoardScope } from "./partBoundStock";
+import { boardFaceNote, snapToBoardFace } from "./fittedShared";
+import { boardScope, panelInBoardScope, phraseStockId, roleMatches, speciesOutside, stockPhrases, type BoardScope } from "./partBoundStock";
 import type { BuildPlan, CatalogItem, CutLine, JoinMethod, Panel, YardInstance, YardProject } from "./types";
 
 export type WeekendGuard = "stock" | "whole" | "join" | "size" | "anatomy";
@@ -436,7 +437,7 @@ function stickToBoard(p: Panel, item: CatalogItem): Panel {
 function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardScope): YardProject | null {
   const prompt = project.prompt ?? "";
   if (!project.panels.length) return project;
-  const take = (p: Panel) => panelInBoardScope(p.name, prompt, item.id, scope);
+  const take = (p: Panel) => panelInBoardScope(p, prompt, item.id, scope);
   // A cut-shape part (a triangle shelf) is not recast one board at a time; the whole-build read keeps the Buy whole.
   if (project.panels.some((p) => take(p) && (p.polygon || p.outline))) return null;
   if (!project.panels.some(take)) return project;
@@ -446,17 +447,44 @@ function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardS
     max: { width: Math.max(...all.map((b) => b.x1)), height: Math.max(...all.map((b) => b.y1)), depth: Math.max(...all.map((b) => b.z1)) },
   };
   const thick = item.dims.thickness ?? item.dims.height ?? 0.75;
+  const snapped: { was: number; face: number; role: string }[] = [];
   const panels = project.panels.map((p) => {
     if (!take(p) || Math.min(p.size.width, p.size.height, p.size.depth) <= 0.26) return p;
     if (isStickPart(p)) return stickToBoard(p, item);
     const recast = { ...p, materialId: item.id, size: sectionSize(p.size, item) };
-    return thick > 0.9 ? atBoardThickness(recast, thick, box) : recast;
+    const grown = thick > 0.9 ? atBoardThickness(recast, thick, box) : recast;
+    // A part about one board wide stays that face (1×12 is 11 1/4"), the same note the whole build uses.
+    const axes = (["width", "height", "depth"] as const).slice().sort((a, b) => grown.size[a] - grown.size[b]);
+    const mid = axes[1];
+    // Only a loose shelf narrows to one board face. A side, top or bottom that narrowed would leave the parts it joins
+    // standing proud of it; an untyped box depth already took the face in parseBrief, and a typed depth wins.
+    const face = p.type === "shelf" ? snapToBoardFace(grown.size[mid], item) : null;
+    if (!face || face > grown.size[mid]) return grown;
+    const role = stockPhrases(prompt).find((ph) => ph.boardId === item.id && roleMatches(ph.role, p))?.role ?? "parts";
+    snapped.push({ was: grown.size[mid], face, role });
+    return { ...grown, size: { ...grown.size, [mid]: face } };
   }).map((p, i, now) => refitBetween(p, project.panels, now));
   const same = panels.every((p, i) => {
     const was = project.panels[i];
     return p.materialId === was.materialId && p.size.width === was.size.width && p.size.height === was.size.height && p.size.depth === was.size.depth && p.position.x === was.position.x && p.position.y === was.position.y && p.position.z === was.position.z;
   });
-  return same ? project : { ...project, panels };
+  if (same) return project;
+  const note = snapped[0]
+    ? boardFaceNote(
+        phraseBoardLabel(prompt, item),
+        snapped[0].face,
+        snapped[0].was,
+        snapped[0].role,
+      )
+    : "";
+  const notes = note && !(project.notes ?? []).includes(note) ? [...(project.notes ?? []), note] : project.notes;
+  return { ...project, panels, ...(notes ? { notes } : {}) };
+}
+
+function phraseBoardLabel(prompt: string, item: CatalogItem): string {
+  const phrase = stockPhrases(prompt).find((p) => p.boardId === item.id);
+  const size = item.name.match(/(\d+\s*[×x]\s*\d+)/)?.[1]?.replace(/x/gi, "×") ?? item.name;
+  return phrase?.species ? `${phrase.species.display} ${size}` : size;
 }
 
 export function applyExplicitBoardCarcase(project: YardProject, item: CatalogItem): YardProject {
@@ -561,6 +589,11 @@ export function seatThickness(was: Panel[], now: Panel[], holdOuter = true): Pan
   const outer = holdOuter ? envelopeOf(was) : null;
   const seated = outer ? now.map((p, i) => keepOuterFace(p, was[i], outer)) : now;
   return refitInside(was, seated, !holdOuter);
+}
+
+/** A part-bound sheet grew inward. Parts that sat just clear of it keep that clearance off the new face. */
+function seatBoundPart(was: Panel[], now: Panel[]): Panel[] {
+  return refitInside(was, seatThickness(was, now), true, 0.2, 0.2);
 }
 
 /**
@@ -712,6 +745,75 @@ export function applyExplicitSheetCarcase(project: YardProject, item: CatalogIte
     notes: [...notes, note],
     joinMethod: craftSheet && !fastener ? (joins[0] as YardProject["joinMethod"]) ?? "glue" : project.joinMethod,
   };
+}
+
+function recastBoundSheet(p: Panel, item: CatalogItem): Panel {
+  const thick = item.dims.thickness ?? 0.75;
+  const axes = (["width", "height", "depth"] as const);
+  const thin = axes.reduce((m, k) => (p.size[k] < p.size[m] ? k : m));
+  return { ...p, materialId: item.id, size: { ...p.size, [thin]: thick } };
+}
+
+/**
+ * Stock named on a part, after the carcase exists.
+ * A board the carcase pass already put on that part is left alone.
+ * A sheet (and a species board the carcase did not take) is cut onto the named part,
+ * and the joints that met the old face meet the new one.
+ */
+export function applyPartBoundStock(project: YardProject): YardProject {
+  const prompt = project.prompt ?? "";
+  if (!project.panels?.length || speciesOutside(prompt)) return project;
+  const phrases = stockPhrases(prompt);
+  if (!phrases.length) return project;
+  let panels = project.panels;
+  const notes = [...(project.notes ?? [])];
+  const add = (line: string) => {
+    if (!notes.includes(line)) notes.push(line);
+  };
+  for (const phrase of phrases) {
+    const id = phraseStockId(phrase);
+    const item = id ? getCatalogItem(id) : undefined;
+    const take = (p: Panel) => roleMatches(phrase.role, p);
+    const are = phrase.role.endsWith("s") ? "are" : "is";
+    const speciesNote = () => {
+      if (!phrase.species || !phrase.sheet || phrase.sheet === "mdf") return;
+      const word = phrase.sheet === "ply" ? "plywood" : phrase.sheet;
+      add(`The ${phrase.role} ${are} ${phrase.species.display.toLowerCase()} ${word}. ${phrase.species.display} on the ${phrase.role} means optional ${phrase.species.display.toLowerCase()} lining or finish.`);
+    };
+    if (!item || !panels.some(take)) {
+      const drawn = panels.find(take);
+      const drawnName = drawn ? getCatalogItem(drawn.materialId)?.name : undefined;
+      if (phrase.sheet === "mdf" && drawnName) add(`MDF isn't a stock Yard can buy, so the ${phrase.role} ${are} cut from ${drawnName}.`);
+      else if (drawn) speciesNote();
+      continue;
+    }
+    const targets = panels.filter(take);
+    const thick = item.dims.thickness ?? item.dims.height ?? 0.75;
+    const done = targets.every((p) => p.materialId === item.id && Math.abs(Math.min(p.size.width, p.size.height, p.size.depth) - thick) < 0.05);
+    const sheet = item.category === "sheet_goods" || item.formFactor === "sheet";
+    const board = item.category === "lumber" && item.formFactor === "board";
+    if (!done && (sheet || board)) {
+      const was = panels;
+      panels = panels.map((p) => {
+        if (!take(p)) return p;
+        if (board) {
+          // A board never takes a part thinner than itself; a 2x2 "frame" does not relabel 3/4" panels.
+          const t = Math.min(p.size.width, p.size.height, p.size.depth);
+          // A stick (a leg, a post) keeps the frame read; relabeling it would rip a board the Buy never names.
+          return t <= 0.26 || t < thick - 0.05 || isStickPart(p) ? p : { ...p, materialId: item.id };
+        }
+        return recastBoundSheet(p, item);
+      });
+      if (sheet) panels = seatBoundPart(was, panels);
+    }
+    if (phrase.sheet === "mdf") {
+      add(`MDF isn't a stock Yard can buy, so the ${phrase.role} ${are} cut from ${item.name}.`);
+    } else {
+      speciesNote();
+    }
+  }
+  if (panels === project.panels && notes.length === (project.notes ?? []).length) return project;
+  return { ...project, panels, notes };
 }
 
 

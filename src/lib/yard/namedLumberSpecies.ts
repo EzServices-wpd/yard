@@ -7,6 +7,12 @@
  */
 import { lumberNominalRe, stockSizeSource } from "./stockToken";
 
+/** Part-bound species are blanked by partBoundStock once that module has loaded. Identity until then. */
+let maskPartSpecies: (prompt: string) => string = (prompt) => prompt;
+export function setPartSpeciesMask(fn: (prompt: string) => string) {
+  maskPartSpecies = fn;
+}
+
 export type NamedLumberSpecies = {
   id: string;
   display: string;
@@ -710,6 +716,22 @@ export function legPhraseFor(alias: string): RegExp {
   return re;
 }
 
+/**
+ * The longest species alias that ends this text ("1x12 pine" → pine).
+ * Aliases that already name a board size ("pine 1x4") are not a species word.
+ */
+export function speciesAliasAtEnd(text: string): { species: NamedLumberSpecies; raw: string } | null {
+  const lower = (text || "").toLowerCase();
+  for (const { alias, species } of ALIAS_INDEX) {
+    if (/\d/.test(alias) || alias.length > lower.length) continue;
+    const at = lower.length - alias.length;
+    if (lower.slice(at) !== alias) continue;
+    if (at > 0 && /[a-z0-9]/i.test(lower[at - 1]!)) continue;
+    return { species, raw: text.slice(at) };
+  }
+  return null;
+}
+
 /** Species typed specifically for the legs ("oak table with walnut legs" → walnut), else null. */
 export function spokenLegSpecies(prompt: string): { species: NamedLumberSpecies; phrase: string } | null {
   const lower = (prompt || "").toLowerCase();
@@ -739,13 +761,15 @@ export function bodyStockClauses(prompt: string): StockClause[] {
  * A species typed only for the legs ("oak table with walnut legs", "legs from walnut") does not take the body.
  */
 export function namedLumberFromPrompt(prompt: string): NamedLumberSpecies | null {
-  const clauses = bodyStockClauses(prompt);
+  // A species inside a part-bound stock phrase belongs to that part. The whole-build read sees the rest.
+  const text = maskPartSpecies(prompt || "");
+  const clauses = bodyStockClauses(text);
   if (clauses.length) {
     const tail = clauses[clauses.length - 1].tail;
     // "cedar bench from 2x4": the clause names only the board size, so the species typed with the noun still holds.
-    return speciesInText(tail, prompt) ?? (LUMBER_NOMINAL.test(tail) && !OTHER_STOCK.test(tail) ? speciesInText(prompt) : null);
+    return speciesInText(tail, text) ?? (LUMBER_NOMINAL.test(tail) && !OTHER_STOCK.test(tail) ? speciesInText(text) : null);
   }
-  return speciesInText(prompt) ?? spokenLegSpecies(prompt)?.species ?? null;
+  return speciesInText(text) ?? spokenLegSpecies(text)?.species ?? null;
 }
 
 /** Species for the legs: the one typed for the legs, else the body species. */
