@@ -298,8 +298,8 @@ function finishHouse(
     const note = thinCarcassFloorNote(thinAsk.said);
     if (!(next.notes ?? []).includes(note)) next = { ...next, notes: [...(next.notes ?? []), note] };
   }
-  // The sheet keeps the species in the title so the existing substitute sentence
-  // ("Oak in the title means optional oak lining") still names the title.
+  // The sheet keeps the species in the title. Buy then prices a verified species
+  // sheet, or says the generic sheet is not the species that was asked for.
   if (kind === "sheet" && speciesBesideSheet(prompt)) next = withSpeciesTitle(next, prompt);
   return next;
 }
@@ -880,7 +880,7 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   // ("pine step stool") keeps its builder's own title; notes, cut list and Buy still carry the species.
   const sized = built.primaryMaterialId !== CATALOG_LUMBER_BIND && getCatalogItem(built.primaryMaterialId)?.category === "lumber";
   // A switched stock replaces the typed species: the species leaves the title.
-  // A species typed against a sheet form ("cedar plywood") is said on Buy as "Cedar in the title", so the title carries it.
+  // A species typed against a sheet form ("cedar plywood") stays in the title. Buy says whether that sheet is the species.
   const speciesSheet = speciesBesideSheet(prompt) && (built.panels ?? []).some((p) => /^plywood-/.test(p.materialId ?? ""));
   return withOutdoorPosts(withPurposeTitle(!args[1] && (sized || built.unmatched || speciesSheet) ? withSpeciesTitle(built, prompt) : built, prompt), prompt);
 }

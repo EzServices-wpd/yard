@@ -32,10 +32,20 @@ describe("species sheet form wins over the species default", () => {
         assert.ok(faces.every((p) => /^plywood-/.test(p.materialId)), faces.map((p) => `${p.name}:${p.materialId}`).join(", "));
         const sheet = plan.bom.find((b) => b.catalogId === "plywood-3-4-4x8");
         assert.ok(sheet, "Buy lists the 3/4 plywood sheet");
-        assert.equal(sheet.estimatedCost, 38.43 * sheet.quantity);
-        assert.ok(!plan.bom.some((b) => new RegExp(`${species} 1×4`, "i").test(b.name)));
+        const offer = sheet.offers?.find((o) => o.best) ?? sheet.offers?.[0];
         const notes = plan.bom.map((b) => b.notes ?? "").join(" ");
-        assert.match(notes, new RegExp(`Stock is .+Plywood.+${species} in the title`, "i"));
+        // Pine plywood is the checked BC pine sheet. Every other species has no sheet SKU,
+        // so Buy keeps the generic sheet and says it is not that species.
+        if (species === "pine") {
+          assert.equal(sheet.estimatedCost, 51.31 * sheet.quantity);
+          assert.match(offer?.title ?? "", /Pine Plywood/i);
+          assert.doesNotMatch(offer?.title ?? "", /Sande plywood/i);
+        } else {
+          assert.equal(sheet.estimatedCost, 38.43 * sheet.quantity);
+          assert.match(notes, new RegExp(`generic plywood \\([^)]+\\) instead of the ${species} plywood`, "i"));
+          assert.doesNotMatch(offer?.title ?? "", new RegExp(`\\b${species}\\b`, "i"));
+        }
+        assert.ok(!plan.bom.some((b) => new RegExp(`${species} 1×4`, "i").test(b.name)));
       });
     }
     it(`bookcase from ${species} boards stays ${species} boards`, () => {

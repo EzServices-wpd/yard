@@ -5,7 +5,7 @@ import { boxPhrase, inchFrac } from "./inchText";
 import { feetLengthAt, releaseReads } from "./lengthReader";
 import { placePair } from "./sizePhrases";
 import { canonicalMeasures } from "./measureText";
-import { namedLumberFromPrompt } from "./namedLumberSpecies";
+import { namedLumberFromPrompt, speciesOfSheetPhrase } from "./namedLumberSpecies";
 import { withoutCountGrid } from "./countGrid";
 import { acrossLength, isCircularPrompt } from "./classAxisBind";
 import type { AssemblyStep, CatalogItem, CutLine } from "./types";
@@ -1596,7 +1596,9 @@ export function honestNamedLumberBuyWoodNote(opts: {
  * Stranger-facing species stock honesty — title may say Cedar while stock is ply.
  * Prefer this on Buy plywood notes / PDF so the substitute is not silent.
  */
-export function speciesStockHonestyTalk(prompt: string, stockLabel: string): string | null {
+export function speciesStockHonestyTalk(prompt: string, stockLabel: string, forBuy = false): string | null {
+  // A species typed against a sheet word is said once, on Buy (honestSpeciesPlywoodBuy): the cover and the notes do not say the opposite.
+  if (!forBuy && speciesOfSheetPhrase(prompt).length) return null;
   const note = speciesSubstituteNote(prompt, stockLabel);
   if (!note) return null;
   const sp = speciesDisplayFromPrompt(prompt);
