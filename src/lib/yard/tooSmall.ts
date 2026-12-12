@@ -3,7 +3,7 @@
  * that can't hold its parts, or a storage carcass under the usable floor, is refused, never built with parts at
  * zero or below. The refusal names the smallest usable size, in #90's shared pattern, and that sentence is the
  * note — a "nothing built" plan never leaves with empty notes.
- * - A storage carcass (bookcase, cabinet, shelf, dresser, vanity) names the usable floor on every typed axis it kept.
+ * - A storage carcass sized on two or more axes, every one under the usable floor, names that floor. One short axis stays a build.
  * - Below that, a carcass still needs two panel thicknesses plus a minimum opening on every axis.
  * - Any other builder (a recipe, a stool) that still makes a part at or under zero is measured: the smallest size
  *   on the typed axis at which every part is real is found by rebuilding, and named.
@@ -79,14 +79,17 @@ function refused(p: YardProject, why: string): YardProject {
 const joinSizes = (xs: string[]) => xs.length <= 1 ? xs[0] ?? "" : xs.length === 2 ? `${xs[0]} and ${xs[1]}` : `${xs.slice(0, -1).join(", ")}, and ${xs[xs.length - 1]}`;
 
 /**
- * A storage carcass kept a typed size under the usable floor (a hand's opening, usableFloors.ts). The note names
- * every offending axis and that floor — the smallest size that is still usable — not only the size at which the
- * panels stop going negative.
+ * A storage carcass the person sized on two or more axes, every one of them under the usable floor (a hand's
+ * opening, usableFloors.ts). One short axis stays a build: a 3 5/8" spice shelf is tall, and "4 high" is one
+ * typed height. The note names each offending axis and that floor.
  */
 function storageFloorRefusal(p: YardProject, typed: Partial<Record<Axis, number>>, noun: string): YardProject | null {
   if (floorFamily(p) !== "storage" || !p.panels.length) return null;
+  const axes = ["width", "depth", "height"] as const;
+  const typedCount = axes.filter((a) => typed[a] != null).length;
+  if (typedCount < 2) return null;
   const bad: { axis: Axis; typed: number; inches: number; why: string }[] = [];
-  for (const axis of ["width", "depth", "height"] as const) {
+  for (const axis of axes) {
     const v = typed[axis];
     const floor = floorOn(p, axis);
     if (v == null || !floor || v >= floor.inches - 1e-6) continue;
@@ -94,9 +97,10 @@ function storageFloorRefusal(p: YardProject, typed: Partial<Record<Axis, number>
     if (p.overall[axis] + 1e-6 >= floor.inches) continue;
     bad.push({ axis, typed: v, inches: floor.inches, why: floor.why });
   }
-  if (!bad.length) return null;
+  // A typed axis that already clears the floor (a 24" tall narrow shelf) keeps the build.
+  if (bad.length < 2 || bad.length < typedCount) return null;
   const piece = (n: number, axis: Axis) => `${inchFrac(n)}" ${WORD[axis]}`;
-  const why = bad.length === 1 ? bad[0].why : `a ${inchFrac(HAND_ROLLED_IN)}" opening a hand reaches into`;
+  const why = `a ${inchFrac(HAND_ROLLED_IN)}" opening a hand reaches into`;
   return refused(p, `${withArticle(noun, true)} needs at least ${joinSizes(bad.map((b) => piece(b.inches, b.axis)))}: ${why}. Nothing is built at ${joinSizes(bad.map((b) => piece(b.typed, b.axis)))}.`);
 }
 

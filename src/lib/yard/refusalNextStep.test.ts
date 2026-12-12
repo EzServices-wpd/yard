@@ -32,9 +32,9 @@ function refusedWithNextStep(q: string, mins: string[]) {
 
 it("a too-small carcass refuses with why and the usable size, in the notes", () => {
   refusedWithNextStep("cabinet 1 inch wide 2 inches tall", [`5 1/4" wide`, `5 1/4" tall`]);
-  refusedWithNextStep("bookcase 2 inches wide", [`5 1/4" wide`]);
-  refusedWithNextStep("bookshelf 2 inches wide", [`5 1/4" wide`]);
-  refusedWithNextStep("shelf 1 inch wide", [`5 1/4" wide`]);
+  refusedWithNextStep("bookcase 2 inches wide", [`2 1/2" wide`]);
+  refusedWithNextStep("bookshelf 2 inches wide", [`2 1/2" wide`]);
+  refusedWithNextStep("shelf 1 inch wide", [`2 1/2" wide`]);
   refusedWithNextStep("dresser 3x3x3", [`5 1/4" wide`, `3 1/2" deep`, `5 1/4" tall`]);
   refusedWithNextStep("nightstand 3 inches wide 3 inches deep 3 inches tall", [`5 1/4" wide`, `3 1/2" deep`, `5 1/4" tall`]);
   refusedWithNextStep("vanity 4 inches wide 5 inches tall", [`5 1/4" wide`, `5 1/4" tall`]);
@@ -43,9 +43,9 @@ it("a too-small carcass refuses with why and the usable size, in the notes", () 
 it("the sizes the note names are the nearest ones that build", () => {
   for (const q of [
     "cabinet 5 1/4 inch wide 5 1/4 inches tall",
-    "bookcase 5 1/4 wide",
-    "bookshelf 5 1/4 wide",
-    "shelf 5 1/4 wide",
+    "bookcase 2 1/2 wide",
+    "bookshelf 2 1/2 wide",
+    "shelf 2 1/2 wide",
     "dresser 5 1/4 wide 3 1/2 deep 5 1/4 tall",
     "vanity 5 1/4 inches wide 5 1/4 inches tall",
   ]) {
@@ -66,7 +66,7 @@ it("a refusal that is not a storage carcass still puts the reason and the next s
 });
 
 it("near-miss small builds are not refused", () => {
-  for (const q of ["spice rack 12x4x18", "small box 8x6x4", "jewelry box 10x6x4", "closet 16.75 deep", "shelf 6 wide", "bookcase 5 1/4 wide", "console table 48 long 11 deep 29 tall"]) {
+  for (const q of ['spice rack 12x4x18', "small box 8x6x4", "jewelry box 10x6x4", "closet 16.75 deep", "shelf 4 wide", "bookcase 2 1/2 wide", "console table 48 long 11 deep 29 tall", "bookshelf 3 across 4 high with 2 drawers", "shelf 3.625 wide 24 tall 3.625 deep"]) {
     const { p, pieces, usd } = cost(q);
     assert.ok(!p.refused && pieces > 0 && usd > 0, `${q} refused or empty: ${p.refused ?? ""} pieces=${pieces}`);
     assert.ok((p.notes ?? []).length > 0, q);
