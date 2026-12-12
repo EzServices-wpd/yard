@@ -6,7 +6,7 @@
 import { NAMED_LUMBER_SPECIES, namedLumberFromPrompt, speciesBesideSheet, spokenLegSpecies } from "../yard/namedLumberSpecies";
 
 /** Named materials. `note` is the card's "from ..." text (the stock chips match it as written); `word` leads a variant title. */
-const MATERIALS = [
+export const MATERIALS = [
   { id: "plywood", word: "Plywood", note: "from ¾″ plywood", re: /\bplywood\b(?!\s+(?:tops?|backs?|sides?|shel(?:f|ves)|bottoms?|doors?|drawers?|panels?|lids?|fronts?|seats?|floors?|legs?)\b)/i },
   { id: "pvc", word: "PVC", note: "from ¾″ PVC", re: /\bpvc\b/i },
   { id: "jumbo", word: "Jumbo-stick", note: "from jumbo craft sticks", re: /\bjumbo (?:craft )?sticks?\b/i },

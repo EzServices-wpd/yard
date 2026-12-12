@@ -36,14 +36,24 @@ export const FEATURED = ["eiffel-tower", "bathroom-pocket-vanity", "bridge", "ab
 
 /** The stock a card names ("from popsicle sticks" → "Popsicle sticks"); null when its note is not a stock.
  * A species plus member size ("from pine 2×4") chips as the species ("Pine"), one chip per species, not per board size.
+ * A bare 2× board ("from 2×4") and "from 2× lumber" are one chip, "2× lumber".
  */
 export function stockOf(c: Pick<IdeaCard, "stock">): string | null {
   const m = /^from (.+)$/.exec(c.stock ?? "");
   if (!m) return null;
+  if (/^2×(?:\d+| lumber)$/.test(m[1])) return "2× lumber";
   const sized = /^([a-z][a-z-]*)(?:\s+\d+×(?:\d+| boards))?$/i.exec(m[1]);
   if (sized) return sized[1][0].toUpperCase() + sized[1].slice(1);
   return m[1][0].toUpperCase() + m[1].slice(1);
 }
+
+/** Chip order: the stock families, in the order the chips show. A stock no rule names (a species, a board size) is lumber. */
+export const STOCK_FAMILIES = ["sheet", "lumber", "sticks", "pipe", "other"] as const;
+export type StockFamily = (typeof STOCK_FAMILIES)[number];
+export const stockFamily = (chip: string): StockFamily =>
+  /plywood/i.test(chip) ? "sheet" : /sticks?$/i.test(chip) ? "sticks" : /pvc|pipe/i.test(chip) ? "pipe" : /^(?:dowels?|cardboard|drinking straws|bamboo skewers)$/i.test(chip) ? "other" : "lumber";
+/** Chips grouped by family (sheet goods, lumber, craft sticks, pipe, other); each family keeps the feed's own order. */
+export const orderStocks = (chips: string[]): string[] => [...chips].sort((a, b) => STOCK_FAMILIES.indexOf(stockFamily(a)) - STOCK_FAMILIES.indexOf(stockFamily(b)));
 
 export type Group = { id: string; title: string; line: string; cards: IdeaCard[] };
 /** Every card once, in its group, in feed order (most built first); empty groups are dropped. */
