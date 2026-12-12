@@ -1,8 +1,10 @@
 /**
  * Too small to build (Critic #103 F2, I38): 'bookcase 1/2 wide' built a Back, Top and Shelves -1" wide. A typed size
- * that can't hold its parts is refused, never built with parts at zero or below, and the refusal names the
- * smallest size that builds, in #90's shared pattern: '<Thing> · nothing built' and a note naming the minimum.
- * - A carcass (two uprights, a bottom and a back: bookcase, cabinet, shelf unit, dresser, desk, toy box) needs two panel thicknesses plus a minimum opening on every axis.
+ * that can't hold its parts, or a storage carcass under the usable floor, is refused, never built with parts at
+ * zero or below. The refusal names the smallest usable size, in #90's shared pattern, and that sentence is the
+ * note — a "nothing built" plan never leaves with empty notes.
+ * - A storage carcass sized on two or more axes, every one under the usable floor, names that floor. One short axis stays a build.
+ * - Below that, a carcass still needs two panel thicknesses plus a minimum opening on every axis.
  * - Any other builder (a recipe, a stool) that still makes a part at or under zero is measured: the smallest size
  *   on the typed axis at which every part is real is found by rebuilding, and named.
  */
@@ -13,6 +15,7 @@ import { canonicalMeasures, typedMeasures } from "./measureText";
 import { buildPlan } from "./report";
 import { closetShelfClearIn, closetShelfMinHeight, rodShelfMinHeight, typedRodDemand, typedShelfDemand } from "./shelfClear";
 import { shelfLevelLayout, shelfLevelsFit } from "./shelfSpan";
+import { floorFamily, floorOn, HAND_ROLLED_IN } from "./usableFloors";
 import type { YardProject } from "./types";
 
 /** The least clear opening a carcass keeps between its two panels on any axis. */
@@ -69,7 +72,61 @@ export function withAxis(prompt: string, axis: Axis, to: number): string {
 
 function refused(p: YardProject, why: string): YardProject {
   // Nothing is built, so no note about the parts it would have had ("Bead is 0\" across", I37 zero) rides along.
-  return { ...p, name: askedNoun(p), panels: [], instances: [], notes: [], refused: why, cardNote: why };
+  // The refusal itself is the note: why it can't be built, and the nearest size that can.
+  return { ...p, name: askedNoun(p), panels: [], instances: [], notes: [why], refused: why, cardNote: why };
+}
+
+/** A solid front wall as tall and wide as most of the build, with no door or drawer: reached into from the top. */
+const topOpened = (p: YardProject) =>
+  !p.panels.some((q) => q.type === "door" || q.type === "drawer") &&
+  p.panels.some((q) => q.type === "rail" && q.size.height >= 0.6 * p.overall.height && q.size.width >= 0.5 * p.overall.width);
+
+const joinSizes = (xs: string[]) => xs.length <= 1 ? xs[0] ?? "" : xs.length === 2 ? `${xs[0]} and ${xs[1]}` : `${xs.slice(0, -1).join(", ")}, and ${xs[xs.length - 1]}`;
+
+/**
+ * A storage carcass the person sized on two or more axes, every one of them under the usable floor (a hand's
+ * opening, usableFloors.ts). One short axis stays a build: a 3 5/8" spice shelf is tall, and "4 high" is one
+ * typed height. The note names each offending axis and that floor.
+ */
+function storageFloorRefusal(p: YardProject, typed: Partial<Record<Axis, number>>, noun: string): YardProject | null {
+  if (floorFamily(p) !== "storage" || !p.panels.length) return null;
+  // A box, chest or planter is opened from above: a solid front wall, no door and no drawer. The hand floor is a
+  // front opening's, so a small lidded or open-top box stays a build (a 5x3x4 keepsake box, a 5x3x5 planter).
+  if (topOpened(p)) return null;
+  const axes = ["width", "depth", "height"] as const;
+  const typedCount = axes.filter((a) => typed[a] != null).length;
+  if (typedCount < 2) return null;
+  const bad: { axis: Axis; typed: number; inches: number; why: string }[] = [];
+  for (const axis of axes) {
+    const v = typed[axis];
+    const floor = floorOn(p, axis);
+    if (v == null || !floor || v >= floor.inches - 1e-6) continue;
+    // The builder already grew this axis past the floor (a stock size read as inches). Leave that build.
+    if (p.overall[axis] + 1e-6 >= floor.inches) continue;
+    bad.push({ axis, typed: v, inches: floor.inches, why: floor.why });
+  }
+  // A typed axis that already clears the floor (a 24" tall narrow shelf) keeps the build.
+  if (bad.length < 2 || bad.length < typedCount) return null;
+  const piece = (n: number, axis: Axis) => `${inchFrac(n)}" ${WORD[axis]}`;
+  const why = `a ${inchFrac(HAND_ROLLED_IN)}" opening a hand reaches into`;
+  return refused(p, `${withArticle(noun, true)} needs at least ${joinSizes(bad.map((b) => piece(b.inches, b.axis)))}: ${why}. Nothing is built at ${joinSizes(bad.map((b) => piece(b.typed, b.axis)))}.`);
+}
+
+/**
+ * A plan with no parts and no note is a silent "nothing built". Copy the refusal into the notes, or, when
+ * nothing was said, name a next step. A build that placed parts, and a placeholder, are left alone.
+ */
+export function explainEmptyBuild(p: YardProject): YardProject {
+  if (p.displayOnly || p.panels.length || (p.instances?.length ?? 0) > 0) return p;
+  const notes = p.notes ?? [];
+  const why = (typeof p.refused === "string" ? p.refused : "").trim();
+  const explains = (s: string) => /nothing is built|needs at least|\btype\b/i.test(s);
+  if (notes.some((n) => explains(n) || (why && n.includes(why)))) return p;
+  if (why) return { ...p, notes: [why, ...notes], cardNote: p.cardNote ?? why };
+  if (notes.length) return p;
+  const noun = askedNoun(p).toLowerCase();
+  const next = `${withArticle(noun, true)} can't be built at this size. Type a larger width, depth, or height. Nothing is built.`;
+  return { ...p, notes: [next], refused: next, cardNote: next };
 }
 
 
@@ -82,6 +139,8 @@ export function tooSmallRefusal(p: YardProject, prompt: string, rebuild: (prompt
   const typed = typedAxes(prompt);
   const noun = askedNoun(p);
   const lower = noun.toLowerCase();
+  const floored = storageFloorRefusal(p, typed, lower);
+  if (floored) return floored;
   // A carcass: two panels and an opening on every axis.
   const n = (t: string) => p.panels.filter((q) => q.type === t).length;
   if (n("upright") >= 2 && n("back") >= 1 && n("bottom") >= 1) {

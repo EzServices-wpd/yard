@@ -42,6 +42,7 @@ for (const [prompt, header, min] of REFUSED) {
     assert.ok(p.cardNote!.includes(min), `${p.cardNote} names ${min}`);
     assert.match(p.cardNote!, /Nothing is built at/);
     assert.equal(p.panels.length, 0);
+    assert.ok((p.notes ?? []).includes(p.refused!), "the refusal is the note");
     assert.equal((p.instances ?? []).length, 0);
     assert.equal(cost(p), 0);
     assert.equal(stockPillLabel(p, buildPlan(p)).label, NOTHING_BUILT_STOCK);
@@ -107,8 +108,9 @@ it("the refusal note's a/an comes from the shared article.ts: 'A utility cabinet
   }
 });
 
-it("a refusal carries no note about parts it never built ('abacus 1/2 tall' kept 'Bead is 0\" across')", () => {
+it("a refusal's note is the reason, not a part it never built ('abacus 1/2 tall' kept 'Bead is 0\" across')", () => {
   const p = generateFromPrompt("abacus 1/2 tall");
   assert.ok(p.refused);
-  assert.deepEqual(p.notes ?? [], []);
+  assert.deepEqual(p.notes ?? [], [p.refused]);
+  assert.ok(!(p.notes ?? []).some((n) => /Bead is 0/.test(n)));
 });
