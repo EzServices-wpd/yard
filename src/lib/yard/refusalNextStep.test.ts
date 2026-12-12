@@ -66,7 +66,7 @@ it("a refusal that is not a storage carcass still puts the reason and the next s
 });
 
 it("near-miss small builds are not refused", () => {
-  for (const q of ['spice rack 12x4x18', "small box 8x6x4", "jewelry box 10x6x4", "closet 16.75 deep", "shelf 4 wide", "bookcase 2 1/2 wide", "console table 48 long 11 deep 29 tall", "bookshelf 3 across 4 high with 2 drawers", "shelf 3.625 wide 24 tall 3.625 deep"]) {
+  for (const q of ['spice rack 12x4x18', "small box 8x6x4", "jewelry box 10x6x4", "closet 16.75 deep", "shelf 4 wide", "bookcase 2 1/2 wide", "console table 48 long 11 deep 29 tall", "bookshelf 3 across 4 high with 2 drawers", "shelf 3.625 wide 24 tall 3.625 deep", "keepsake box 5x3x4", "planter 5x3x5", "toy box 4x3x4"]) {
     const { p, pieces, usd } = cost(q);
     assert.ok(!p.refused && pieces > 0 && usd > 0, `${q} refused or empty: ${p.refused ?? ""} pieces=${pieces}`);
     assert.ok((p.notes ?? []).length > 0, q);

@@ -76,6 +76,11 @@ function refused(p: YardProject, why: string): YardProject {
   return { ...p, name: askedNoun(p), panels: [], instances: [], notes: [why], refused: why, cardNote: why };
 }
 
+/** A solid front wall as tall and wide as most of the build, with no door or drawer: reached into from the top. */
+const topOpened = (p: YardProject) =>
+  !p.panels.some((q) => q.type === "door" || q.type === "drawer") &&
+  p.panels.some((q) => q.type === "rail" && q.size.height >= 0.6 * p.overall.height && q.size.width >= 0.5 * p.overall.width);
+
 const joinSizes = (xs: string[]) => xs.length <= 1 ? xs[0] ?? "" : xs.length === 2 ? `${xs[0]} and ${xs[1]}` : `${xs.slice(0, -1).join(", ")}, and ${xs[xs.length - 1]}`;
 
 /**
@@ -85,6 +90,9 @@ const joinSizes = (xs: string[]) => xs.length <= 1 ? xs[0] ?? "" : xs.length ===
  */
 function storageFloorRefusal(p: YardProject, typed: Partial<Record<Axis, number>>, noun: string): YardProject | null {
   if (floorFamily(p) !== "storage" || !p.panels.length) return null;
+  // A box, chest or planter is opened from above: a solid front wall, no door and no drawer. The hand floor is a
+  // front opening's, so a small lidded or open-top box stays a build (a 5x3x4 keepsake box, a 5x3x5 planter).
+  if (topOpened(p)) return null;
   const axes = ["width", "depth", "height"] as const;
   const typedCount = axes.filter((a) => typed[a] != null).length;
   if (typedCount < 2) return null;
