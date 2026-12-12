@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StockFind } from "@/components/workspace/stock-find";
 import { restockKeepingFaces } from "@/components/workspace/restock-faces";
 import { withStockChange } from "@/components/workspace/stock-change";
@@ -8,6 +8,7 @@ import { CATALOG_CATEGORIES, FORGE_CATALOG, getCatalogItem, searchCatalog } from
 import { listFoundStock, rememberCatalogItem } from "@/lib/yard/foundStock";
 import { JOIN_LABELS } from "@/lib/yard/joints";
 import { useYard } from "@/lib/yard/store";
+import { leadFamily, stockPrice } from "@/components/workspace/stock-picker";
 import { stockOffer } from "@/lib/yard/stockQuery";
 import { inches } from "@/lib/utils";
 import type { CatalogItem, JoinMethod } from "@/lib/yard/types";
@@ -28,7 +29,12 @@ const KIND_SHORT: Partial<Record<CatalogItem["category"], string>> = {
   other: "Other",
 };
 
-export function CatalogPanel() {
+function Price({ item }: { item: CatalogItem }) {
+  const price = stockPrice(item);
+  return price ? <span className="font-mono text-xs text-faint">{price}</span> : null;
+}
+
+export function CatalogPanel({ onClose }: { onClose: () => void }) {
   const project = useYard((s) => s.project);
   const generate = useYard((s) => s.generate);
   const makePlan = useYard((s) => s.makePlan);
@@ -36,6 +42,20 @@ export function CatalogPanel() {
   const setJoinMethod = useYard((s) => s.setJoinMethod);
   const commit = useYard((s) => s.commit);
   const [rev, setRev] = useState(0);
+  // Escape closes the panel and the focus goes back to the control that opened it (the Material chip).
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const a = document.activeElement as HTMLElement | null;
+    opener.current = a && a !== document.body ? a : null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+      if (opener.current?.isConnected) opener.current.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const [q, setQ] = useState("");
   const searching = q.trim().length > 0;
   const direct = searching ? stockOffer(q) : null;
@@ -53,6 +73,11 @@ export function CatalogPanel() {
     );
   }, [q, searching, direct?.id, rev]);
   const active = getCatalogItem(project.primaryMaterialId);
+  // The build's own stock family leads (a wire-frame build has none, so the list keeps its order).
+  const families = useMemo(() => {
+    const own = active && items.some((i) => i.id === active.id) ? active.category : undefined;
+    return leadFamily(CATALOG_CATEGORIES.filter((cat) => items.some((i) => i.category === cat.id)), own);
+  }, [active, items]);
   const kept = useMemo(() => (searching ? [] : listFoundStock().slice(0, 8)), [rev, searching]);
   const joins = (active?.preferredJoins ?? []) as JoinMethod[];
   const currentJoin = project.joinMethod ?? joins[0];
@@ -154,9 +179,7 @@ export function CatalogPanel() {
                         <span className="block text-sm text-fg">{item.name}</span>
                         {dim ? <span className="block text-xs text-muted">{dim}</span> : null}
                       </span>
-                      {item.unitCostUsd != null && item.unitCostUsd > 0 && (
-                        <span className="font-mono text-xs text-faint">${item.unitCostUsd.toFixed(2)}</span>
-                      )}
+                      <Price item={item} />
                     </button>
                   </li>
                 );
@@ -183,11 +206,11 @@ export function CatalogPanel() {
                 </ul>
               </div>
             )}
-            {CATALOG_CATEGORIES.filter((cat) => items.some((i) => i.category === cat.id)).map((cat) => {
+            {families.map((cat) => {
               const group = items.filter((i) => i.category === cat.id);
               if (!group.length) return null;
               return (
-                <div key={cat.id} className="mt-2">
+                <div key={cat.id} className="mt-2" data-yard-stock-group={cat.id}>
                   <p className="px-2 pt-1 text-[11px] uppercase tracking-wider text-faint">
                     {KIND_SHORT[cat.id] ?? cat.label}
                   </p>
@@ -216,9 +239,7 @@ export function CatalogPanel() {
                             <span className="block text-sm text-fg">{item.name}</span>
                             <span className="block text-xs text-muted">{dim}</span>
                           </span>
-                          {item.unitCostUsd != null && item.unitCostUsd > 0 && (
-                            <span className="font-mono text-xs text-faint">${item.unitCostUsd.toFixed(2)}</span>
-                          )}
+                          <Price item={item} />
                         </button>
                       </li>
                     );
