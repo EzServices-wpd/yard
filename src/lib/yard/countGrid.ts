@@ -483,9 +483,11 @@ function placeOf(word: string): { place: FrontPlace; row: boolean } {
 
 /**
  * Drawer and door bands a vertical place names ("across the top", "along the top", "top row",
- * "on top", "on the bottom", "bottom row", "below", "underneath").
+ * "on top", "on the bottom", "bottom row", "below", "underneath", "lower doors", "2 bottom doors").
  * Null when no drawer or door is tied to a place, and null on a count grid (that grid places its own rows).
  * A count with no place ("3 drawers and doors", "3 across") is not a band.
+ * A place word in front of a door ("lower doors", "2 bottom doors") is the same band as "doors on the bottom".
+ * Drawers are not read that way: "bottom drawers" stays off this list.
  */
 export function frontBands(text: string): FrontBand[] | null {
   if (countGrid(text)) return null;
@@ -514,6 +516,15 @@ export function frontBands(text: string): FrontBand[] | null {
     if (hits.some((h) => at >= h.index && at < h.index + h.words.length)) continue;
     const rowWord = /bottom|lower/.test(m[1]) ? "bottom row" : "top row";
     push(at, m[0], m[3], bandCount(m[2]), rowWord);
+  }
+  // "lower doors" / "2 bottom doors" / "a top door": the place sits in front of the door.
+  // Doors only. "bottom drawers" is not a band here.
+  const adjDoor = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?(top|upper|bottom|lower)\s+(?:(${BAND_NUM})\s+)?${BAND_ADJ}doors?\b`, "gi");
+  for (const m of src.matchAll(adjDoor)) {
+    const at = m.index ?? 0;
+    const words = m[0];
+    if (hits.some((h) => at < h.index + h.words.length && at + words.length > h.index)) continue;
+    push(at, words, "door", bandCount(m[1]) ?? bandCount(m[3]), m[2]);
   }
   if (!hits.length) return null;
   hits.sort((a, b) => a.index - b.index);

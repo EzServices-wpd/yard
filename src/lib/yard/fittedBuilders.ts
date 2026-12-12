@@ -2,6 +2,9 @@
  * Specialty fitted carcase builders (bench, hung, beds, litter, …).
  */
 import { doorFaceAsk, doorHingeCount, doorLeaves, doorRise } from "./hingedLeaf";
+import { placedDoorOpening } from "./frontSections";
+import { shelvesThatFit } from "./hangingClearance";
+import { SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { createId } from "@/lib/utils";
 import { typedAxisNumber, typedDepth } from "./typedAxis";
@@ -947,11 +950,32 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
   panels.push(panel("back", "Back", x0 + P, 0, 0, innerW, H, backT));
   panels.push(panel("bottom", "Bottom", x0 + P, 0, backT, innerW, P, box - backT));
   panels.push(panel("top", "Top", x0 + P, H - P, backT, innerW, P, box - backT));
+  const doorZone = fold ? null : placedDoorOpening(prompt, 0, H);
   if (!fold) {
-    const innerH = H - P * 2;
-    for (let i = 1; i <= shelfN; i++) {
-      const y = P + (innerH * i) / (shelfN + 1);
-      panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, backT, innerW, P, face.shelfDepth));
+    if (doorZone) {
+      const n = Math.max(1, shelfN);
+      const at = (i: number, y: number) => panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, backT, innerW, P, face.shelfDepth));
+      const openYs = (y0: number, y1: number) => {
+        const room = y1 - y0;
+        const rest = Math.min(n - 1, shelvesThatFit(room, P, SHELF_CLEAR_FLOOR_IN));
+        if (rest <= 0 || room < P + 2) return [] as number[];
+        return Array.from({ length: rest }, (_, k) => y0 + (room * (k + 1)) / (rest + 1));
+      };
+      if (doorZone.place === "bottom") {
+        at(1, doorZone.y1);
+        openYs(doorZone.y1 + P, H - P).forEach((y, k) => at(k + 2, y));
+      } else {
+        const cap = doorZone.y0 - P;
+        const below = openYs(P, cap);
+        below.forEach((y, k) => at(k + 1, y));
+        at(below.length + 1, cap);
+      }
+    } else {
+      const innerH = H - P * 2;
+      for (let i = 1; i <= shelfN; i++) {
+        const y = P + (innerH * i) / (shelfN + 1);
+        panels.push(panel("shelf", `Shelf ${i}`, x0 + P, y, backT, innerW, P, face.shelfDepth));
+      }
     }
   } else {
     const boardW = Math.max(10, innerW - 0.25);
@@ -960,9 +984,10 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
     panels.push(panel("deck", "Fold-down board", x0 + P + (innerW - boardW) / 2, P, D - P * 2, boardW, boardLen, P));
     panels.push(panel("deck", "Support leg", x0 + P + (innerW - 1.5) / 2, P, D - P * 3, 1.5, legLen, P));
   }
-  const laidDoors = fold ? { count: 1, note: null as string | null } : slidingDoorLayout(prompt, W, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1));
+  const laidDoors = fold ? { count: 1, note: null as string | null } : slidingDoorLayout(prompt, W, typedDoorCount(prompt) ?? doorZone?.count ?? (W > 28 ? 2 : 1));
   const doorN = laidDoors.count;
-  const rise = doorRise(0, H);
+  const rise = doorRise(doorZone?.y0 ?? 0, doorZone ? doorZone.y1 - doorZone.y0 : H);
+  const hingeH = doorZone ? rise.h : H;
   for (const leaf of doorLeaves({ x: x0, w: W, count: doorN })) panels.push(panel("door", leaf.name, leaf.x, rise.y, face.doorZ, leaf.w, rise.h, face.doorT));
   const lowerPrompt = prompt.toLowerCase();
   const name = isKitchenUpper(lowerPrompt)
@@ -996,7 +1021,7 @@ export function buildHungCabinet(spec: FittedSpec, prompt: string, affordances: 
         : doorFaceAsk(prompt).sliding
           ? `Hang the carcase on studs through the back. ${doorN === 1 ? "The door hangs" : `${doorN} doors hang`} in a track. Glue the shelves; do not pin them.`
           : doorN > 1
-            ? `Hang the carcase on studs through the back. ${doorN} doors with concealed hinges (${doorHingeCount({ size: { width: W / doorN, height: H, depth: face.doorT } })} per door). Shelves stop ${HINGE_ARM_CLEAR_IN}" short of the door so the hinge arm can close. Glue the shelves; do not pin them.`
+            ? `Hang the carcase on studs through the back. ${doorN} doors with concealed hinges (${doorHingeCount({ size: { width: W / doorN, height: hingeH, depth: face.doorT } })} per door). Shelves stop ${HINGE_ARM_CLEAR_IN}" short of the door so the hinge arm can close. Glue the shelves; do not pin them.`
             : `Hang the carcase on studs through the back. Concealed hinges on the door. Shelves stop ${HINGE_ARM_CLEAR_IN}" short of the door so the hinge arm can close. Glue the shelves; do not pin them.`,
       ...(laidDoors.note ? [laidDoors.note] : []),
     ],

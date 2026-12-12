@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, seatDrawerBayWalls } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerBankSide, drawerSection, drawersTooTallToFill, mixedFrontZones, placedDoorOpening, seatDrawerBayWalls } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -3229,7 +3229,29 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const fit = shelvesThatFit(shelfZone1 - zoneY0, P);
     if (n != null && fit > 0) shelves = Math.min(n, fit);
   }
+  // A door place with no drawers ("on the bottom", "lower doors", "on top") closes only that zone.
+  // The shelf at the cut is the zone cap. The other shelves stay in the open part of the case.
+  const doorOnly =
+    doorsBuilt && !kneeDoorsDone && !hutchLowerDoors && !u.upperStart && !u.drawersPerBank
+      ? placedDoorOpening(prompt, 0, H)
+      : null;
+  if (doorOnly && shelves < 1) shelves = 1;
   const shelfYs: number[] = (() => {
+    if (doorOnly) {
+      const n = Math.max(1, shelves);
+      const openYs = (y0: number, y1: number) => {
+        const room = y1 - y0;
+        const rest = Math.min(n - 1, shelvesThatFit(room, P, SHELF_CLEAR_FLOOR_IN));
+        if (rest <= 0 || room < P + 2) return [] as number[];
+        return Array.from({ length: rest }, (_, k) => y0 + (room * (k + 1)) / (rest + 1));
+      };
+      if (doorOnly.place === "bottom") {
+        const cap = doorOnly.y1;
+        return [cap, ...openYs(cap + P, shelfZone1)];
+      }
+      const cap = doorOnly.y0 - P;
+      return [...openYs(zoneY0, cap), cap];
+    }
     const y0 = zoneY0;
     const y1 = shelfZone1;
     // No room between the rod (or the floor) and the drawer section above: no shelf there.
@@ -3352,15 +3374,28 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   if (doorsBuilt && !kneeDoorsDone) {
     // Storage-hutch class: lower cabinet doors + open upper shelves (china silhouette).
     // Vanity dual-zone keeps doors on the upper; hutch flips doors to the base.
-    const doorY = doorsAboveDrawers && drawerAboveBottom != null ? drawerAboveBottom : hutchLowerDoors ? 0 : (u.upperStart ?? 0);
+    // A named door place with no drawers uses that zone. Drawers, a hutch and an upper still use the lines below.
+    const doorY = doorOnly
+      ? doorOnly.y0
+      : doorsAboveDrawers && drawerAboveBottom != null
+        ? drawerAboveBottom
+        : hutchLowerDoors
+          ? 0
+          : (u.upperStart ?? 0);
     // A drawer section above the doors closes its own opening: the doors stop half a ply under its floor.
     // A bottom row leaves the doors in the opening above its cap.
-    const doorTop = !doorsAboveDrawers && drawerSectionY0 != null && drawerBelowTop != null && doorY < drawerSectionY0 ? drawerSectionY0 - P / 2 : hutchLowerDoors ? u.upperStart! : H;
+    const doorTop = doorOnly
+      ? doorOnly.y1
+      : !doorsAboveDrawers && drawerSectionY0 != null && drawerBelowTop != null && doorY < drawerSectionY0
+        ? drawerSectionY0 - P / 2
+        : hutchLowerDoors
+          ? u.upperStart!
+          : H;
     const doorH = doorTop - doorY;
     const typedDoors = typedDoorCount(prompt);
-    // One layout for every count: typed, one per bay, a pair over a wide box, or a single door.
+    // One layout for every count: typed, the count on the door place, one per bay, a pair over a wide box, or a single door.
     // A sliding count that fits the opening is that many leaves, not one leaf per bay.
-    const count = countSliding(W, typedDoors ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
+    const count = countSliding(W, typedDoors ?? doorOnly?.count ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
     for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
       const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
       const rise = doorRise(doorY, doorH);
