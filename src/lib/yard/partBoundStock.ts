@@ -125,6 +125,11 @@ function peelEnd(text: string, at: number): Peel | null {
     const id = boardIdOf(boards[0][0]);
     if (id) return cut(boards[0][0], { boardId: id });
   }
+  const glued = t.match(new RegExp(String.raw`(?:^|\s)((${NUM_TOKEN})(?:in|inch|inches))$`, "i"));
+  if (glued?.[1] && glued[2] && (glued.index ?? 0) + glued[0].length === t.length) {
+    const value = readNumber(plainFractions(glued[2]).replace(/\s*-\s*/g, " ").replace(/\s*\/\s*/g, "/"));
+    if (value > 0 && value <= 4) return cut(glued[1], { thick: value, thickRaw: glued[2].trim(), unit: true });
+  }
   const num = t.match(new RegExp(String.raw`(?:^|\s)(${NUM_TOKEN})$`, "i"));
   if (num?.[1] && (num.index ?? 0) + num[0].length === t.length) {
     const value = readNumber(plainFractions(num[1]).replace(/\s*-\s*/g, " ").replace(/\s*\/\s*/g, "/"));
@@ -146,10 +151,15 @@ function parseTail(text: string, endAt: number): (Omit<StockPhrase, "role" | "st
   let real = false;
   // A thickness is a number plus inch or thick. A bare "3 shelves" is a count, not 3" stock.
   let unit = false;
+  let afterSheet = false;
   for (let n = 0; n < 8 && rest.trim(); n++) {
     const peeled = peelEnd(rest, at);
     if (!peeled) break;
-    if (peeled.thick != null && !unit) break;
+    // A fraction right before the sheet word ("1/4 plywood") is its thickness; a glued "1/2in" carries its unit.
+    const ownUnit = peeled.thick != null && peeled.unit === true;
+    const sheetFraction = peeled.thick != null && afterSheet && /\/|\./.test(peeled.thickRaw ?? "");
+    if (peeled.thick != null && !unit && !ownUnit && !sheetFraction) break;
+    afterSheet = !!peeled.sheet;
     rest = peeled.rest;
     at = peeled.at;
     if (peeled.filler) {
@@ -228,7 +238,8 @@ setPartSpeciesMask(promptOutsidePartStock);
 
 /** The sheet this phrase buys. MDF is not a catalog sheet; a typed thickness buys the plywood of that thickness. */
 export function phraseSheetId(phrase: StockPhrase): string | null {
-  const thick = phrase.thick ?? (phrase.sheet && phrase.sheet !== "mdf" ? 0.75 : null);
+  // A sheet word with no thickness read ("plywood back", "oak plywood doors") keeps the part as drawn.
+  const thick = phrase.thick;
   if (thick == null) return null;
   if (!phrase.sheet && !phrase.boardId) return null;
   if (phrase.sheet === "mdf" || phrase.sheet === "plywood" || phrase.sheet === "ply") {
@@ -346,6 +357,7 @@ function asks(prompt: string): ThickAsk[] {
   const free = (index: number) => !taken.some(([a, b]) => index >= a && index < b);
   for (const phrase of stockPhrases(prompt)) {
     if (phrase.thick == null) continue;
+    if (phraseStockId(phrase)) continue;
     const said = phrase.thickRaw?.trim() || String(phrase.thick);
     const role = roleTest(phrase.role);
     const stick = /^legs?$|^posts?$|^frames?$/.test(phrase.role);

@@ -31,8 +31,8 @@ import { binderBom, buyCatalogWays, countSlipFittings, effectiveJoin, screwBoxUn
 import { applyOpenPipeFrame, openPipeDeal, openSplitAgrees } from "./openPipeJoints";
 import { withSocketCuts } from "./socketTakeoff";
 import { isSeatedPipeFrame, withoutFalsePlacement } from "./pipeRackFrame";
-import { applyShopJoin, faceScrewInches, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
-import { stockScope } from "./partBoundStock";
+import { applyShopJoin, projectFaceScrewInches, stepsUseFaceScrew } from "./shopJoin";
+import { phraseStockId, stockPhrases, stockScope } from "./partBoundStock";
 import { spaceCutStep } from "./spaceCuts";
 import { windowBom, windowCuts, windowIssues, windowSteps } from "./windows";
 import { loadIssues, panelBomLines } from "./function";
@@ -770,7 +770,9 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       const plan = planSolidBoards(lines.map((c) => ({ name: c.name, lengthIn: c.lengthIn, widthIn: c.widthIn, qty: c.quantity })), item.dims.width ?? 3.5);
       const partsQty = lines.reduce((n, c) => n + c.quantity, 0);
       const said = lines.every((c) => c.material && c.material === lines[0]?.material) ? lines[0]?.material ?? "" : "";
-      const label = /^[A-Z][a-z]+ \d+×\d+$/.test(said) ? said : item.name;
+      // The cut line's species label rides on the Buy row only when the prompt itself names that species.
+      const speciesTyped = !!namedLumberFromPrompt(project.prompt ?? "") || stockPhrases(project.prompt ?? "").some((p) => !!p.species && phraseStockId(p) === id);
+      const label = speciesTyped && /^[A-Z][a-z]+ \d+×\d+$/.test(said) ? said : item.name;
       bom.push({
         name: label,
         quantity: plan.boards,
@@ -971,42 +973,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const joinScrews = cornerUnit
       ? cornerShelves * 4 + cornerWallPanelScrews
       : floating ? Math.max(8, project.panels.filter((p) => p.type === "shelf").length * 4) : Math.max(4, modelScrews.screws);
-    const projectLen = projectFaceScrewInches(project);
-    const byId = new Map(project.panels.map((p) => [p.id, p]));
-    const partLen = (id: string) => {
-      const p = byId.get(id);
-      if (!p || stockScope(project.prompt ?? "", p.materialId) !== "parts") return null;
-      const t = getCatalogItem(p.materialId)?.dims.thickness;
-      if (t == null) return null;
-      const len = faceScrewInches(t);
-      return Math.abs(len - projectLen) > 0.01 ? len : null;
-    };
-    const partScrews = new Map<number, number>();
-    let restScrews = 0;
-    for (const joint of buyJoints) {
-      const len = partLen(joint.a) ?? partLen(joint.b);
-      if (len != null) partScrews.set(len, (partScrews.get(len) ?? 0) + joint.screws);
-      else restScrews += joint.screws;
-    }
-    const pushScrews = (lenIn: number, count: number, note: string) => {
-      if (count <= 0) return;
-      const screwLen = inchFrac(lenIn).replace(" ", "-");
-      const boxes = Math.ceil(count / SCREWS_PER_BOX);
-      bom.push({
-        name: `#8 x ${screwLen}" wood screws`,
-        quantity: boxes,
-        unit: screwBoxUnit(boxes),
-        catalogId: "screws-8",
-        searchQuery: `#8 wood screws ${screwLen}`,
-        estimatedCost: 8,
-        notes: note,
-      });
-    };
-    if (partScrews.size && !cornerUnit && !floating) {
-      pushScrews(projectLen, Math.max(4, restScrews), modelScrews.screws >= 4 ? modelScrews.note : `${Math.max(4, restScrews)} screws for the few joints in the model.`);
-      for (const [len, count] of partScrews) pushScrews(len, count, `${count} screws for the part-bound sheet, at the screw length that sheet takes.`);
-    } else {
-    const screwLen = inchFrac(projectLen).replace(" ", "-");
+    const screwLen = inchFrac(projectFaceScrewInches(project)).replace(" ", "-");
     bom.push({
       name: `#8 x ${screwLen}" wood screws`,
       quantity: Math.ceil(joinScrews / SCREWS_PER_BOX),
@@ -1026,7 +993,6 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
           ? modelScrews.note
           : `${joinScrews} screws for the few joints in the model.`,
     });
-    }
   }
   // Drawer fronts are typed as rail with "Drawer front" names — slides count boxes only.
   const drawers = drawerBoxes(project.panels);

@@ -456,8 +456,10 @@ function applyScopedBoard(project: YardProject, item: CatalogItem, scope: BoardS
     // A part about one board wide stays that face (1×12 is 11 1/4"), the same note the whole build uses.
     const axes = (["width", "height", "depth"] as const).slice().sort((a, b) => grown.size[a] - grown.size[b]);
     const mid = axes[1];
-    const face = snapToBoardFace(grown.size[mid], item);
-    if (!face) return grown;
+    // Only a loose shelf narrows to one board face. A side, top or bottom that narrowed would leave the parts it joins
+    // standing proud of it; an untyped box depth already took the face in parseBrief, and a typed depth wins.
+    const face = p.type === "shelf" ? snapToBoardFace(grown.size[mid], item) : null;
+    if (!face || face > grown.size[mid]) return grown;
     const role = stockPhrases(prompt).find((ph) => ph.boardId === item.id && roleMatches(ph.role, p))?.role ?? "parts";
     snapped.push({ was: grown.size[mid], face, role });
     return { ...grown, size: { ...grown.size, [mid]: face } };
@@ -772,8 +774,17 @@ export function applyPartBoundStock(project: YardProject): YardProject {
     const id = phraseStockId(phrase);
     const item = id ? getCatalogItem(id) : undefined;
     const take = (p: Panel) => roleMatches(phrase.role, p);
+    const are = phrase.role.endsWith("s") ? "are" : "is";
+    const speciesNote = () => {
+      if (!phrase.species || !phrase.sheet || phrase.sheet === "mdf") return;
+      const word = phrase.sheet === "ply" ? "plywood" : phrase.sheet;
+      add(`The ${phrase.role} ${are} ${phrase.species.display.toLowerCase()} ${word}. ${phrase.species.display} on the ${phrase.role} means optional ${phrase.species.display.toLowerCase()} lining or finish.`);
+    };
     if (!item || !panels.some(take)) {
-      if (phrase.sheet === "mdf") add(`MDF isn't a stock Yard can buy, so the ${phrase.role} stay${phrase.role.endsWith("s") ? "" : "s"} as drawn.`);
+      const drawn = panels.find(take);
+      const drawnName = drawn ? getCatalogItem(drawn.materialId)?.name : undefined;
+      if (phrase.sheet === "mdf" && drawnName) add(`MDF isn't a stock Yard can buy, so the ${phrase.role} ${are} cut from ${drawnName}.`);
+      else if (drawn) speciesNote();
       continue;
     }
     const targets = panels.filter(take);
@@ -785,16 +796,20 @@ export function applyPartBoundStock(project: YardProject): YardProject {
       const was = panels;
       panels = panels.map((p) => {
         if (!take(p)) return p;
-        if (board) return Math.min(p.size.width, p.size.height, p.size.depth) <= 0.26 ? p : { ...p, materialId: item.id };
+        if (board) {
+          // A board never takes a part thinner than itself; a 2x2 "frame" does not relabel 3/4" panels.
+          const t = Math.min(p.size.width, p.size.height, p.size.depth);
+          // A stick (a leg, a post) keeps the frame read; relabeling it would rip a board the Buy never names.
+          return t <= 0.26 || t < thick - 0.05 || isStickPart(p) ? p : { ...p, materialId: item.id };
+        }
         return recastBoundSheet(p, item);
       });
       if (sheet) panels = seatBoundPart(was, panels);
     }
     if (phrase.sheet === "mdf") {
-      add(`MDF isn't a stock Yard can buy, so the ${phrase.role} ${phrase.role.endsWith("s") ? "are" : "is"} cut from ${item.name}.`);
-    } else if (phrase.species && phrase.sheet) {
-      const word = phrase.sheet === "ply" ? "plywood" : phrase.sheet;
-      add(`The ${phrase.role} are ${phrase.species.display.toLowerCase()} ${word}. ${phrase.species.display} on the ${phrase.role} means optional ${phrase.species.display.toLowerCase()} lining or finish — the rest stays 3/4" plywood.`);
+      add(`MDF isn't a stock Yard can buy, so the ${phrase.role} ${are} cut from ${item.name}.`);
+    } else {
+      speciesNote();
     }
   }
   if (panels === project.panels && notes.length === (project.notes ?? []).length) return project;

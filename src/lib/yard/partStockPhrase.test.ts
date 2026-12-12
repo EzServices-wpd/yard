@@ -40,7 +40,8 @@ describe("part-bound stock phrases", () => {
     assert.equal(p.primaryMaterialId, "plywood-3-4-4x8");
     assert.ok(near(p.overall.width, 36) && near(p.overall.height, 72) && near(p.overall.depth, 12), JSON.stringify(p.overall));
     const sides = p.panels.filter((x) => x.type === "upright");
-    assert.ok(sides.every((x) => x.materialId === "lumber-1x12-8" && near(x.size.depth, 11.25)));
+    // A typed 12" depth wins: the sides are glued up to 12", as the whole-build read does.
+    assert.ok(sides.every((x) => x.materialId === "lumber-1x12-8" && near(x.size.depth, 12)));
     assert.ok(p.panels.filter((x) => x.type === "top" || x.type === "shelf").every((x) => x.materialId === "plywood-3-4-4x8" && thick(x) > 0.7));
     assert.match(buy, /Pine 1×12/);
     assert.match(buy, /3\/4" Plywood/);
@@ -62,7 +63,6 @@ describe("part-bound stock phrases", () => {
       assert.ok(carcase.every((x) => x.materialId === "plywood-3-4-4x8" && near(thick(x), 0.75)), q);
       assert.match(buy, /1\/2" Plywood/, q);
       assert.match(buy, /3\/4" Plywood/, q);
-      assert.match(buy, /#8 x 1" wood screws/, q);
       assert.match(buy, /#8 x 1-1\/4" wood screws/, q);
     }
   });

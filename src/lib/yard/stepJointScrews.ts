@@ -5,12 +5,8 @@
  * (modelJoints.panelJoints, the same joints the Buy screw line sums). A thin back is fastened last,
  * once the box stands square, along every edge it touches, so its step names each real support.
  */
-import { getCatalogItem } from "./catalog";
-import { inchFrac } from "./inchText";
 import { panelJoints, type ModelJoint } from "./modelJoints";
-import { stockScope } from "./partBoundStock";
 import { placementIndex } from "./placeEveryPart";
-import { faceScrewInches } from "./shopJoin";
 import type { BuildPlan, CutLine, Panel, YardProject } from "./types";
 
 const sorted3 = (a: number, b: number, c: number) => [a, b, c].sort((x, y) => y - x);
@@ -111,14 +107,7 @@ export function stepsDriveJointScrews(project: YardProject, plan: BuildPlan): Bu
   // screws it to the parts it touches, gets the same join as any other. A thin back gets its own back-of-the-box
   // step (placed below, after every part it fastens to); a thick back is fastened in the step that sets it.
   const jointLine = plan.bom.find((b) => /screws from the model's joints/.test(b.notes ?? ""));
-  const projectLen = jointLine?.name.match(/#8 x ([\d/ -]+)"/)?.[1]?.replace("-", " ");
-  const lenFor = (panel: Panel) => {
-    const stock = getCatalogItem(panel.materialId)?.dims.thickness;
-    if (stock == null || stockScope(project.prompt ?? "", panel.materialId) !== "parts") return projectLen;
-    const said = inchFrac(faceScrewInches(stock));
-    return said === projectLen ? projectLen : said;
-  };
-  const len = projectLen;
+  const len = jointLine?.name.match(/#8 x ([\d/ -]+)"/)?.[1]?.replace("-", " ");
   if (len) {
     const hwIds = new Set(project.panels.filter((p) => p.materialId === "hardware").map((p) => p.id));
     for (const back of project.panels.filter((p) => !p.drawerId && BACK_PART.test(p.name))) {
@@ -131,7 +120,7 @@ export function stepsDriveJointScrews(project: YardProject, plan: BuildPlan): Bu
       const list = touchList(js.map((j) => (j.a === back.id ? j.b : j.a)));
       const line = letterOf(back);
       const ref = line ? `${line.label} ${line.name.replace(/\s*\d+$/, "")}` : back.name;
-      const hw = `#8 × ${lenFor(back)}" screws`;
+      const hw = `#8 × ${len}" screws`;
       if (isThin(back)) {
         const st = {
           step: 0,
