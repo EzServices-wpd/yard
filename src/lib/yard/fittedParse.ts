@@ -1078,8 +1078,10 @@ export function parseBrief(prompt: string): FittedSpec | null {
           ? Math.round(Math.min(24, Math.max(18, width * 0.4)) * 16) / 16
           : undefined;
   // "Kitchen upper cabinet" is a hung box — not a vanity upperStart at 54".
+  // "upper doors" / "upper drawers" place a front band. The number after them is that count, not a shelf height.
+  const upperFront = /\bupper\s+(?:doors?|drawers?)\b/.test(lower);
   const upperStart =
-    /upper/.test(lower) && !isKitchenUpper(lower) && !/upper\s+cabinet/.test(lower)
+    /upper/.test(lower) && !upperFront && !isKitchenUpper(lower) && !/upper\s+cabinet/.test(lower)
       ? pick(t, /upper[^\d]{0,40}(\d+(?:\.\d+)?)/i, 54)
       : program === "vanity" && height >= 72
         ? 54

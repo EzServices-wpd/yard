@@ -2870,6 +2870,9 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
 
   const hasKnee = (spec.program === "vanity" || spec.program === "desk") && (u.kneeW ?? 0) > 8;
   let sideBankClamp: string | null = null;
+  let stackNote: string | null = null;
+  // A start at or below the interior floor is a count read as a height ("upper doors and 3 drawers" → 3), not a cabinet.
+  if (u.upperStart != null && !(u.upperStart > bottomY + P)) u.upperStart = undefined;
   // Front sections: an ask that names drawers and no doors gets no doors; doors and typed shelves share the carcase
   // with a drawer section only below it.
   const frontLower = prompt.toLowerCase();
@@ -3106,6 +3109,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       drawerAboveBottom = banded.aboveBottom;
       drawersFillLower = banded.fills;
       doorsAboveDrawers = banded.doorsAbove;
+      if (banded.note) stackNote = banded.note;
       if (banded.fills && doorsBuilt) doorsBuilt = false;
     } else {
     // A carcase too tall for its drawers alone keeps a drawer bank at its foot and the rest stays an open section.
@@ -3423,6 +3427,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     `${spec.name}. ${alcove ? "Fitted to the opening." : "Stands on its own on the floor."}`,
     `Unit ${u.width}" W × ${u.depth}" D × ${u.height}" H. ¾" plywood. Front reads straight.`,
     ...(sideBankClamp ? [sideBankClamp] : []),
+    ...(stackNote ? [stackNote] : []),
     hasKnee
       ? deskMediaBehind
         ? `Work surface at ${counterY}". Knee ${u.kneeW}" clear stays open — media shelf behind holds a laptop upright without eating the knee.`
