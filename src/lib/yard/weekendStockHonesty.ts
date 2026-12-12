@@ -1,4 +1,5 @@
 import { inchFrac } from "./inchText";
+import { WALL_MIN_T } from "./hollowDrawers";
 import { counterPlies } from "./plyLayers";
 import { toPrimitive } from "./geometry";
 /**
@@ -386,6 +387,8 @@ export function typedStockKeptNote(project: YardProject, prompt: string): YardPr
     if (!item) continue;
     const nominal = item.name.match(/\d\s*[×x]\s*\d+/)?.[0].replace(/\s|x/g, (c) => (c === "x" ? "×" : ""));
     if (nominal && usedNames.includes(nominal)) continue;
+    // The carcass floor already says why a sheet under 1/2" is not the sides and shelves.
+    if (/^plywood-1-4/.test(t.id) && notes.some(isThinFloorNote)) continue;
     const said = `${species && item.category !== "sheet_goods" ? `${species.display} ` : ""}${t.said.replace(/\s*[x×]\s*/g, "×")}`;
     if (notes.some((n) => n.startsWith(`Not ${said}`))) continue;
     const round = item.formFactor === "dowel" || /dowel|rod/.test(item.id);
@@ -410,6 +413,136 @@ export function notUsedStockNote(project: YardProject, prompt: string, said: str
     .join("; ");
   const why = round ? `those are flat parts and a ${raw} is round` : `this form draws those parts from that stock`;
   return `Not ${said}: ${what || `this build uses ${namedStockDisplayName(prompt, getCatalogItem(project.primaryMaterialId))}`} — ${why}.${round ? ` Cut pegs or rods from the ${said} if you want it in the build.` : ""}`;
+}
+
+/**
+ * A sheet under 1/2" is a back or a drawer bottom (sheetWallT / WALL_MIN_T). It is not the carcass.
+ * The sides, top, bottom, shelves and doors stay the 3/4" plywood the carcass was drawn in.
+ */
+export const THIN_CARCASS_FLOOR_MARK = 'is too thin for the sides, top, bottom, shelves and doors, so those panels are 3/4" plywood.';
+
+/** The floor note in any form: the panel list inside it is rewritten from the final build. */
+export function isThinFloorNote(note: string): boolean {
+  return /\bis too thin for the .+, so those panels are 3\/4" plywood\.$/.test(note);
+}
+
+export function thinCarcassFloorNote(said: string): string {
+  return `${said} ${THIN_CARCASS_FLOOR_MARK}`;
+}
+
+const THIN_SHEET_WORD = String.raw`plywood|hardboard|masonite|mdf|osb|particle\s+board|ply`;
+const THIN_SHEET_NUM = new RegExp(
+  String.raw`(?<![\d./])(?<![\d.]\s)(\d+\s*/\s*\d+|\d*\.\d+)\s*(?:(?:"|″)|-?\s*(?:inch(?:es)?|in)\b)?\s*(?:thick\s+)?(${THIN_SHEET_WORD})\b`,
+  "gi",
+);
+const THIN_SHEET_WORD_NUM = new RegExp(
+  String.raw`\b(three[\s-]+eighths|quarter|eighth)(?:\s*|-)?inch\s+(${THIN_SHEET_WORD})\b`,
+  "gi",
+);
+
+function sheetInches(token: string): number {
+  const word = token.toLowerCase();
+  if (word.startsWith("three")) return 0.375;
+  if (word.startsWith("quarter")) return 0.25;
+  if (word.startsWith("eighth")) return 0.125;
+  const t = token.replace(/\s+/g, "");
+  if (t.includes("/")) {
+    const [a, b] = t.split("/");
+    const n = Number(a) / Number(b);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return Number(t);
+}
+
+function sheetSaid(word: string): string {
+  const w = word.toLowerCase().replace(/\s+/g, " ");
+  if (w === "ply" || w === "plywood") return "plywood";
+  if (w === "mdf") return "MDF";
+  if (w === "osb") return "OSB";
+  if (w === "particle board") return "particle board";
+  return w;
+}
+
+/** A back or a drawer bottom may be the thin sheet. A side, shelf or door may not. */
+function thinSheetIsPartOnly(prompt: string, start: number, end: number): boolean {
+  if (stockPhrases(prompt).some((p) => start >= p.start && start < p.end)) return true;
+  const before = prompt.slice(0, start);
+  const after = prompt.slice(end);
+  return /\b(?:backs?|drawer\s+bottoms?)\s+(?:of|from|made\s+of|in)\s+$/i.test(before) || /^\s+(?:backs?|drawer\s+bottoms?)\b/i.test(after);
+}
+
+/**
+ * The thin sheet the prompt names for the whole build. A "1/4 plywood back" or "from 1/2 plywood"
+ * is not this ask. The last whole-build mention wins.
+ */
+export function wholeBuildThinSheet(prompt: string): { said: string } | null {
+  const text = prompt || "";
+  const hits: { said: string; start: number }[] = [];
+  const take = (re: RegExp, num: (m: RegExpMatchArray) => string) => {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      const inches = sheetInches(num(m));
+      // 15/32" and 31/64" are what a "1/2" sheet" measures: the 1/2" structural sheet, not a thin one.
+      if (!(inches > 0) || inches >= WALL_MIN_T - 1 / 32) continue;
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      if (thinSheetIsPartOnly(text, start, end)) continue;
+      hits.push({ said: `${inchFrac(inches)}" ${sheetSaid(m[2])}`, start });
+    }
+  };
+  take(THIN_SHEET_NUM, (m) => m[1]);
+  take(THIN_SHEET_WORD_NUM, (m) => m[1]);
+  hits.sort((a, b) => a.start - b.start);
+  return hits.length ? { said: hits[hits.length - 1].said } : null;
+}
+
+const FURNITURE_HEAD = /\b(?:cabinets?|bookcases?|bookshel(?:f|ves)|nightstands?|dressers?|vanit(?:y|ies)|wardrobes?|closets?|pantr(?:y|ies)|desks?|hutches?|armoires?|sideboards?|credenzas?|buffets?|chests?|cupboards?)\b/i;
+const SMALL_CRAFT_HEAD = /\b(?:organizers?|organisers?|cadd(?:y|ies)|trays?|sorters?)\b/i;
+
+/** A small organizer, caddy, tray or sorter keeps a thin sheet. Furniture, and anything 24" or larger, does not. */
+export function keepsThinCraftSheet(project: YardProject, prompt: string): boolean {
+  const head = (prompt || "").split(/\s+(?:from|made|out|using|with)\b/i)[0] ?? "";
+  if (FURNITURE_HEAD.test(head) || !SMALL_CRAFT_HEAD.test(head)) return false;
+  const o = project.overall;
+  if (!o) return false;
+  return Math.max(o.width, o.height, o.depth) < 24;
+}
+
+const STRUCTURAL_PANEL = new Set(["upright", "side", "top", "bottom", "shelf", "door", "divider", "counter", "deck", "kick"]);
+
+/** The build has a plywood side, top, bottom, shelf, door or divider — the panels a thin sheet must not be. */
+export function structuralPlywoodCarcass(project: YardProject): boolean {
+  return (project.panels ?? []).some((p) => !p.drawerPart && !!p.type && STRUCTURAL_PANEL.has(p.type) && /^plywood-/.test(p.materialId ?? ""));
+}
+
+const FLOOR_LIST: [string, string[]][] = [
+  ["sides", ["upright", "side"]],
+  ["top", ["top"]],
+  ["bottom", ["bottom"]],
+  ["shelves", ["shelf"]],
+  ["doors", ["door"]],
+  ["dividers", ["divider"]],
+];
+
+/**
+ * The floor note runs before the part pass and the sizing passes. Its list is rewritten from the final build:
+ * it names only the panel kinds this build has, every one of them 3/4" plywood. A typed part phrase
+ * ("1/4 plywood shelves", "1/2 plywood doors") that left a kind thinner is not named; no kind left, no note.
+ */
+export function trueThinFloorNote(project: YardProject): YardProject {
+  const notes = project.notes ?? [];
+  const at = notes.findIndex(isThinFloorNote);
+  if (at < 0) return project;
+  const said = notes[at].replace(/ is too thin for the .*$/, "");
+  const panels = (project.panels ?? []).filter((p) => !p.drawerPart);
+  const kinds = FLOOR_LIST.filter(([, types]) => {
+    const of = panels.filter((p) => !!p.type && types.includes(p.type));
+    return of.length > 0 && of.every((p) => /^plywood-3-4/.test(p.materialId ?? "") && Math.abs(Math.min(p.size.width, p.size.height, p.size.depth) - 0.75) < 0.05);
+  }).map(([word]) => word);
+  const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]}` : kinds[0];
+  const next = list ? `${said} is too thin for the ${list}, so those panels are 3/4" plywood.` : "";
+  const out = notes.flatMap((n, i) => (i === at ? (next ? [next] : []) : [n]));
+  return { ...project, notes: out };
 }
 
 function isStickPart(p: Panel): boolean {
