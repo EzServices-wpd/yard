@@ -113,7 +113,7 @@ describe("upper doors with drawers below", () => {
   });
 
   it("clamps the drawer count when an 18 inch stand cannot hold 3 drawers under an 8 inch door", () => {
-    const q = "short tv stand 60 wide 18 tall with upper doors and 3 drawers below";
+    const q = "short tv stand 24 wide 18 tall with upper doors and 3 drawers below";
     const { p, plan } = load(q);
     positive(q, p);
     honest(q, p, plan);

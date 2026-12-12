@@ -457,11 +457,15 @@ const DRAWER_PITCH = DRAWER_BOX_FLOOR_IN + 0.125;
  * Otherwise the tallest bank that still does, or fewer drawers, or null when even one
  * drawer and an 8" door do not fit.
  */
-function planFootBank(clear: number, asked: number, colsFor: (n: number) => number): { count: number; cols: number; secH: number } | null {
-  const tryN = (n: number, panel: number) => {
-    if (!(clear > 0) || n < 1) return null;
-    const cols = Math.max(1, colsFor(n));
-    const rows = Math.max(...splitCount(n, cols));
+function planFootBank(
+  clear: number,
+  asked: number,
+  colsFor: (n: number) => number,
+  colsMore: (n: number) => number[] = () => [],
+): { count: number; cols: number; secH: number } | null {
+  const tryCols = (n: number, panel: number, cols: number, wider: boolean) => {
+    const split = splitCount(n, cols);
+    const rows = Math.max(...split);
     const lo = rows * DRAWER_PITCH;
     const hi = clear - (panel + DOOR_REVEAL);
     if (!(lo <= hi + 1e-6)) return null;
@@ -472,7 +476,22 @@ function planFootBank(clear: number, asked: number, colsFor: (n: number) => numb
     if (secH + 1e-9 < lo) return null;
     if (secH / rows - 0.125 < DRAWER_BOX_FLOOR_IN - 1e-6) return null;
     if (clear - secH - DOOR_REVEAL < panel - 1e-6) return null;
+    // A column with fewer drawers has the taller fronts; a wider split never makes one past the row cap.
+    if (wider && secH / Math.min(...split) - 0.125 > DRAWER_ROW_MAX_IN + 1e-6) return null;
     return { count: n, cols, secH };
+  };
+  // The usual columns first. A count the height cannot stack in them may still fit in more, narrower columns.
+  const tryN = (n: number, panel: number) => {
+    if (!(clear > 0) || n < 1) return null;
+    const base = Math.max(1, colsFor(n));
+    const hit = tryCols(n, panel, base, false);
+    if (hit) return hit;
+    for (const c of colsMore(n)) {
+      if (c <= base || c > n) continue;
+      const wide = tryCols(n, panel, c, true);
+      if (wide) return wide;
+    }
+    return null;
   };
   for (const panel of [DOOR_PANEL_AIM, DOOR_PANEL_FLOOR]) {
     const hit = tryN(asked, panel);
@@ -487,14 +506,21 @@ function planFootBank(clear: number, asked: number, colsFor: (n: number) => numb
   return null;
 }
 
-/** How many of `asked` drawers the full opening holds with each box at least 3". */
-function fullDrawerCount(clear: number, asked: number, colsFor: (n: number) => number): number {
-  if (!(clear > 0)) return 0;
+/** How many of the asked drawers the full opening holds with each box at least 3", and in how many columns. */
+function fullDrawerCount(
+  clear: number,
+  asked: number,
+  colsFor: (n: number) => number,
+  colsMore: (n: number) => number[] = () => [],
+): { count: number; cols: number } {
+  if (!(clear > 0)) return { count: 0, cols: 1 };
   for (let n = asked; n >= 1; n--) {
-    const rows = Math.max(...splitCount(n, Math.max(1, colsFor(n))));
-    if (clear / rows - 0.125 >= DRAWER_BOX_FLOOR_IN - 1e-6) return n;
+    for (const c of [Math.max(1, colsFor(n)), ...colsMore(n).filter((x) => x <= n)]) {
+      const split = splitCount(n, c);
+      if (clear / Math.max(...split) - 0.125 >= DRAWER_BOX_FLOOR_IN - 1e-6) return { count: n, cols: c };
+    }
   }
-  return 0;
+  return { count: 0, cols: 1 };
 }
 
 function stackFallbackNote(doorWords: string | undefined, drawerWords: string, fit: number): string {
@@ -568,18 +594,21 @@ export function bandedDrawers(o: {
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: false };
   }
   const clear = o.yTop - o.yBottom;
-  const plan = planFootBank(clear, asked, colsFor);
+  // Narrower columns than the usual split, only where a box stays a real drawer width.
+  const colsMore = (n: number) => (bot!.cols != null || bot!.row ? [] : Array.from({ length: n }, (_, i) => i + 1).filter((c) => drawerGridFits(c, o.width, o.depth)));
+  const plan = planFootBank(clear, asked, colsFor, colsMore);
   if (plan) {
     const sec = place(plan.count, o.yBottom, o.yTop, true, plan.cols, true, undefined, undefined, plan.secH);
     const note = plan.count < asked ? drawerHeightNote(bot!.words, plan.count) : null;
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: true, note };
   }
   // The opening cannot hold a drawer bank and a door. Drawers take the whole front when they fit; the note says the doors are left off.
-  const fit = fullDrawerCount(clear, asked, colsFor);
+  const full = fullDrawerCount(clear, asked, colsFor, colsMore);
+  const fit = full.count;
   const doorWords = bands.find((b) => b.kind === "door" && b.place === "top")?.words;
   const note = stackFallbackNote(doorWords, bot!.words, fit);
   if (fit >= 1) {
-    const sec = place(fit, o.yBottom, o.yTop, false, colsFor(fit), false);
+    const sec = place(fit, o.yBottom, o.yTop, false, full.cols, false);
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: null, fills: true, doorsAbove: false, note };
   }
   return { panels: [], y0: null, belowTop: null, aboveBottom: null, fills: false, doorsAbove: false, note };
