@@ -54,7 +54,7 @@ import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk, stripSizeStamp } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
-import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, applyPartBoundStock, seatThickness, seatSwitchedThickness, typedStockKeptNote, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, applyPartBoundStock, keepsThinCraftSheet, seatThickness, seatSwitchedThickness, structuralPlywoodCarcass, thinCarcassFloorNote, trueThinFloorNote, typedStockKeptNote, wholeBuildThinSheet, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
 import { peelStockThickness } from "./stockThicknessRead";
 import { notesNameRealStock } from "./noteRealStock";
@@ -274,6 +274,12 @@ function finishHouse(
   // panel before the recast. Sheet and board carcases are faced after the
   // interference solve, once doors have been pulled onto the front.
   const recastCraft = Boolean(stock && !kind && next.panels.length);
+  // A whole-build sheet under 1/2" is not carcass stock (sheetWallT keeps those walls at 3/4").
+  // A stock-picker switch still owns the thin-sheet path. A 1/4" back stays a part phrase.
+  // A small organizer, caddy, tray or sorter under 24" keeps the thin sheet.
+  const thinAsk = materialOverride ? null : wholeBuildThinSheet(prompt);
+  const floorThin = !!thinAsk && structuralPlywoodCarcass(next) && !keepsThinCraftSheet(next, prompt);
+  const thinSheet = (stock?.dims.thickness ?? 1) < 0.5;
   if (recastCraft && stock) next = applySpokenFace(next, prompt);
   if (recastCraft && stock) {
     next = recastPanelsAsStock(next, stock);
@@ -281,12 +287,16 @@ function finishHouse(
     next = applyExplicitBoardCarcase(next, stock);
   } else if (kind === "sheet" && stock && stock.id !== materialOverride && stockScope(prompt, stock.id) === "parts") {
     // The part pass cuts this sheet onto the named part. The carcase stays the default (a chip pick is the carcase, never this).
-  } else if (kind === "sheet" && stock && (stock.id !== next.primaryMaterialId || stock.id !== "plywood-3-4-4x8")) {
+  } else if (kind === "sheet" && stock && !(floorThin && thinSheet) && (stock.id !== next.primaryMaterialId || stock.id !== "plywood-3-4-4x8")) {
     const already =
       stock.id === next.primaryMaterialId &&
       stock.id === "plywood-3-4-4x8" &&
       next.panels.every((p) => !/^plywood-3-4-4x10|^plywood-1-2/.test(p.materialId ?? ""));
     if (!already) next = applyExplicitSheetCarcase(next, stock);
+  }
+  if (floorThin && thinAsk) {
+    const note = thinCarcassFloorNote(thinAsk.said);
+    if (!(next.notes ?? []).includes(note)) next = { ...next, notes: [...(next.notes ?? []), note] };
   }
   // The sheet keeps the species in the title so the existing substitute sentence
   // ("Oak in the title means optional oak lining") still names the title.
@@ -841,7 +851,7 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   const stood0 = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
   const stoodHeld = args[1] && stood0.fitted ? formSpanStock(prompt, args[1]) : null;
   const stood = withShelfSpanSupports(withLegFrameBraces(stood0), prompt, stoodHeld ?? undefined, true);
-  const asked = applyTypedAsk(applyPartBoundStock(stood), prompt);
+  const asked = trueThinFloorNote(applyTypedAsk(applyPartBoundStock(stood), prompt));
   const done = withAxisOrderNote(
     withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(asked, args), prompt), prompt), prompt),
     args,
