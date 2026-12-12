@@ -148,6 +148,12 @@ export function drawerRowsThatFit(count: number, clear: number, shares = false):
   return n;
 }
 
+/** One drawer stack clamped to the height. The count it names is the count the model built. */
+export function drawerHeightNote(phrase: string, fit: number): string {
+  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
+  return `You asked for ${phrase}. This height fits ${word(fit)}, so ${word(fit)} ${fit === 1 ? "is" : "are"} built.`;
+}
+
 /** The clamp note. It quotes the ask, so a count checker does not also say the built total was the ask. */
 export function sideBankHeightNote(phrase: string, fit: number): string {
   const built = fit * 2;
@@ -324,15 +330,19 @@ export type DrawerSection = {
  * (the bottom's top face). It fills the carcase when nothing else shares the front; otherwise it takes a sensible
  * height at the top and sits on its own floor, so the doors or shelves below have their own opening.
  */
-export function drawerSection(o: { x0: number; innerW: number; yBottom: number; yTop: number; depth: number; count: number; width: number; shares: boolean; rowIn?: number; atFoot?: boolean; columns?: number; serial?: { n: number } }): DrawerSection {
+export function drawerSection(o: { x0: number; innerW: number; yBottom: number; yTop: number; depth: number; count: number; width: number; shares: boolean; rowIn?: number; atFoot?: boolean; columns?: number; serial?: { n: number }; heightIn?: number }): DrawerSection {
   const fromPrompt = o.columns == null ? layoutColumns({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }) : 0;
   const forced = o.columns != null && o.columns >= 1 ? Math.max(1, Math.min(o.count, Math.round(o.columns))) : fromPrompt;
   const columns = forced ? splitCount(o.count, forced) : drawerColumns(o.count, o.width);
   const rows = Math.max(...columns);
-  const secH = sectionHeight({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }, rows);
+  const clear = o.yTop - o.yBottom;
+  const natural = sectionHeight({ count: o.count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom: o.yBottom, yTop: o.yTop, shares: o.shares, rowIn: o.rowIn }, rows);
+  const secH = o.heightIn != null ? Math.round(Math.min(o.heightIn, Math.max(clear, 0)) * 8) / 8 : natural;
   // A shared section sits at the top on its own floor, or (atFoot) on the carcase bottom under its own cap.
+  // A span that does not rise never cuts a 0" or negative drawer.
   const foot = o.shares && !!o.atFoot;
   const y0 = foot ? o.yBottom : o.yTop - secH;
+  if (!(secH > 0.125) || !(clear > 0.125)) return { panels: [], y0: o.yBottom, belowTop: null, aboveBottom: null, columns: [] };
   const panels: Panel[] = [];
   if (o.shares && !foot) panels.push(panel("bottom", "Drawer bay bottom", o.x0, y0 - P, BACK_T, o.innerW, P, o.depth - BACK_T));
   if (foot) panels.push(panel("bottom", "Drawer bay top", o.x0, y0 + secH, BACK_T, o.innerW, P, o.depth - BACK_T));
@@ -351,6 +361,7 @@ export function drawerSection(o: { x0: number; innerW: number; yBottom: number; 
     for (let i = 0; i < m; i++) {
       // Side-mount slides take 1/2" a side; wood runners a 1/16" a side.
       const box = { boxW: r8(colW - (runners ? 0.125 : 1)), boxH: r8(rowH - 0.125), frontW: r8(colW - (runners ? 0.0625 : 0.25)) };
+      if (!(box.boxH > 0) || !(box.boxW > 0) || !(box.frontW > 0)) continue;
       const serialN = o.serial ? ++o.serial.n : 0;
       const one = o.count === 1;
       const word = COLUMN_WORD(k, cols);
@@ -411,6 +422,8 @@ export type BandedDrawers = {
   fills: boolean;
   /** Door leaves belong above the drawer band. */
   doorsAbove: boolean;
+  /** A height clamp, or a zone the carcass could not stack. */
+  note?: string | null;
 };
 
 function fittingCols(count: number, box: SectionBox, want: number): number | null {
@@ -429,6 +442,92 @@ function bandCount(band: FrontBand, other: FrontBand | undefined, fallback: numb
   if (band.count != null) return band.count;
   if (other?.count != null && fallback > other.count) return fallback - other.count;
   return Math.max(1, fallback);
+}
+
+/** Door panel aim and floor. doorRise takes 1/16" off each end, so the opening is the panel plus 1/8". */
+const DOOR_PANEL_AIM = 10;
+const DOOR_PANEL_FLOOR = 8;
+const DOOR_REVEAL = 1 / 8;
+/** Box floor plus the 1/8" the drawer section leaves between rows. */
+const DRAWER_PITCH = DRAWER_BOX_FLOOR_IN + 0.125;
+
+/**
+ * Height of a drawer bank at the foot, under a door zone.
+ * Keeps the historical half-height when it already leaves a 10" door and 3" boxes.
+ * Otherwise the tallest bank that still does, or fewer drawers, or null when even one
+ * drawer and an 8" door do not fit.
+ */
+function planFootBank(
+  clear: number,
+  asked: number,
+  colsFor: (n: number) => number,
+  colsMore: (n: number) => number[] = () => [],
+): { count: number; cols: number; secH: number } | null {
+  const tryCols = (n: number, panel: number, cols: number, wider: boolean) => {
+    const split = splitCount(n, cols);
+    const rows = Math.max(...split);
+    const lo = rows * DRAWER_PITCH;
+    const hi = clear - (panel + DOOR_REVEAL);
+    if (!(lo <= hi + 1e-6)) return null;
+    const hist = Math.round(Math.min(clear / 2, rows * SHARED_DRAWER_ROW_IN) * 8) / 8;
+    let secH = hist >= lo - 1e-6 && hist <= hi + 1e-6 ? hist : Math.min(hi, Math.max(lo, rows * SHARED_DRAWER_ROW_IN));
+    secH = Math.round(secH * 8) / 8;
+    if (secH > hi + 1e-9) secH = Math.floor((hi + 1e-9) * 8) / 8;
+    if (secH + 1e-9 < lo) return null;
+    if (secH / rows - 0.125 < DRAWER_BOX_FLOOR_IN - 1e-6) return null;
+    if (clear - secH - DOOR_REVEAL < panel - 1e-6) return null;
+    // A column with fewer drawers has the taller fronts; a wider split never makes one past the row cap.
+    if (wider && secH / Math.min(...split) - 0.125 > DRAWER_ROW_MAX_IN + 1e-6) return null;
+    return { count: n, cols, secH };
+  };
+  // The usual columns first. A count the height cannot stack in them may still fit in more, narrower columns.
+  const tryN = (n: number, panel: number) => {
+    if (!(clear > 0) || n < 1) return null;
+    const base = Math.max(1, colsFor(n));
+    const hit = tryCols(n, panel, base, false);
+    if (hit) return hit;
+    for (const c of colsMore(n)) {
+      if (c <= base || c > n) continue;
+      const wide = tryCols(n, panel, c, true);
+      if (wide) return wide;
+    }
+    return null;
+  };
+  for (const panel of [DOOR_PANEL_AIM, DOOR_PANEL_FLOOR]) {
+    const hit = tryN(asked, panel);
+    if (hit) return hit;
+  }
+  for (let n = asked - 1; n >= 1; n--) {
+    for (const panel of [DOOR_PANEL_AIM, DOOR_PANEL_FLOOR]) {
+      const hit = tryN(n, panel);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** How many of the asked drawers the full opening holds with each box at least 3", and in how many columns. */
+function fullDrawerCount(
+  clear: number,
+  asked: number,
+  colsFor: (n: number) => number,
+  colsMore: (n: number) => number[] = () => [],
+): { count: number; cols: number } {
+  if (!(clear > 0)) return { count: 0, cols: 1 };
+  for (let n = asked; n >= 1; n--) {
+    for (const c of [Math.max(1, colsFor(n)), ...colsMore(n).filter((x) => x <= n)]) {
+      const split = splitCount(n, c);
+      if (clear / Math.max(...split) - 0.125 >= DRAWER_BOX_FLOOR_IN - 1e-6) return { count: n, cols: c };
+    }
+  }
+  return { count: 0, cols: 1 };
+}
+
+function stackFallbackNote(doorWords: string | undefined, drawerWords: string, fit: number): string {
+  const asked = doorWords ? `${doorWords} and ${drawerWords}` : drawerWords;
+  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
+  const off = doorWords ? " This height cannot stack doors over the drawers, so the doors are left off." : "";
+  return `You asked for ${asked}.${off} This height fits ${word(fit)}, so ${word(fit)} ${fit === 1 ? "is" : "are"} built.`;
 }
 
 /**
@@ -457,9 +556,9 @@ export function bandedDrawers(o: {
   const span = (count: number, yBottom: number, yTop: number, shares: boolean, rowIn?: number): SectionBox => ({
     count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom, yTop, shares, rowIn,
   });
-  const place = (count: number, yBottom: number, yTop: number, shares: boolean, columns: number, atFoot: boolean, serial?: { n: number }, rowIn?: number) =>
+  const place = (count: number, yBottom: number, yTop: number, shares: boolean, columns: number, atFoot: boolean, serial?: { n: number }, rowIn?: number, heightIn?: number) =>
     drawerSection({
-      x0: o.x0, innerW: o.innerW, yBottom, yTop, depth: o.depth, count, width: o.width, shares, rowIn, atFoot, columns, serial,
+      x0: o.x0, innerW: o.innerW, yBottom, yTop, depth: o.depth, count, width: o.width, shares, rowIn, atFoot, columns, serial, heightIn,
     });
 
   if (top && bot) {
@@ -486,10 +585,33 @@ export function bandedDrawers(o: {
     return { panels: sec.panels, y0: sec.y0, belowTop: sec.belowTop, aboveBottom: null, fills: sec.belowTop == null, doorsAbove: false };
   }
 
-  const n = bandCount(bot!, undefined, o.fallbackCount);
-  const cols = chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
-  const sec = place(n, o.yBottom, o.yTop, true, cols, true);
-  return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: o.doors || doorTop };
+  const asked = bandCount(bot!, undefined, o.fallbackCount);
+  const doorsOver = o.doors || doorTop;
+  const colsFor = (n: number) => chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
+  if (!doorsOver) {
+    const cols = colsFor(asked);
+    const sec = place(asked, o.yBottom, o.yTop, true, cols, true);
+    return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: false };
+  }
+  const clear = o.yTop - o.yBottom;
+  // Narrower columns than the usual split, only where a box stays a real drawer width.
+  const colsMore = (n: number) => (bot!.cols != null || bot!.row ? [] : Array.from({ length: n }, (_, i) => i + 1).filter((c) => drawerGridFits(c, o.width, o.depth)));
+  const plan = planFootBank(clear, asked, colsFor, colsMore);
+  if (plan) {
+    const sec = place(plan.count, o.yBottom, o.yTop, true, plan.cols, true, undefined, undefined, plan.secH);
+    const note = plan.count < asked ? drawerHeightNote(bot!.words, plan.count) : null;
+    return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: true, note };
+  }
+  // The opening cannot hold a drawer bank and a door. Drawers take the whole front when they fit; the note says the doors are left off.
+  const full = fullDrawerCount(clear, asked, colsFor, colsMore);
+  const fit = full.count;
+  const doorWords = bands.find((b) => b.kind === "door" && b.place === "top")?.words;
+  const note = stackFallbackNote(doorWords, bot!.words, fit);
+  if (fit >= 1) {
+    const sec = place(fit, o.yBottom, o.yTop, false, full.cols, false);
+    return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: null, fills: true, doorsAbove: false, note };
+  }
+  return { panels: [], y0: null, belowTop: null, aboveBottom: null, fills: false, doorsAbove: false, note };
 }
 
 function frontRows(panels: { name: string; position: { y: number } }[]): { y: number; n: number }[] {
@@ -602,7 +724,8 @@ function bandsHonored(
     if (!reachesTop) return false;
   }
   if (bot && !bot.row && !top) {
-    if (bot.count != null && fronts.length !== bot.count) return false;
+    // Fewer drawers still sitting under the doors is the lower band; the height note names the count.
+    if (bot.count != null && fronts.length !== bot.count && above !== false) return false;
     if (!gapAbove && !doors.length) return false;
   }
   return true;
