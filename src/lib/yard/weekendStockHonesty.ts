@@ -52,7 +52,7 @@ import {
 } from "./namedLumberSpecies";
 import { honorSpeciesInTitle } from "./voiceHonesty";
 import { boardFaceNote, snapToBoardFace } from "./fittedShared";
-import { boardScope, panelInBoardScope, phraseStockId, roleMatches, speciesOutside, stockPhrases, type BoardScope } from "./partBoundStock";
+import { boardScope, panelInBoardScope, phraseStockId, roleMatches, speciesOutside, speciesPlywoodLiningAsk, stockPhrases, type BoardScope } from "./partBoundStock";
 import type { BuildPlan, CatalogItem, CutLine, JoinMethod, Panel, YardInstance, YardProject } from "./types";
 
 export type WeekendGuard = "stock" | "whole" | "join" | "size" | "anatomy";
@@ -911,7 +911,16 @@ export function applyPartBoundStock(project: YardProject): YardProject {
     const speciesNote = () => {
       if (!phrase.species || !phrase.sheet || phrase.sheet === "mdf") return;
       const word = phrase.sheet === "ply" ? "plywood" : phrase.sheet;
-      add(`The ${phrase.role} ${are} ${phrase.species.display.toLowerCase()} ${word}. ${phrase.species.display} on the ${phrase.role} means optional ${phrase.species.display.toLowerCase()} lining or finish.`);
+      const sp = phrase.species.display.toLowerCase();
+      // Lining and finish stay lining. A door, panel, or other part asked in species plywood is that part's stock.
+      if (speciesPlywoodLiningAsk(prompt, phrase)) {
+        add(`The ${phrase.role} ${are} ${sp} ${word}. ${phrase.species.display} on the ${phrase.role} means optional ${sp} lining or finish.`);
+        return;
+      }
+      const drawnNow = panels.find(take);
+      const stock = (drawnNow ? getCatalogItem(drawnNow.materialId)?.name : undefined) ?? item?.name;
+      if (!stock) return;
+      add(`The ${phrase.role} ${are} cut from ${stock}. This plan prices that sheet for the ${phrase.role} instead of the ${sp} ${word} you asked for.`);
     };
     if (!item || !panels.some(take)) {
       const drawn = panels.find(take);

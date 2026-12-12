@@ -6,7 +6,7 @@
 import { FORGE_CATALOG, getCatalogItem } from "./catalog";
 import { typedHeadNoun } from "./headNoun";
 import { plainFractions, readNumber } from "./lengthReader";
-import { namedLumberFromPrompt, setPartSpeciesMask, speciesAliasAtEnd, type NamedLumberSpecies } from "./namedLumberSpecies";
+import { namedLumberFromPrompt, setPartSpeciesMask, speciesAliasAtEnd, speciesPhraseNegated, type NamedLumberSpecies } from "./namedLumberSpecies";
 import { partThickness, stockThickness } from "./stockThickness";
 import { lumberNominalRe, stockSizeToken } from "./stockToken";
 import type { Panel, YardProject } from "./types";
@@ -192,10 +192,15 @@ export function stockPhrases(prompt: string): StockPhrase[] {
   const out: StockPhrase[] = [];
   const seen = new Set<string>();
   const push = (phrase: StockPhrase) => {
-    const key = `${phrase.start}:${phrase.end}:${phrase.role}`;
+    // "no pine plywood doors": the negation sits on the species, so the doors are not pine.
+    // The stored species index sits one character into the word; check that start and the character before it.
+    const at = phrase.speciesStart;
+    const negated = at != null && (speciesPhraseNegated(text, at) || (at > 0 && speciesPhraseNegated(text, at - 1)));
+    const clean = negated ? { ...phrase, species: null, speciesStart: null, speciesEnd: null } : phrase;
+    const key = `${clean.start}:${clean.end}:${clean.role}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push(phrase);
+    out.push(clean);
   };
   for (const m of text.matchAll(PART_FIND)) {
     const role = m[1].toLowerCase().replace(/\s+/g, " ");
@@ -213,6 +218,16 @@ export function stockPhrases(prompt: string): StockPhrase[] {
     }
   }
   return out;
+}
+
+const LINING_WORD = /\b(?:linings?|lined|finish(?:es|ing)?|veneers?)\b/i;
+
+/** A part-bound species sheet asked as lining or finish, not as the stock of that part. */
+export function speciesPlywoodLiningAsk(prompt: string, phrase: StockPhrase): boolean {
+  if (!phrase.species || (phrase.sheet !== "plywood" && phrase.sheet !== "ply")) return false;
+  const from = Math.max(0, phrase.start - 48);
+  const to = Math.min((prompt || "").length, phrase.end + 48);
+  return LINING_WORD.test((prompt || "").slice(from, to));
 }
 
 /** The prompt with each part-bound species blanked, so the whole-build species read does not see it. */

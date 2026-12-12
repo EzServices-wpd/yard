@@ -656,29 +656,73 @@ const SHEET_GAP = String.raw`(?:\s+${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?|\
 const SHEET_FORM = String.raw`(?:plywood|ply|sheets?)`;
 /** A sheet phrase that names a part ("a maple plywood top", "oak ply back") is that part's stock, not the build's. */
 const SHEET_PART = String.raw`(?!\s+(?:tops?|backs?|backers?|backboards?|sides?|shel(?:f|ves)|bottoms?|drawers?|doors?|panels?|lids?|fronts?|dividers?|legs?|seats?|floors?|faces?|edg(?:e|es|ing)|trim|siding|sheathing|roofs?)\b)`;
+/** A negation word directly against the species-plywood phrase. "no doors in birch plywood" does not match: "no" sits on "doors". */
+const SPECIES_NEGATION_BEFORE = /(?:^|\b)(?:no|without|not|avoid|skip)\b\s+$/i;
+
+function speciesAliasAlt(): string {
+  return ALIAS_INDEX.map(({ alias }) => alias.trim().split(/\s+/).map(escapeRe).join("\\s+")).join("|");
+}
+
+function speciesSheetSource(guardPart: boolean): string {
+  const alt = speciesAliasAlt();
+  const part = guardPart ? SHEET_PART : "";
+  return String.raw`\b(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${part}|\b${SHEET_FORM}\b(?:\s+of)?${SHEET_GAP}\s+(?:${alt})\b${part}|\b${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?\s+(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${part}`;
+}
+
+/** True when a negation word sits directly before this index ("no birch plywood", not "no doors in birch plywood"). */
+export function speciesPhraseNegated(text: string, at: number): boolean {
+  return SPECIES_NEGATION_BEFORE.test((text || "").slice(0, Math.max(0, at)));
+}
 
 let speciesSheetRe: RegExp | null = null;
 function speciesBesideSheetPattern(): RegExp {
   if (speciesSheetRe) return speciesSheetRe;
-  const alt = ALIAS_INDEX.map(({ alias }) => alias.trim().split(/\s+/).map(escapeRe).join("\\s+")).join("|");
-  speciesSheetRe = new RegExp(
-    String.raw`\b(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${SHEET_PART}|\b${SHEET_FORM}\b(?:\s+of)?${SHEET_GAP}\s+(?:${alt})\b${SHEET_PART}|\b${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?\s+(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${SHEET_PART}`,
-    "i",
-  );
+  speciesSheetRe = new RegExp(speciesSheetSource(true), "i");
   return speciesSheetRe;
+}
+
+function blankSpeciesWords(chunk: string): string {
+  let out = chunk;
+  for (const { alias } of ALIAS_INDEX) {
+    out = out.replace(new RegExp(aliasToRegExp(alias).source, "gi"), (w) => " ".repeat(w.length));
+  }
+  return out;
+}
+
+/**
+ * Blank the species word in a species-plywood phrase a negation word sits directly against.
+ * The sheet word stays, so "no birch plywood" is still plywood and is not birch.
+ * The match includes a phrase that names a part ("no pine plywood doors"), which the whole-build
+ * sheet pattern would otherwise skip.
+ */
+export function dropNegatedSpeciesSheets(text: string): string {
+  const src = text || "";
+  const re = new RegExp(speciesSheetSource(false), "gi");
+  const cuts: { start: number; end: number }[] = [];
+  for (const m of src.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (!speciesPhraseNegated(src, at)) continue;
+    cuts.push({ start: at, end: at + m[0].length });
+  }
+  if (!cuts.length) return src;
+  let out = src;
+  for (const c of cuts.sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, c.start) + blankSpeciesWords(out.slice(c.start, c.end)) + out.slice(c.end);
+  }
+  return out;
 }
 
 /** True when a species word and a sheet-form word (plywood, ply, sheet) name one stock. */
 export function speciesBesideSheet(text: string): boolean {
-  return speciesBesideSheetPattern().test(text || "");
+  return speciesBesideSheetPattern().test(dropNegatedSpeciesSheets(text || ""));
 }
 
 /** The species named against a sheet-form word, in order ("maple top, pine plywood carcass" is pine), not the first species anywhere in the prompt. */
 export function speciesOfSheetPhrase(text: string): NamedLumberSpecies[] {
   const re = new RegExp(speciesBesideSheetPattern().source, "gi");
   const out: NamedLumberSpecies[] = [];
-  // A species bound to one part ("doors from pine plywood") is that part's, not the build's.
-  for (const m of maskPartSpecies(text || "").matchAll(re)) {
+  // A negated species phrase is not asked. A species bound to one part ("doors from pine plywood") is that part's, not the build's.
+  for (const m of maskPartSpecies(dropNegatedSpeciesSheets(text || "")).matchAll(re)) {
     const hit = ALIAS_INDEX.find(({ alias }) => new RegExp("\\b" + alias.split(/\s+/).map(escapeRe).join("\\s+") + "\\b", "i").test(m[0]));
     if (hit && !out.includes(hit.species)) out.push(hit.species);
   }
@@ -688,7 +732,7 @@ export function speciesOfSheetPhrase(text: string): NamedLumberSpecies[] {
 /** The text with each species-against-sheet phrase said as the plain sheet ("cedar plywood" → "plywood"). */
 export function withoutSpeciesSheet(text: string): string {
   const re = new RegExp(speciesBesideSheetPattern().source, "gi");
-  return (text || "").replace(re, " plywood ");
+  return dropNegatedSpeciesSheets(text || "").replace(re, " plywood ");
 }
 
 /** The prompt named sheet stock: the word plywood, or a species against a sheet-form word. */
@@ -715,7 +759,7 @@ export function namedLumberSpokenTest(): RegExp {
 const SPOKEN_TEST = namedLumberSpokenTest();
 
 export function promptNamesNamedLumber(prompt: string): boolean {
-  return SPOKEN_TEST.test((prompt || "").toLowerCase());
+  return SPOKEN_TEST.test(dropNegatedSpeciesSheets((prompt || "").toLowerCase()));
 }
 
 /** "walnut legs" / "legs of walnut" / "with walnut table legs" — the species typed for the legs. */
@@ -773,8 +817,8 @@ export function bodyStockClauses(prompt: string): StockClause[] {
  * A species typed only for the legs ("oak table with walnut legs", "legs from walnut") does not take the body.
  */
 export function namedLumberFromPrompt(prompt: string): NamedLumberSpecies | null {
-  // A species inside a part-bound stock phrase belongs to that part. The whole-build read sees the rest.
-  const text = maskPartSpecies(prompt || "");
+  // A negated species-plywood phrase is not a species. A species inside a part-bound stock phrase belongs to that part.
+  const text = maskPartSpecies(dropNegatedSpeciesSheets(prompt || ""));
   const clauses = bodyStockClauses(text);
   if (clauses.length) {
     const tail = clauses[clauses.length - 1].tail;
