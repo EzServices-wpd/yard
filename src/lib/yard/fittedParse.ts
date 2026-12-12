@@ -48,7 +48,7 @@ import { detectProgram, looksLikeFitted } from "./fittedDetect";
 import { placePair, standingHeightOfTriple } from "./sizePhrases";
 import { countGrid, layoutDrawerCount, withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
-import { isSinkVanityPrompt } from "./sinkVanity";
+import { asksDoubleSink, isSinkVanityPrompt } from "./sinkVanity";
 import { purposeOf } from "./purpose";
 import {
   P, PLY, pick, cabinetStem, tableClassHeight, isIroningCabinet, isMedicineCabinet, isSpiceRack,
@@ -361,7 +361,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
       (program === "desk"
         ? 48
         : program === "vanity"
-          ? 36
+          ? (isSinkVanityPrompt(lower) && asksDoubleSink(lower) ? 60 : 36)
           : program === "table"
             ? isSideEndTable(lower)
               ? 20
