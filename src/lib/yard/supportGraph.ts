@@ -85,7 +85,7 @@ export function panelSupports(panels: Panel[], wall = false): Map<string, Suppor
       continue;
     }
     if (isDrawerFront(p)) {
-      const box = near(panels.filter((q) => q.type === "drawer"), 1);
+      const box = /\bdrawer front\b/i.test(p.name) ? near(panels.filter((q) => q.type === "drawer"), 1) : [];
       out.set(p.id, { key: p.id, name: p.name, how: box.length ? "front" : "side", on: box.length ? box : near(structural, 1) });
       continue;
     }
