@@ -39,8 +39,8 @@ export { parseBrief } from "./fittedParse";
 export { isLitterCabinet } from "./fittedBuilders";
 
 import { buildFitted as assembleFitted, fittedFromPocketProject } from "./fittedBuild";
-import { bindLayoutPrompt, ignoredLayoutNote } from "./frontSections";
-import { typedLayout } from "./countGrid";
+import { bindLayoutPrompt, drawerGridFits, ignoredBandNote, ignoredLayoutNote } from "./frontSections";
+import { frontBands, typedLayout } from "./countGrid";
 import type { FittedSpec, YardProject } from "./types";
 
 export { fittedFromPocketProject };
@@ -62,16 +62,29 @@ function withOpeningLayout(spec: FittedSpec, prompt: string): FittedSpec {
  * A wide media carcase already splits into bays. A typed drawer-column count is that split,
  * so the bay dividers land on the drawer dividers instead of through a drawer.
  */
+/** Columns a single drawer row asks for, so full-height bay walls land on that row and not through a drawer. */
+function rowBayCount(spec: FittedSpec, prompt: string): number | undefined {
+  const bands = frontBands(prompt)?.filter((b) => b.kind === "drawer" && b.row) ?? [];
+  if (bands.length !== 1) return undefined;
+  const n = bands[0].count ?? spec.unit.drawersPerBank;
+  if (n == null || n < 2 || !drawerGridFits(n, spec.unit.width, spec.unit.depth)) return undefined;
+  return n;
+}
+
 function withDrawerBays(spec: FittedSpec, prompt: string): FittedSpec {
   const layout = typedLayout(prompt);
-  if (!layout || layout.family !== "drawer" || layout.cols == null || layout.cols < 2) return spec;
-  if (!spec.unit.bays || spec.unit.bays < 2 || spec.unit.bays === layout.cols) return spec;
-  return { ...spec, unit: { ...spec.unit, bays: layout.cols } };
+  const fromRow = rowBayCount(spec, prompt);
+  const cols = fromRow ?? (layout?.family === "drawer" ? layout.cols : undefined);
+  if (cols == null || cols < 2) return spec;
+  if (!spec.unit.bays || spec.unit.bays < 2 || spec.unit.bays === cols) return spec;
+  return { ...spec, unit: { ...spec.unit, bays: cols } };
 }
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
   const project = bindLayoutPrompt(prompt, () => assembleFitted(withDrawerBays(withOpeningLayout(spec, prompt), prompt), prompt, primitive, materialId));
-  const note = ignoredLayoutNote(project, prompt);
+  // A placed drawer band ("bottom row of 3 drawers") owns the front check: the plain grid reader takes "row of 3" for 3 rows.
+  const placed = frontBands(prompt)?.some((b) => b.kind === "drawer") ?? false;
+  const note = (placed ? null : ignoredLayoutNote(project, prompt)) ?? ignoredBandNote(project, prompt);
   if (!note || (project.notes ?? []).includes(note)) return project;
   return { ...project, notes: [...(project.notes ?? []), note] };
 }
