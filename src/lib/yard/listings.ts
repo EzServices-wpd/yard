@@ -20,7 +20,8 @@ import {
 import { hardwareCatalogIdFromHay } from "./voiceHonesty";
 import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbound";
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
-import { CEDAR } from "./checkedStock";
+import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
+import { namedLumberFromPrompt, speciesBesideSheet, type NamedLumberSpecies } from "./namedLumberSpecies";
 
 export type ListingOffer = {
   catalogId: string;
@@ -1785,6 +1786,82 @@ export function storeTermDrift(plan: Pick<BuildPlan, "bom">): string[] {
 
 /** C15/C16: one checked store listing (checkedStock.ts) as a Buy row's offer, its href through outboundHref like every Buy link. */
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * A checked sheet whose title already names this species and plywood, at this catalog thickness.
+ * Nothing is invented: no match means the generic sheet stays, and the Buy note says so.
+ */
+function speciesPlywoodTitle(title: string, species: NamedLumberSpecies): boolean {
+  if (!/\bplywood\b/i.test(title)) return false;
+  const words = [species.id, species.display, ...species.aliases]
+    .map((a) => a.toLowerCase().trim())
+    .filter((a) => a && !/\d/.test(a) && !/\b(?:board|lumber)\b/.test(a));
+  const uniq = [...new Set(words)].sort((a, b) => b.length - a.length);
+  if (!uniq.length) return false;
+  return new RegExp(`\\b(?:${uniq.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i").test(title);
+}
+
+function verifiedSpeciesPlywood(species: NamedLumberSpecies, catalogId: string): { name: string; title: string; href: string; packQty: number; packPrice: number } | null {
+  const checked = EXTERIOR_PLY[catalogId];
+  if (checked && speciesPlywoodTitle(checked.title, species)) return checked;
+  const listed = LISTINGS.find((o) => o.catalogId === catalogId && o.packPrice > 0 && speciesPlywoodTitle(o.title, species));
+  if (!listed) return null;
+  return { name: listed.title, title: listed.title, href: listed.href, packQty: listed.packQty, packPrice: listed.packPrice };
+}
+
+const SPECIES_LINING = / ?Stock is .+?\(structural\)\. [A-Z][a-z]+ in the title means optional [a-z]+ lining or finish — not silent solid-[a-z]+ boards\./;
+
+/**
+ * Species plywood Buy lines. A verified species sheet at that thickness replaces the generic sheet.
+ * Otherwise the generic offer stays (Sande or the plain sanded sheet) and the note says it is not the species asked for.
+ * The generic offer is never retitled as birch, oak, walnut, or any species it is not.
+ */
+export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?: string }, plan: BuildPlan): BuildPlan {
+  const prompt = project.typedPrompt || project.prompt || "";
+  if (!speciesBesideSheet(prompt)) return plan;
+  const species = namedLumberFromPrompt(prompt);
+  if (!species) return plan;
+  let cutList = plan.cutList;
+  let instructions = plan.instructions;
+  let changedCost = 0;
+  let touched = false;
+  const bom = plan.bom.map((line) => {
+    if (!line.notes || !SPECIES_LINING.test(line.notes)) return line;
+    const sku = line.catalogId ? verifiedSpeciesPlywood(species, line.catalogId) : null;
+    const offerTitle = (line.offers ?? []).find((o) => o.best)?.title ?? line.offers?.[0]?.title ?? "";
+    const already = speciesPlywoodTitle(offerTitle, species);
+    const notes = line.notes.replace(SPECIES_LINING, "").replace(/ {2,}/g, " ").trim();
+    if (sku && !already) {
+      touched = true;
+      const qty = Math.max(1, line.quantity);
+      const priced = checkedOffer(sku, qty);
+      changedCost += priced.lineTotal - (line.estimatedCost ?? 0);
+      const oldName = line.name;
+      if (oldName && oldName !== sku.name) {
+        const swap = (t?: string) => (t ? t.split(oldName).join(sku.name) : t);
+        instructions = instructions.map((s) => ({ ...s, title: swap(s.title) ?? s.title, description: swap(s.description) ?? s.description, tips: swap(s.tips) }));
+        cutList = cutList.map((c) => (c.material === oldName ? { ...c, material: sku.name } : c));
+      }
+      return { ...line, name: sku.name, estimatedCost: priced.lineTotal, offers: priced.offers, searchQuery: sku.name, notes, asin: undefined };
+    }
+    if (already) {
+      touched = true;
+      return notes === line.notes ? line : { ...line, notes };
+    }
+    touched = true;
+    const pricedAs = offerTitle || line.name;
+    const said = `This plan prices generic plywood (${pricedAs}) instead of the ${species.display.toLowerCase()} plywood you asked for.`;
+    return { ...line, notes: `${notes} ${said}`.trim() };
+  });
+  if (!touched) return plan;
+  return {
+    ...plan,
+    bom,
+    cutList,
+    instructions,
+    totals: { ...plan.totals, estCostUsd: Math.round((plan.totals.estCostUsd + changedCost) * 100) / 100 },
+  };
+}
 
 /** One Home Depot offer for `count` items from a checked listing (packs rounded up), and its line total. */
 export function checkedOffer(c: { title: string; href: string; packQty: number; packPrice: number }, count: number): { offers: ShopOffer[]; lineTotal: number; packs: number } {

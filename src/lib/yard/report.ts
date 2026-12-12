@@ -2,7 +2,7 @@ import { OPENING_SPACE } from "./fittedShared";
 import { withSaidHardware } from "./hardwareSaid";
 import { drawerBoxes, sheetWallT } from "./hollowDrawers";
 import { withTypedFinish } from "./typedFinish";
-import { storeTermsFromBuy } from "./listings";
+import { honestSpeciesPlywoodBuy, storeTermsFromBuy } from "./listings";
 import { checkedRow, HARDWARE } from "./checkedStock";
 import { boardNominal, boardPriceUsd, pricedBoardId } from "./pricedStock";
 import { buyComplete, stepTextForPlace } from "./buyComplete";
@@ -1757,7 +1757,7 @@ export function buildPlan(project: YardProject): BuildPlan {
 /** The plan before shop wording: gates that read engine markers (a fallback step's tip) read this one. */
 export function buildPlanUnworded(project: YardProject): BuildPlan {
   // C12: the last pass: every store search a Buy row links to says that row's Buy name.
-  return liftedFastenersById(project, storeTermsFromBuy(withPartIds(project, wholeItemsUncut(project, buildPlanOuter(project)))));
+  return liftedFastenersById(project, storeTermsFromBuy(withPartIds(project, wholeItemsUncut(project, honestSpeciesPlywoodBuy(project, buildPlanOuter(project))))));
 }
 
 /**
