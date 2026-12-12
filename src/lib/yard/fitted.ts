@@ -82,7 +82,9 @@ function withDrawerBays(spec: FittedSpec, prompt: string): FittedSpec {
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
   const project = bindLayoutPrompt(prompt, () => assembleFitted(withDrawerBays(withOpeningLayout(spec, prompt), prompt), prompt, primitive, materialId));
-  const note = ignoredLayoutNote(project, prompt) ?? ignoredBandNote(project, prompt);
+  // A placed drawer band ("bottom row of 3 drawers") owns the front check: the plain grid reader takes "row of 3" for 3 rows.
+  const placed = frontBands(prompt)?.some((b) => b.kind === "drawer") ?? false;
+  const note = (placed ? null : ignoredLayoutNote(project, prompt)) ?? ignoredBandNote(project, prompt);
   if (!note || (project.notes ?? []).includes(note)) return project;
   return { ...project, notes: [...(project.notes ?? []), note] };
 }

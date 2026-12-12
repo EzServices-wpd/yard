@@ -443,6 +443,11 @@ export type FrontBand = {
   count?: number;
   /** One horizontal run, not a stack. */
   row: boolean;
+  /** "below" or "underneath": placed against the other band or the top, not a fixed row. */
+  relative?: boolean;
+  /** Rows and fronts in each row of "2 rows of 3 drawers below". */
+  rows?: number;
+  cols?: number;
   /** The clause as typed. */
   words: string;
   index: number;
@@ -450,7 +455,7 @@ export type FrontBand = {
 
 const BAND_NUM = String.raw`(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)`;
 const BAND_FRONT = String.raw`(drawers?|doors?)`;
-const BAND_ADJ = String.raw`(?:(?!(?:drawers?|doors?|and|with|plus|on|in|at|below|underneath)\b)[a-z]+\s+){0,2}`;
+const BAND_ADJ = String.raw`(?:(?!(?:drawers?|doors?|and|with|plus|on|in|at|below|underneath|no|without|not|zero|rows?|of)\b)[a-z]+\s+){0,2}`;
 // Longer places first. "on the top" must not eat "on the top row".
 const BAND_PLACE = [
   String.raw`(?:across|along)\s+the\s+(top|bottom)`,
@@ -486,16 +491,22 @@ export function frontBands(text: string): FrontBand[] | null {
   if (countGrid(text)) return null;
   const src = text.toLowerCase().replace(/×/g, "x");
   const hits: FrontBand[] = [];
-  const push = (index: number, words: string, kindWord: string, count: number | undefined, placeWord: string) => {
+  const push = (index: number, words: string, kindWord: string, count: number | undefined, placeWord: string, stacked = false, cols?: number, rows?: number) => {
     const before = src.slice(Math.max(0, index - 16), index);
     if (/\b(?:no|without|w\/o)\s+$/.test(before)) return;
     const kind = /^doors?$/.test(kindWord) ? "door" : "drawer";
     const place = placeOf(placeWord);
-    hits.push({ kind, place: place.place, count, row: place.row, words: words.trim(), index });
+    const relative = placeWord === "below" || placeWord === "underneath";
+    hits.push({ kind, place: place.place, count, row: place.row && !stacked, ...(relative ? { relative } : {}), ...(cols != null ? { cols } : {}), ...(rows != null ? { rows } : {}), words: words.trim(), index });
   };
-  const nounPlace = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\s+(${BAND_PLACE})\b`, "gi");
+  // "2 rows of 3 drawers below" is 6 drawers in a stack of rows, not 3; "two rows of drawers below" is at least one a row.
+  const nounPlace = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+rows?\s+of\s+)?(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\s+(${BAND_PLACE})\b`, "gi");
   for (const m of src.matchAll(nounPlace)) {
-    push(m.index ?? 0, m[0], m[2], bandCount(m[1]), m[3]);
+    const rows = bandCount(m[1]);
+    const each = bandCount(m[2]);
+    const count = rows != null ? rows * (each ?? 1) : each;
+    const stacked = rows != null && rows >= 2;
+    push(m.index ?? 0, m[0], m[3], count, m[4], stacked, stacked && each != null ? each : undefined, stacked ? rows : undefined);
   }
   const placeFirst = new RegExp(String.raw`\b(top|upper|bottom|lower)\s+row\s+of\s+(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\b`, "gi");
   for (const m of src.matchAll(placeFirst)) {

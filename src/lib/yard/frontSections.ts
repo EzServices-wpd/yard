@@ -153,7 +153,9 @@ export function ignoredLayoutNote(
 ): string | null {
   const layout = typedLayout(prompt);
   if (!layout) return null;
-  const head = typedHeadNoun(prompt) ?? "build";
+  const noun = typedHeadNoun(prompt);
+  // "chest of drawers" heads on "drawers": never call the case a drawer or a door.
+  const head = noun && !/^(?:drawers?|doors?)$/.test(noun) ? noun : "build";
   const say = (built: number) => `You asked for ${layout.words}; this ${head} has ${built || "none"}.`;
   if (layout.family === "drawer" && (layout.cols != null || layout.rows != null)) {
     const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
@@ -272,6 +274,14 @@ export function seatDrawerBayWalls(panels: Panel[]): void {
       }
     }
   }
+  // A wall that still runs through a drawer (a stacked lower band has no cap to stop on) comes out:
+  // that band's own drawer dividers carry the floor above it.
+  const drawerParts = panels.filter((p) => p.type === "drawer");
+  for (let i = panels.length - 1; i >= 0; i--) {
+    const div = panels[i];
+    if (div.type !== "divider" || /drawer bay divider/i.test(div.name)) continue;
+    if (drawerParts.some((d) => crosses(div, d))) panels.splice(i, 1);
+  }
 }
 
 export type BandedDrawers = {
@@ -292,8 +302,8 @@ function fittingCols(count: number, box: SectionBox, want: number): number | nul
   return null;
 }
 
-function chooseCols(band: { row: boolean }, count: number, box: SectionBox): number {
-  const want = band.row ? count : drawerColumns(count, box.width).length;
+function chooseCols(band: { row: boolean; cols?: number }, count: number, box: SectionBox): number {
+  const want = band.cols ?? (band.row ? count : drawerColumns(count, box.width).length);
   return fittingCols(count, box, want) ?? 1;
 }
 
@@ -343,7 +353,7 @@ export function bandedDrawers(o: {
     const yTop = topSec.belowTop ?? o.yTop;
     // Fill the opening under the top row when every front stays a real drawer. A wide case cannot
     // hold a full-width stack, so the lower count becomes one row at the foot, no wider than one column.
-    const fillCols = bot.row ? null : fittingCols(botN, span(botN, o.yBottom, yTop, false), drawerColumns(botN, o.width).length);
+    const fillCols = bot.row ? null : fittingCols(botN, span(botN, o.yBottom, yTop, false), bot.cols ?? drawerColumns(botN, o.width).length);
     const botSec = fillCols != null
       ? place(botN, o.yBottom, yTop, false, fillCols, false, serial)
       : place(botN, o.yBottom, yTop, true, fittingCols(botN, span(botN, o.yBottom, yTop, true, DRAWER_ROW_MAX_IN), botN) ?? chooseCols(bot, botN, span(botN, o.yBottom, yTop, true, DRAWER_ROW_MAX_IN)), true, serial, DRAWER_ROW_MAX_IN);
@@ -399,6 +409,37 @@ function bandsHonored(
 ): boolean {
   const fronts = project.panels.filter((x) => /drawer front/i.test(x.name));
   const doors = project.panels.filter((x) => x.type === "door");
+  const hasDrawerBand = bands.some((b) => b.kind === "drawer");
+  // "2 rows of 3 drawers below": that band's own fronts keep the typed rows and columns.
+  const gridOk = (b: FrontBand) => {
+    if (b.rows == null && b.cols == null) return true;
+    const all = frontRows(fronts);
+    const hiY = all.length ? all[all.length - 1].y : null;
+    const split = bands.filter((x) => x.kind === "drawer").length > 1 && hiY != null;
+    const own = split ? fronts.filter((f) => (Math.round(f.position.y * 2) / 2 === hiY) === (b.place === "top")) : fronts;
+    const nRows = frontRows(own).length;
+    const nCols = new Set(own.map((f) => Math.round(f.position.x))).size;
+    return (b.rows == null || nRows === b.rows) && (b.cols == null || nCols === b.cols);
+  };
+  if (!bands.every(gridOk)) return false;
+  // Drawers "below" / "underneath" with nothing else placed hang under the top: any drawer honors it.
+  // Drawers "below" in a build that also has doors still have to sit under those doors.
+  if (bands.every((b) => b.relative && b.kind === "drawer") && !doors.length) {
+    return fronts.length > 0 && bands.every((b) => b.count == null || fronts.length === b.count);
+  }
+  if (!hasDrawerBand) {
+    // Door rows alone: the doors stop short of the other end of the case.
+    if (!doors.length) return false;
+    const e = caseEdges(project);
+    const lowD = Math.min(...doors.map((d) => d.position.y));
+    const highD = Math.max(...doors.map((d) => d.position.y + d.size.height));
+    const doorTop = bands.some((b) => b.place === "top");
+    const doorBot = bands.some((b) => b.place === "bottom");
+    if (doorTop && doorBot) return false;
+    if (doorBot && !(e.top != null && e.top - highD > 3)) return false;
+    if (doorTop && !(lowD - e.bottom > 3)) return false;
+    return true;
+  }
   if (!fronts.length) return false;
   const rows = frontRows(fronts);
   const drawers = bands.filter((b) => b.kind === "drawer");
@@ -459,7 +500,9 @@ function describeFront(project: { panels: { type: string; name: string; position
   const drawers = fronts.length
     ? `${fronts.length} drawer${fronts.length === 1 ? "" : "s"} in ${cols} column${cols === 1 ? "" : "s"} and ${rows} row${rows === 1 ? "" : "s"}${where}`
     : "no drawers";
-  const leaves = doors.length ? `${doors.length} door${doors.length === 1 ? "" : "s"}` : "no doors";
+  const e = caseEdges(project);
+  const full = doors.length > 0 && e.top != null && doors.every((d) => d.position.y - e.bottom < 3 && e.top! - (d.position.y + d.size.height) < 3);
+  const leaves = doors.length ? `${doors.length}${full ? " full-height" : ""} door${doors.length === 1 ? "" : "s"}` : "no doors";
   return `${drawers} and ${leaves}`;
 }
 
@@ -474,6 +517,8 @@ export function ignoredBandNote(
   const bands = frontBands(prompt);
   if (!bands) return null;
   if (bandsHonored(project, bands)) return null;
-  const head = typedHeadNoun(prompt) ?? "build";
+  const noun = typedHeadNoun(prompt);
+  // "chest of drawers" heads on "drawers": never call the case a drawer or a door.
+  const head = noun && !/^(?:drawers?|doors?)$/.test(noun) ? noun : "build";
   return `You asked for ${bands.map((b) => b.words).join(" and ")}; this ${head} has ${describeFront(project)}.`;
 }

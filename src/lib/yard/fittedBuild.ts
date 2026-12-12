@@ -57,7 +57,7 @@ import {
   spokenBottleCount, typedHeightInches, spokenSlotCount, spokenShelfThickness, spokenCubbyCount,
   SHELF_MIN_CLEAR, isKidsBookcase, KIDS_BOOKCASE_H, isStorageInOpening, formChangeNotes, shelfCountTyped,
 } from "./fittedShared";
-import { closetShelfClearIn, MIN_HANG_ROOM_IN, rodPlanForTypedShelves, tallInteriorShelfCount, typedRodDemand, typedShelfDemand } from "./shelfClear";
+import { closetShelfClearIn, MIN_HANG_ROOM_IN, SHELF_CLEAR_FLOOR_IN, rodPlanForTypedShelves, tallInteriorShelfCount, typedRodDemand, typedShelfDemand } from "./shelfClear";
 import { lippedShelfYs } from "./shelfLips";
 import {
   WINE_BOTTLE_CLEAR, WINE_RAIL_H, WINE_CRADLE_LIP, WINE_ROW_CLEAR, WINE_ROW_SLACK, WINE_ROW_MAX_CLEAR,
@@ -2874,6 +2874,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   let drawersFillLower = false;
   let drawerAboveBottom: number | null = null;
   let doorsAboveDrawers = false;
+  let bandedFront = false;
   let kneeDoorsDone = false;
   let bankFloor: number | null = null;
   const counterY = u.counterH ?? (spec.program === "desk" ? H : 34);
@@ -3014,6 +3015,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       doors: doorsBuilt && (!upper || hutchLowerDoors),
     });
     if (banded) {
+      bandedFront = true;
       panels.push(...banded.panels);
       seatDrawerBayWalls(panels);
       drawerSectionY0 = banded.y0;
@@ -3138,6 +3140,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   // Only the default count is trimmed, down to what keeps a closet gap above the rod.
   // A typed count is built as typed, or the build is refused (shelfCountRefusal).
   if (rodY != null && !countTyped) shelves = Math.min(shelves, shelvesThatFit(shelfZone1 - zoneY0, P));
+  // A placed drawer row leaves a shorter opening: a default shelf count only takes the lines that keep the shelf clear floor.
+  if (bandedFront && !countTyped) shelves = Math.min(shelves, shelvesThatFit(shelfZone1 - zoneY0, P, SHELF_CLEAR_FLOOR_IN));
   // Storage, cabinet and shelving carcases ship an empty box when no family default
   // names a count (program storage's fallback is 0). A plain one whose opening can
   // hold a shelf gets that family's count, capped by shelvesThatFit so every gap
