@@ -505,7 +505,7 @@ export function WorkspaceApp({ initialPrompt, shareToken }: { initialPrompt?: st
           <>
             <PanelBackdrop sheet={side === "measure"} onClose={closeSide} />
             <aside className={`absolute z-20 overflow-y-auto border-border bg-surface md:static md:inset-y-0 md:left-0 md:w-80 md:shrink-0 md:border-r ${side === "measure" ? "inset-x-0 bottom-0 top-auto h-[50vh] w-full border-t md:h-auto md:w-80" : "inset-y-0 left-0 w-[min(20rem,92vw)] border-r"}`} data-yard-panel={side === "measure" ? "half" : "side"}>
-              {side === "catalog" ? <CatalogPanel /> : <MeasurePanel onBuilt={() => setPlanOpen(false)} />}
+              {side === "catalog" ? <CatalogPanel onClose={closeSide} /> : <MeasurePanel onBuilt={() => setPlanOpen(false)} />}
             </aside>
           </>
         )}
