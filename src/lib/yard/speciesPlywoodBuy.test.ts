@@ -107,4 +107,31 @@ describe("species plywood buy honesty", () => {
     assert.equal(plan.totals.estCostUsd, 175.77);
     assert.doesNotMatch(plan.bom.map((b) => `${b.name} ${b.notes ?? ""}`).join(" "), /instead of the pine plywood/i);
   });
+  it("the species typed against the sheet word wins over a species typed for another part", () => {
+    const { line, offer } = sheet("desk with maple top and pine plywood carcass", "plywood-3-4-4x8");
+    assert.match(offer.title, /Pine Plywood/i);
+    assert.doesNotMatch(line.notes ?? "", /instead of the maple plywood/i);
+  });
+
+  it("two species typed against sheets name both and never claim one of them was bought", () => {
+    const { plan } = woodBuy("birch plywood desk and pine plywood bookshelf");
+    const notes = plan.bom.map((b) => b.notes ?? "").join(" ");
+    assert.match(notes, /instead of the birch and pine plywood you asked for/i);
+    assert.doesNotMatch(plan.bom.map((b) => b.name).join(" "), /Pine Plywood|BC exterior/i);
+  });
+
+  it("a species sheet is not also called optional lining in the project notes", () => {
+    for (const prompt of ["toy box 30x16x18 from pine plywood", "chest 36x18x18 from birch plywood", "bookcase from oak plywood"]) {
+      const { project, plan } = woodBuy(prompt);
+      assert.doesNotMatch([...(project.notes ?? []), ...plan.bom.map((b) => b.notes ?? "")].join(" "), /in the title means optional/i, prompt);
+    }
+  });
+
+  it("a small build bought as a 2x4 project panel still says the panel is not the species asked for", () => {
+    const { plan } = woodBuy("toolbox 24x10x10 from birch plywood");
+    const panel = plan.bom.find((b) => /Project Panel/i.test(b.name));
+    assert.ok(panel);
+    assert.match(panel.notes ?? "", /generic plywood \([^)]+\) instead of the birch plywood you asked for/i);
+    assert.doesNotMatch(panel.name, /birch/i);
+  });
 });

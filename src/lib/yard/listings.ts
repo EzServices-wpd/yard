@@ -21,7 +21,7 @@ import { hardwareCatalogIdFromHay } from "./voiceHonesty";
 import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbound";
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
 import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
-import { namedLumberFromPrompt, speciesBesideSheet, type NamedLumberSpecies } from "./namedLumberSpecies";
+import { speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
 
 export type ListingOffer = {
   catalogId: string;
@@ -1818,19 +1818,26 @@ const SPECIES_LINING = / ?Stock is .+?\(structural\)\. [A-Z][a-z]+ in the title 
  */
 export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?: string }, plan: BuildPlan): BuildPlan {
   const prompt = project.typedPrompt || project.prompt || "";
-  if (!speciesBesideSheet(prompt)) return plan;
-  const species = namedLumberFromPrompt(prompt);
-  if (!species) return plan;
+  // The species typed against the sheet word, not the first species anywhere in the prompt.
+  const asked = speciesOfSheetPhrase(prompt);
+  if (!asked.length) return plan;
+  const species = asked[0];
+  const several = asked.length > 1;
   let cutList = plan.cutList;
   let instructions = plan.instructions;
   let changedCost = 0;
   let touched = false;
+  // The lines the engine already marked with the species-lining note. A build that never wrote it (a 2×4 project panel, a wardrobe)
+  // still buys its main sheet, so the heaviest structural sheet line stands in.
+  const marked = plan.bom.some((l) => !!l.notes && SPECIES_LINING.test(l.notes));
+  const structural = plan.bom.filter((l) => /^plywood-/.test(l.catalogId ?? "") && !/backer|thin/i.test(`${l.name} ${l.notes ?? ""}`));
+  const stand = marked ? null : structural.sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0] ?? null;
   const bom = plan.bom.map((line) => {
-    if (!line.notes || !SPECIES_LINING.test(line.notes)) return line;
-    const sku = line.catalogId ? verifiedSpeciesPlywood(species, line.catalogId) : null;
+    if (line !== stand && !(line.notes && SPECIES_LINING.test(line.notes))) return line;
+    const sku = !several && line.catalogId ? verifiedSpeciesPlywood(species, line.catalogId) : null;
     const offerTitle = (line.offers ?? []).find((o) => o.best)?.title ?? line.offers?.[0]?.title ?? "";
-    const already = speciesPlywoodTitle(offerTitle, species);
-    const notes = line.notes.replace(SPECIES_LINING, "").replace(/ {2,}/g, " ").trim();
+    const already = !several && speciesPlywoodTitle(offerTitle, species);
+    const notes = (line.notes ?? "").replace(SPECIES_LINING, "").replace(/ {2,}/g, " ").trim();
     if (sku && !already) {
       touched = true;
       const qty = Math.max(1, line.quantity);
@@ -1850,7 +1857,8 @@ export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?
     }
     touched = true;
     const pricedAs = offerTitle || line.name;
-    const said = `This plan prices generic plywood (${pricedAs}) instead of the ${species.display.toLowerCase()} plywood you asked for.`;
+    const askedWords = asked.map((a) => a.display.toLowerCase()).join(" and ");
+    const said = `This plan prices generic plywood (${pricedAs}) instead of the ${askedWords} plywood you asked for.`;
     return { ...line, notes: `${notes} ${said}`.trim() };
   });
   if (!touched) return plan;
