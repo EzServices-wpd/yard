@@ -17,10 +17,11 @@ const BACK_T = 0.25;
 /** "double sink", "dual sink", "two sink", "double vanity", "his and hers vanity". A single sink is not one. */
 export function asksDoubleSink(lower: string): boolean {
   if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
-  if (/\b(?:single|one)\s+sinks?\b/.test(lower)) return false;
-  if (/\bhis\s+and\s+hers\b/.test(lower)) return true;
-  if (/\b(?:double|dual|twin)\s+(?:sink\s+)?vanit/.test(lower)) return true;
-  return /\b(?:two|2|dual|double|twin)\s+sinks?\b/.test(lower);
+  const t = lower.replace(/[-\u2010-\u2013]/g, " ");
+  if (/\b(?:single|one)\s+(?:sinks?|basins?|bowls?)\b/.test(t)) return false;
+  if (/\bhis\s*(?:and|&|n|\/)\s*hers\b/.test(t)) return true;
+  if (/\b(?:double|dual|twin)\s+(?:(?:sink|basin|bowl|bath|bathroom|powder\s*room|lavatory)\s+)*vanit/.test(t)) return true;
+  return /\b(?:two|2|dual|double|twin)\s+(?:sinks?|basins?|bowls?|lavator(?:y|ies))\b/.test(t);
 }
 
 export function isSinkVanityPrompt(lower: string, typedHeight?: number): boolean {
@@ -200,7 +201,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
       if (wantDrawers) center = drawerRowsThatFit(drawerN, clear, false);
       else {
         const fit = drawerRowsThatFit(3, clear, false);
-        if (clear / fit - 0.125 >= 3 - 1e-6) { center = fit; invent = true; }
+        if (!wantDoors && clear / fit - 0.125 >= 3 - 1e-6) { center = fit; invent = true; }
       }
     }
     const laid = layoutDoubleSink(innerX, innerW, {
