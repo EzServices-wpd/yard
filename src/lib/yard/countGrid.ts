@@ -430,6 +430,90 @@ export function typedLayout(text: string): TypedLayout | null {
   return { cols, rows, total, noun, family, axis: hit.axis, words: hit.words };
 }
 
+export type FrontPlace = "top" | "bottom";
+
+/**
+ * One drawer or door band tied to a vertical place ("3 drawers across the top", "doors below",
+ * "bottom row of drawers", "drawers along the top"). `row` is one horizontal run: across, along, or row.
+ */
+export type FrontBand = {
+  kind: "drawer" | "door";
+  place: FrontPlace;
+  /** Count typed on this band ("3 drawers", "two doors"), when there is one. */
+  count?: number;
+  /** One horizontal run, not a stack. */
+  row: boolean;
+  /** The clause as typed. */
+  words: string;
+  index: number;
+};
+
+const BAND_NUM = String.raw`(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)`;
+const BAND_FRONT = String.raw`(drawers?|doors?)`;
+const BAND_ADJ = String.raw`(?:(?!(?:drawers?|doors?|and|with|plus|on|in|at|below|underneath)\b)[a-z]+\s+){0,2}`;
+// Longer places first. "on the top" must not eat "on the top row".
+const BAND_PLACE = [
+  String.raw`(?:across|along)\s+the\s+(top|bottom)`,
+  String.raw`(?:on|in|at)\s+the\s+(top|upper|bottom|lower)\s+row`,
+  String.raw`(?:on|at)\s+the\s+(top|bottom)`,
+  String.raw`on\s+(top|bottom)`,
+  String.raw`the\s+(top|upper|bottom|lower)\s+row`,
+  String.raw`below`,
+  String.raw`underneath`,
+].join("|");
+
+function bandCount(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  if (raw === "a" || raw === "an") return 1;
+  const n = readNum(raw);
+  return take(n) ? n : undefined;
+}
+
+function placeOf(word: string): { place: FrontPlace; row: boolean } {
+  if (word === "below" || word === "underneath") return { place: "bottom", row: false };
+  const bottom = /bottom|lower/.test(word);
+  const row = /across|along|\brow\b/.test(word);
+  return { place: bottom ? "bottom" : "top", row };
+}
+
+/**
+ * Drawer and door bands a vertical place names ("across the top", "along the top", "top row",
+ * "on top", "on the bottom", "bottom row", "below", "underneath").
+ * Null when no drawer or door is tied to a place, and null on a count grid (that grid places its own rows).
+ * A count with no place ("3 drawers and doors", "3 across") is not a band.
+ */
+export function frontBands(text: string): FrontBand[] | null {
+  if (countGrid(text)) return null;
+  const src = text.toLowerCase().replace(/×/g, "x");
+  const hits: FrontBand[] = [];
+  const push = (index: number, words: string, kindWord: string, count: number | undefined, placeWord: string) => {
+    const before = src.slice(Math.max(0, index - 16), index);
+    if (/\b(?:no|without|w\/o)\s+$/.test(before)) return;
+    const kind = /^doors?$/.test(kindWord) ? "door" : "drawer";
+    const place = placeOf(placeWord);
+    hits.push({ kind, place: place.place, count, row: place.row, words: words.trim(), index });
+  };
+  const nounPlace = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\s+(${BAND_PLACE})\b`, "gi");
+  for (const m of src.matchAll(nounPlace)) {
+    push(m.index ?? 0, m[0], m[2], bandCount(m[1]), m[3]);
+  }
+  const placeFirst = new RegExp(String.raw`\b(top|upper|bottom|lower)\s+row\s+of\s+(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\b`, "gi");
+  for (const m of src.matchAll(placeFirst)) {
+    const at = m.index ?? 0;
+    if (hits.some((h) => at >= h.index && at < h.index + h.words.length)) continue;
+    const rowWord = /bottom|lower/.test(m[1]) ? "bottom row" : "top row";
+    push(at, m[0], m[3], bandCount(m[2]), rowWord);
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.index - b.index);
+  const out: FrontBand[] = [];
+  for (const hit of hits) {
+    if (out.some((h) => h.kind === hit.kind && h.place === hit.place)) continue;
+    out.push(hit);
+  }
+  return out.length ? out : null;
+}
+
 /**
  * The drawer count a typed rows-and-columns phrase asks for.
  * "3 rows of 3 drawers" is 9: the 3 beside "drawers" is the other axis, not a separate total.
@@ -437,6 +521,14 @@ export function typedLayout(text: string): TypedLayout | null {
  * "8 drawers in 3 rows of 3" states a total that is not 9, so this stays null and today's fallback keeps 8.
  */
 export function layoutDrawerCount(text: string, fits?: (cols: number, rows: number) => boolean): number | null {
+  // "2 drawers across the top and 3 drawers below" is 5 drawers, not the first number.
+  // A caller that rejects every column (a sink vanity stacks its zone) keeps the spoken count.
+  const bands = frontBands(text)?.filter((b) => b.kind === "drawer" && b.count != null) ?? [];
+  if (bands.length >= 2) {
+    const sum = bands.reduce((s, b) => s + (b.count ?? 0), 0);
+    // The sum is the drawer count, not one column grid, so a column-fit callback does not apply.
+    if (sum >= 1 && sum <= 12) return sum;
+  }
   const layout = typedLayout(text);
   if (!layout || layout.family !== "drawer" || layout.cols == null || layout.rows == null) return null;
   const product = layout.cols * layout.rows;

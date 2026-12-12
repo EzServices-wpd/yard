@@ -11,7 +11,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, doorsKept, drawerSection, drawersTooTallToFill } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, doorsKept, drawerSection, drawersTooTallToFill, seatDrawerBayWalls } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -2866,13 +2866,14 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   // section over it and never takes those doors away.
   const hangSection = !!u.rod && (spec.program === "wardrobe" || spec.program === "closet");
   const doorsOn = hasKnee || hangSection ? !!u.doors : doorsKept(frontLower, !!u.doors);
-  const doorsBuilt = doorsOn && (spec.program !== "media" || mediaWantsDoors);
+  let doorsBuilt = doorsOn && (spec.program !== "media" || mediaWantsDoors);
   const hutchLowerDoors = isStorageHutch(frontLower) && !!u.upperStart;
   const shelvesTyped = /\b(?:\d+|an?|one|two|three|four|five|six|seven|eight)\s+(?:adjustable\s+|fixed\s+|open\s+)?shel(?:f|ves)\b/.test(frontLower);
   let drawerSectionY0: number | null = null;
   let drawerBelowTop: number | null = null;
   let drawersFillLower = false;
   let drawerAboveBottom: number | null = null;
+  let doorsAboveDrawers = false;
   let kneeDoorsDone = false;
   let bankFloor: number | null = null;
   const counterY = u.counterH ?? (spec.program === "desk" ? H : 34);
@@ -2997,9 +2998,31 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   } else if (u.drawersPerBank) {
     // Front sections: the drawers own their section. It fills the carcase unless doors or typed shelves share the
     // front, then it sits on its own floor at the top and the doors or shelves get the opening below.
+    // A named row or place ("across the top", "below", "bottom row") stacks those bands instead.
     const upper = !!u.upperStart && u.upperStart < H - 4;
     const lowerShared = (doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper);
     const yTop = upper ? u.upperStart! : H - P;
+    const banded = bandedDrawers({
+      prompt: frontLower,
+      x0: x0 + P,
+      innerW: W - P * 2,
+      width: W,
+      depth: D,
+      yBottom: bottomY + P,
+      yTop,
+      fallbackCount: u.drawersPerBank,
+      doors: doorsBuilt && (!upper || hutchLowerDoors),
+    });
+    if (banded) {
+      panels.push(...banded.panels);
+      seatDrawerBayWalls(panels);
+      drawerSectionY0 = banded.y0;
+      drawerBelowTop = banded.belowTop;
+      drawerAboveBottom = banded.aboveBottom;
+      drawersFillLower = banded.fills;
+      doorsAboveDrawers = banded.doorsAbove;
+      if (banded.fills && doorsBuilt) doorsBuilt = false;
+    } else {
     // A carcase too tall for its drawers alone keeps a drawer bank at its foot and the rest stays an open section.
     const bank = !lowerShared && !upper && drawersTooTallToFill(u.drawersPerBank, W, yTop - (bottomY + P));
     const sec = drawerSection({
@@ -3020,6 +3043,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     drawerBelowTop = sec.belowTop;
     drawerAboveBottom = sec.aboveBottom;
     drawersFillLower = sec.belowTop == null && sec.aboveBottom == null;
+    }
   }
 
   // Media shelf behind a desk: ABOVE/behind the top — never eats knee clear.
@@ -3260,9 +3284,10 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   if (doorsBuilt && !kneeDoorsDone) {
     // Storage-hutch class: lower cabinet doors + open upper shelves (china silhouette).
     // Vanity dual-zone keeps doors on the upper; hutch flips doors to the base.
-    const doorY = hutchLowerDoors ? 0 : (u.upperStart ?? 0);
+    const doorY = doorsAboveDrawers && drawerAboveBottom != null ? drawerAboveBottom : hutchLowerDoors ? 0 : (u.upperStart ?? 0);
     // A drawer section above the doors closes its own opening: the doors stop half a ply under its floor.
-    const doorTop = drawerSectionY0 != null && drawerBelowTop != null && doorY < drawerSectionY0 ? drawerSectionY0 - P / 2 : hutchLowerDoors ? u.upperStart! : H;
+    // A bottom row leaves the doors in the opening above its cap.
+    const doorTop = !doorsAboveDrawers && drawerSectionY0 != null && drawerBelowTop != null && doorY < drawerSectionY0 ? drawerSectionY0 - P / 2 : hutchLowerDoors ? u.upperStart! : H;
     const doorH = doorTop - doorY;
     const typedDoors = typedDoorCount(prompt);
     // One layout for every count: typed, one per bay, a pair over a wide box, or a single door.
