@@ -25,12 +25,12 @@ const cost = (p: YardProject) => buildPlan(p).bom.reduce((s, b) => s + (b.estima
 
 /** Prompt, exact header, the minimum the note must name. */
 const REFUSED: [string, string, string][] = [
-  ["bookcase 1/2 wide", "Bookcase · nothing built", `at least 2 1/2" wide`],
-  ["bookcase 1 wide", "Bookcase · nothing built", `at least 2 1/2" wide`],
+  ["bookcase 1/2 wide", "Bookcase · nothing built", `at least 5 1/4" wide`],
+  ["bookcase 1 wide", "Bookcase · nothing built", `at least 5 1/4" wide`],
   ["cabinet 1/2 wide", "Cabinet · nothing built", `" wide`],
   ["shelf 1/4 wide", "Shelf unit · nothing built", `" wide`],
-  ["bookcase 1 deep", "Bookcase · nothing built", `at least 2 1/2" deep`],
-  ["bookcase 2 tall", "Bookcase · nothing built", `at least 2 1/2" tall`],
+  ["bookcase 1 deep", "Bookcase · nothing built", `at least 3 1/2" deep`],
+  ["bookcase 2 tall", "Bookcase · nothing built", `at least 5 1/4" tall`],
 ];
 
 for (const [prompt, header, min] of REFUSED) {
@@ -42,6 +42,7 @@ for (const [prompt, header, min] of REFUSED) {
     assert.ok(p.cardNote!.includes(min), `${p.cardNote} names ${min}`);
     assert.match(p.cardNote!, /Nothing is built at/);
     assert.equal(p.panels.length, 0);
+    assert.ok((p.notes ?? []).includes(p.refused!), "the refusal is the note");
     assert.equal((p.instances ?? []).length, 0);
     assert.equal(cost(p), 0);
     assert.equal(stockPillLabel(p, buildPlan(p)).label, NOTHING_BUILT_STOCK);
@@ -49,7 +50,7 @@ for (const [prompt, header, min] of REFUSED) {
 }
 
 it("the named minimum builds, every part real, on every carcass axis", () => {
-  for (const [ask, at] of [["wide", "bookcase 2 1/2 wide"], ["deep", "bookcase 2 1/2 deep"], ["tall", "bookcase 2 1/2 tall"]]) {
+  for (const [ask, at] of [["wide", "bookcase 5 1/4 wide"], ["deep", "bookcase 3 1/2 deep"], ["tall", "bookcase 5 1/4 tall"]]) {
     const p = generateFromPrompt(at);
     assert.ok(!p.refused, `${at} (${ask}) builds: ${p.cardNote}`);
     assert.deepEqual(realParts(p), [], at);
@@ -107,8 +108,9 @@ it("the refusal note's a/an comes from the shared article.ts: 'A utility cabinet
   }
 });
 
-it("a refusal carries no note about parts it never built ('abacus 1/2 tall' kept 'Bead is 0\" across')", () => {
+it("a refusal's note is the reason, not a part it never built ('abacus 1/2 tall' kept 'Bead is 0\" across')", () => {
   const p = generateFromPrompt("abacus 1/2 tall");
   assert.ok(p.refused);
-  assert.deepEqual(p.notes ?? [], []);
+  assert.deepEqual(p.notes ?? [], [p.refused]);
+  assert.ok(!(p.notes ?? []).some((n) => /Bead is 0/.test(n)));
 });

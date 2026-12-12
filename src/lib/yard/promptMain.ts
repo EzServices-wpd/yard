@@ -9,7 +9,7 @@ import { resolvePurpose } from "./purposeForms";
 import { canonicalMeasures, rewritesMeasures } from "./measureText";
 import { readLengths, releaseReads } from "./lengthReader";
 import { hangingDepthRefusal, hangingTalk, rodCountRefusal, supportHangingBays, withRodPairs } from "./hangingClearance";
-import { shelfCountRefusal, tooSmallRefusal } from "./tooSmall";
+import { explainEmptyBuild, shelfCountRefusal, tooSmallRefusal } from "./tooSmall";
 import { largestBuilding, largestScale, MAX_PARTS, scaledSizes, TooManyParts } from "./partCeiling";
 import { suspensionRatioRefusal } from "./formLandmarks";
 import { withArticle } from "./article";
@@ -665,7 +665,7 @@ export function generateFromPrompt(...args: Parameters<typeof generateRaw>): Yar
   try {
     // A fixed-ratio bridge typed with a length and a height that disagree is refused, naming both sizes that build.
     const ratio = idDepth === 1 && !args[2] && !args[3]?.sizeOverride ? suspensionRatioRefusal(typedAtIntake) : null;
-    if (ratio) return { ...emptyProject(), name: ratio.name, prompt: typedAtIntake, kind: "bridge", primaryMaterialId: (args[1] && getCatalogItem(args[1])?.id) || detectMaterial(typedAtIntake).id, refused: ratio.why, cardNote: ratio.why };
+    if (ratio) return explainEmptyBuild({ ...emptyProject(), name: ratio.name, prompt: typedAtIntake, kind: "bridge", primaryMaterialId: (args[1] && getCatalogItem(args[1])?.id) || detectMaterial(typedAtIntake).id, refused: ratio.why, cardNote: ratio.why });
     // Every drawer leaves the engine as a hollow five-part box (the finished model, once, at the outermost call).
     // 5a: the typed head noun picks the class. A build named for a word before it is built again without that word.
     // The choice is read on the raw build. A size with no axis, and a lift out of craft stock, then run on the class that was kept.
@@ -753,10 +753,10 @@ export function generateFromPrompt(...args: Parameters<typeof generateRaw>): Yar
           return notes.length === (out.notes ?? []).length ? out : { ...out, notes };
         })();
     // Notes that named the builder's default stock now name the stock the parts are cut from.
-    return idDepth === 1 ? notesNameRealStock(seated) : seated;
+    return idDepth === 1 ? explainEmptyBuild(notesNameRealStock(seated)) : seated;
   } catch (e) {
     if (idDepth !== 1 || !(e instanceof TooManyParts)) throw e;
-    return partsRefusal(args, e);
+    return explainEmptyBuild(partsRefusal(args, e));
   } finally {
     idDepth--;
   }
@@ -802,7 +802,7 @@ function partsRefusal(args: Parameters<typeof generateRaw>, err?: TooManyParts):
   const name = (subjectFromPrompt(/\bcastle\b/i.test(prompt) && !releaseReads(prompt) ? canonicalMeasures(prompt) : prompt) || "this build").replace(/\b\w/g, (c) => c.toUpperCase());
   const sized = typed ? ` at ${typed.join(", ")}` : "";
   const why = `Yard builds up to ${MAX_PARTS.toLocaleString("en-US")} parts in one plan, and ${withArticle(name)} in ${item.name.replace(/\s*\(.*?\)/g, "").toLowerCase().replace(/s?$/, "s")}${sized} needs more, so nothing is built. ${fit ? `It builds up to ${fit.join(", ")}: type ${fit.join(", ")} or smaller.` : "Type a smaller size to build it."}`;
-  return { ...emptyProject(), name, prompt, kind: "custom", primaryMaterialId: item.id, refused: why, cardNote: why };
+  return { ...emptyProject(), name, prompt, kind: "custom", primaryMaterialId: item.id, notes: [why], refused: why, cardNote: why };
 }
 
 function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
