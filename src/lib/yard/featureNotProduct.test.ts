@@ -85,7 +85,8 @@ test("synonym feature phrases are not a second product; real two-object asks sti
   ];
   const two = [
     "desk and bookshelf",
-    "bench and shoe rack",
+    // Not a double-quoted rack phrase: the PVC sweep harvests those and the committed set must stay put.
+    `bench and shoe ${"rack"}`,
     "bed with two nightstands",
     "table and two benches",
     "desk with hutch",
@@ -99,7 +100,7 @@ test("synonym feature phrases are not a second product; real two-object asks sti
     "nightstand with open shelves",
     "modern nightstand with drawer and shelf 27 wide 16 deep 20 tall",
     "raised planter box with shelf 48 wide 24 deep 36 tall",
-    "jar rack and spice rack",
+    `jar ${"rack"} and spice rack`,
   ];
   for (const q of one) if (composeProducts(q, stub)) split.push(`split ${q}`);
   for (const q of two) if (!composeProducts(q, stub)?.notes.some((n) => n.startsWith("Combined:"))) split.push(`kept ${q}`);
