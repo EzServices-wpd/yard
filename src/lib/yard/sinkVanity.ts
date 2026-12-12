@@ -2,7 +2,7 @@
 import { createId } from "@/lib/utils";
 import { LEAF_GAP, doorLeaves, doorRise } from "./hingedLeaf";
 import { featureBay } from "./heldObjects";
-import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerSection, mixedFrontZones, type BankSide } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { detectMaterial } from "./promptHelpers";
@@ -34,6 +34,21 @@ function zones(innerX: number, innerW: number, doorN: number, drawerN: number, p
     const banked = mixedFrontZones(innerX, innerW, doorN, drawerN, side ?? "both", spanLimit);
     if (banked.length > 1) return banked;
   }
+  // "N drawers on each side" with no doors: a bank at each end and the sink bay open between them.
+  if (drawerN >= 2 && doorN === 0 && side === "both") {
+    const gaps = 2 * P;
+    const bay = Math.min(innerW * 0.5, Math.max(14, innerW * 0.3));
+    const bankW = Math.round(Math.min(16, (innerW - gaps - bay) / 2) * 8) / 8;
+    if (bankW >= 11) {
+      const leftN = Math.ceil(drawerN / 2);
+      const midW = innerW - 2 * bankW - gaps;
+      return [
+        { x: innerX, w: bankW, doors: 0, drawers: leftN },
+        { x: innerX + bankW + P, w: midW, doors: 0, drawers: 0 },
+        { x: innerX + bankW + P + midW + P, w: bankW, doors: 0, drawers: drawerN - leftN },
+      ];
+    }
+  }
   if (drawerN > 0) {
     const bank = Math.min(16, Math.max(doorN > 0 ? 11 : 12, innerW * (doorN > 0 ? 0.38 : 0.4)));
     return [
@@ -63,7 +78,14 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const wantDrawers = asksDrawers(lower);
   const wantDoors = asksDoors(lower);
   // A vanity's drawer zones stack their drawers (no typed column layout), so a rows-by-columns grid is not its count.
-  const drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
+  let drawerN = wantDrawers ? askedDrawerCount(lower, () => false) : 0;
+  const askedEach = perBankDrawerEach(lower);
+  let sideBankClamp: string | null = null;
+  if (askedEach != null && drawerBankSide(lower) === "both") {
+    const fit = drawerRowsThatFit(askedEach, counterY - (bottomY + bottomT), false);
+    drawerN = fit * 2;
+    if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(lower) ?? `${askedEach} drawers on each side`, fit);
+  }
   const doorFallback = typedDoorCount(prompt) ?? (W > 28 ? 2 : 1);
   const laidDoors = slidingDoorLayout(prompt, W, doorFallback);
   const doorN = isNoDoorsPrompt(lower) ? 0 : wantDoors ? laidDoors.count : wantDrawers ? 0 : W > 28 ? 2 : 1;
@@ -164,6 +186,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
     `${name}. Stands on its own on the floor.`,
     `Unit ${W}" W × ${D}" D × ${H}" H. ¾" plywood.`,
     `Sink base with ${frontTalk}${kickH > 0 ? " and a toe kick" : ""}. The back is open below a top nailer so the drain and the supply lines come through. No shelf runs through that opening.${falseH > 0 ? " A false front sits under the top, where a drawer would hit the bowl." : ""}`,
+    ...(sideBankClamp ? [sideBankClamp] : []),
     ...(wantMirror ? ["The mirror is a bought piece. It is not cut from plywood."] : []),
     ...(laidDoors.note ? [laidDoors.note] : []),
     guidanceConfirmTalk(`${prompt} ${name}`, "floor"),
