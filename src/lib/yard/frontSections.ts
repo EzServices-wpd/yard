@@ -2,7 +2,8 @@ import type { Panel } from "./types";
 import { frontCue } from "./cueRules";
 import { createId } from "@/lib/utils";
 import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
-import { frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
+import { countGrid, frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
+import { closetShelfClearIn, SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
 import { typedHeadNoun } from "./headNoun";
 
 /**
@@ -586,6 +587,71 @@ function describeFront(project: { panels: { type: string; name: string; position
   const full = doors.length > 0 && e.top != null && doors.every((d) => d.position.y - e.bottom < 3 && e.top! - (d.position.y + d.size.height) < 3);
   const leaves = doors.length ? `${doors.length}${full ? " full-height" : ""} door${doors.length === 1 ? "" : "s"}` : "no doors";
   return `${drawers} and ${leaves}`;
+}
+
+/**
+ * How tall the enclosed section is when doors are asked on the bottom or the top and no drawers share the front.
+ * The door closes this much of the case. A shelf at the cut leaves the rest open.
+ */
+export const PLACED_DOOR_ZONE_IN = 30;
+
+/**
+ * The opening a door-only place owns ("door on the bottom", "lower doors", "doors on top").
+ * Null when drawers share the front, a count grid already placed the row, both ends are named,
+ * or the case is too short to keep an open shelf past the door. y0/y1 are the same edges a
+ * full-height door would use (the floor line and the top of the case).
+ */
+export function placedDoorOpening(
+  prompt: string,
+  y0: number,
+  y1: number,
+): { place: "top" | "bottom"; y0: number; y1: number; count?: number } | null {
+  if (asksDrawers(prompt) || countGrid(prompt)) return null;
+  const bands = frontBands(prompt);
+  if (!bands) return null;
+  const doors = bands.filter((b) => b.kind === "door");
+  if (bands.some((b) => b.kind === "drawer") || doors.length !== 1) return null;
+  const zone = PLACED_DOOR_ZONE_IN;
+  // The shelf that closes the zone, plus one open bay past it.
+  if (y1 - y0 < zone + P + SHELF_CLEAR_FLOOR_IN + P) return null;
+  const place = doors[0].place;
+  const count = doors[0].count;
+  const counted = count != null ? { count } : {};
+  if (place === "bottom") return { place, y0, y1: y0 + zone, ...counted };
+  return { place, y0: y1 - zone, y1, ...counted };
+}
+
+/**
+ * Shelf lines for a door-only zone: the cap at the cut, then shelves in the open part at the
+ * closet shelf clear. A typed count that does not fit the open part also fills the closed part,
+ * split by room, never under the shelf clear floor. Null when the open part past the cap cannot
+ * keep one opening at the closet shelf clear (the doors stay full height and the place note says so).
+ * inner0/inner1 are the floor of the interior and the underside of the top.
+ */
+export function placedDoorShelfYs(
+  zone: { place: "top" | "bottom"; y0: number; y1: number },
+  inner0: number,
+  inner1: number,
+  count: number,
+  typed: boolean,
+): number[] | null {
+  const cap = zone.place === "bottom" ? zone.y1 : zone.y0 - P;
+  const open = zone.place === "bottom" ? [cap + P, inner1] : [inner0, cap];
+  const closed = zone.place === "bottom" ? [inner0, cap] : [cap + P, inner1];
+  const openRoom = open[1] - open[0];
+  const closedRoom = closed[1] - closed[0];
+  if (openRoom + 1e-6 < closetShelfClearIn() || closedRoom < P + 2) return null;
+  const fit = (room: number, clear: number) => Math.max(0, Math.floor((room + 1e-6) / (P + Math.max(SHELF_CLEAR_FLOOR_IN, clear))) - 1);
+  const extra = Math.max(0, count - 1);
+  let inOpen = Math.min(extra, fit(openRoom, closetShelfClearIn()));
+  let inClosed = 0;
+  if (typed && inOpen < extra) {
+    inOpen = Math.min(fit(openRoom, SHELF_CLEAR_FLOOR_IN), Math.round((extra * openRoom) / (openRoom + closedRoom)));
+    inClosed = Math.min(fit(closedRoom, SHELF_CLEAR_FLOOR_IN), extra - inOpen);
+    inOpen = Math.min(fit(openRoom, SHELF_CLEAR_FLOOR_IN), extra - inClosed);
+  }
+  const spread = (y0: number, y1: number, k: number) => Array.from({ length: k }, (_, i) => y0 + ((y1 - y0) * (i + 1)) / (k + 1));
+  return [cap, ...spread(open[0], open[1], inOpen), ...spread(closed[0], closed[1], inClosed)].sort((a, b) => a - b);
 }
 
 /**
