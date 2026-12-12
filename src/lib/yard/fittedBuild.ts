@@ -46,6 +46,7 @@ import { namedStockFromPrompt } from "./weekendStockHonesty";
 import { namedLumberFromPrompt, speciesOfSheetPhrase } from "./namedLumberSpecies";
 import { detectMaterial, isWireStock } from "./promptHelpers";
 import { getCatalogItem } from "./catalog";
+import { allowSpanIn, SPAN_TOL } from "./spanCheck";
 import { buildCornerUnit, cornerSpecFromPrompt, isCornerUnitPrompt } from "./corner";
 import { buildOddShape, isOddShapePrompt, oddSpecFromPrompt } from "./oddShapes";
 import {
@@ -2833,7 +2834,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   // A kick strip in front of a floor-level bottom is fake — raise the bottom or omit the kick.
   const wantKick = spec.program === "media" || kitchenBase;
   const bottomY = wantKick ? kickH : 0;
-  const bayN = u.bays && u.bays >= 2 ? u.bays : 1;
+  let bayN = u.bays && u.bays >= 2 ? u.bays : 1;
   // Equal bay clears: (innerW − divider stock) / bays. Floor-to-eighth shelf cuts never overtrue.
   const bayClearExact = bayN >= 2 ? (W - P * (bayN + 1)) / bayN : W - P * 2;
   const bayShelfW = bayN >= 2 ? Math.floor(bayClearExact * 8) / 8 : bayClearExact;
@@ -2873,6 +2874,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   let drawerSectionY0: number | null = null;
   let drawerBelowTop: number | null = null;
   let drawersFillLower = false;
+  let sideDoorBays: { x: number; w: number }[] = [];
   let drawerAboveBottom: number | null = null;
   let doorsAboveDrawers = false;
   let bandedFront = false;
@@ -3004,11 +3006,19 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A named side ("drawers on the right") is a bank beside the doors, and the doors take the width that remains.
     const upper = !!u.upperStart && u.upperStart < H - 4;
     const bankSide = drawerBankSide(frontLower);
-    if (bankSide && doorsBuilt && !upper && !hangSection) {
-      const innerX = x0 + P;
-      const innerW = W - 2 * P;
-      const doorCount = Math.max(1, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1));
-      const zones = mixedFrontZones(innerX, innerW, doorCount, u.drawersPerBank, bankSide, 36 - P / 2);
+    const doorCount = Math.max(1, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1));
+    // No bay is wider than the sheet's top and shelves can span (rule of thumb, with its tolerance).
+    const sheetPick = (materialId ? getCatalogItem(materialId) : undefined) ?? detectMaterial(prompt);
+    const sheetT = sheetPick?.dims?.thickness ?? P;
+    const sideSpanLimit = Math.min(36 - P / 2, allowSpanIn(sheetT >= 0.2 && sheetT <= 1.5 ? sheetT : P, "shelf") * SPAN_TOL - P / 2);
+    // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
+    const zones = bankSide && doorsBuilt && !upper && !hangSection && !(bayN >= 2 && /\bbays?\b/.test(frontLower))
+      ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, u.drawersPerBank, bankSide, sideSpanLimit)
+      : [];
+    if (zones.length > 1) {
+      // The bank and the door bay are the bays now: equal-bay dividers would run through the drawers.
+      for (let i = panels.length - 1; i >= 0; i--) if (panels[i].type === "divider" && /^Bay divider \d+$/.test(panels[i].name)) panels.splice(i, 1);
+      bayN = 1;
       const yBottom = bottomY + P;
       const yTop = H - P;
       for (const zone of zones) {
@@ -3022,12 +3032,19 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         panels.push(panel("divider", "Bay divider", x, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
       }
       const doorZone = zones.find((z) => z.doors > 0) ?? zones[0];
+      // A door bay wider than the span limit gets dividers behind the doors so the top and shelves stay supported.
+      const subN = Math.max(1, Math.ceil((doorZone.w + P) / (sideSpanLimit + P)));
+      const subW = (doorZone.w - (subN - 1) * P) / subN;
+      sideDoorBays = Array.from({ length: subN }, (_, b) => ({ x: doorZone.x + b * (subW + P), w: subW }));
+      for (let b = 1; b < subN; b++) {
+        panels.push(panel("divider", subN === 2 ? "Door bay divider" : "Door bay divider " + b, doorZone.x + b * (subW + P) - P, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
+      }
       const rise = doorRise(0, H);
       for (const leaf of doorLeaves({ x: doorZone.x, w: doorZone.w, count: doorCount })) {
         panels.push(panel("door", leaf.name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
       }
       doorsBuilt = false;
-      drawersFillLower = true;
+      // The door bay keeps its shelves; they stop at the bay dividers.
     } else {
     const lowerShared = (doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper);
     const yTop = upper ? u.upperStart! : H - P;
@@ -3232,7 +3249,12 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   if (shelvesPlaced > 0) {
     for (let i = 1; i <= shelvesPlaced; i++) {
       const y = shelfYs[i - 1];
-      if (bayN >= 2) {
+      if (sideDoorBays.length) {
+        sideDoorBays.forEach((bay, b) => {
+          const label = sideDoorBays.length > 1 ? "Bay " + (b + 1) + " shelf " + i : shelvesPlaced === 1 ? "Shelf" : "Shelf " + i;
+          panels.push(panel("shelf", label, bay.x, y, 0.1, bay.w, P, D - 0.2));
+        });
+      } else if (bayN >= 2) {
         for (let b = 0; b < bayN; b++) {
           const x = x0 + P + b * (bayClearExact + P);
           panels.push(panel("shelf", `Bay ${b + 1} shelf ${i}`, x, y, backT, bayShelfW, P, D - backT));

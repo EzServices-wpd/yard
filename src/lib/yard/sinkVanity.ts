@@ -30,7 +30,8 @@ function zones(innerX: number, innerW: number, doorN: number, drawerN: number, p
   // A named side, or a wide pair of doors with a stack of drawers, is banks plus the door bay that remains.
   // One door and one drawer with no side named keeps the single left bank it has always had.
   if (drawerN > 0 && doorN > 0 && (side || (doorN >= 2 && drawerN >= 2 && innerW >= 36))) {
-    return mixedFrontZones(innerX, innerW, doorN, drawerN, side ?? "both", spanLimit);
+    const banked = mixedFrontZones(innerX, innerW, doorN, drawerN, side ?? "both", spanLimit);
+    if (banked.length > 1) return banked;
   }
   if (drawerN > 0) {
     const bank = Math.min(16, Math.max(doorN > 0 ? 11 : 12, innerW * (doorN > 0 ? 0.38 : 0.4)));

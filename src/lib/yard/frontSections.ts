@@ -61,6 +61,8 @@ const BANK_AIM = 14;
 const BANK_MAX = 16;
 /** A hinged door narrower than this is a strip, not a door. */
 const LEAF_MIN = 10.5;
+/** Narrower than this a hinged leaf cannot carry a hinge and a pull. */
+const LEAF_FLOOR = 6;
 
 /**
  * Place the drawer bank(s) first, then give every remaining inch of the opening to the door bay.
@@ -97,6 +99,9 @@ export function mixedFrontZones(
   if (bank > limit) bank = limit;
   const bankR = r8(Math.max(P, bank));
   const doorR = r8(Math.max(P, innerW - banks * bankR - gaps));
+  // The opening is too narrow for a bank beside these doors: no leaf may come out a strip.
+  // The caller keeps the layout it had without a named side.
+  if ((doorR - (doorN - 1) * 0.125) / doorN < LEAF_FLOOR) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
   const parts: { doors: number; drawers: number; w: number }[] = [];
   if (leftN > 0) parts.push({ doors: 0, drawers: leftN, w: bankR });
   parts.push({ doors: doorN, drawers: 0, w: doorR });

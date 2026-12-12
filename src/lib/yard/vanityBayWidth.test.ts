@@ -79,3 +79,56 @@ describe("drawer banks leave a real door bay", () => {
     assert.deepEqual(checkBuild(onlyDrawers, "bathroom vanity with 3 drawers", plan).map((v) => v.msg), []);
   });
 });
+
+describe("a side bank keeps the door bay a real cabinet", () => {
+  const shelvesOf = (ps: Panel[]) => ps.filter((p) => p.type === "shelf");
+  const dividers = (ps: Panel[]) => ps.filter((p) => p.type === "divider");
+  const crosses = (a: Panel, b: Panel) =>
+    Math.min(a.position.x + a.size.width, b.position.x + b.size.width) - Math.max(a.position.x, b.position.x) > 0.07 &&
+    Math.min(a.position.y + a.size.height, b.position.y + b.size.height) - Math.max(a.position.y, b.position.y) > 0.07;
+
+  it("typed and default shelves stay in the door bay and stop at the divider", () => {
+    for (const q of [
+      "cabinet 48 wide with 2 doors, 2 shelves and 3 drawers on the right",
+      "pantry cabinet 36 wide 84 tall with 2 doors and 4 drawers on the left",
+      "shoe cabinet 36 wide with 2 doors and 3 drawers on the right",
+      "linen cabinet 48 wide with 2 doors and 3 drawers on the right",
+    ]) {
+      const { project, plan } = build(q);
+      const s = shelvesOf(project.panels);
+      assert.ok(s.length >= 1, q);
+      assert.ok(!(project.notes ?? []).some((n) => /built without/.test(n)), q);
+      for (const sh of s) for (const d of dividers(project.panels)) assert.ok(!crosses(sh, d), `${q}: ${sh.name} x ${d.name}`);
+      assert.deepEqual(checkBuild(project, q, plan).map((v) => v.msg), [], q);
+    }
+  });
+
+  it("a wide carcase drops its equal-bay dividers out of the drawer bank and keeps every span", () => {
+    for (const q of [
+      "cabinet 84 wide with 2 doors and 3 drawers on the left",
+      "credenza 60 wide with 2 doors and 3 drawers on the right",
+      "credenza 96 wide with 2 doors and 4 drawers on the right",
+      "cabinet 48 wide from 1/2 inch plywood with 2 doors and 3 drawers on the right",
+    ]) {
+      const { project, plan } = build(q);
+      const f = fronts(project.panels);
+      const lo = Math.min(...f.map((p) => p.position.x));
+      const hi = Math.max(...f.map((p) => p.position.x + p.size.width));
+      for (const d of dividers(project.panels)) assert.ok(d.position.x + d.size.width <= lo + 0.8 || d.position.x >= hi - 0.8, `${q}: ${d.name}`);
+      assert.deepEqual(checkBuild(project, q, plan).map((v) => v.msg).filter((m) => /spans/.test(m)), [], q);
+    }
+  });
+
+  it("an opening too narrow for a bank beside the doors never builds strip doors", () => {
+    for (const q of [
+      "bathroom vanity 24 wide with 1 door and 4 drawers on both sides",
+      "vanity 30 wide with 2 doors and 4 drawers on both sides",
+      "cabinet 30 wide with 4 doors and 3 drawers on the left",
+      "cabinet 30 wide with 3 doors and drawers on both sides",
+    ]) {
+      const d = doors(generateFromPrompt(q).panels);
+      assert.ok(d.length >= 1, q);
+      assert.ok(d.every((leaf) => leaf.size.width >= 6), `${q}: ${d.map((leaf) => leaf.size.width).join(",")}`);
+    }
+  });
+});
