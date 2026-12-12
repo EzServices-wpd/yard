@@ -673,6 +673,18 @@ export function speciesBesideSheet(text: string): boolean {
   return speciesBesideSheetPattern().test(text || "");
 }
 
+/** The species named against a sheet-form word, in order ("maple top, pine plywood carcass" is pine), not the first species anywhere in the prompt. */
+export function speciesOfSheetPhrase(text: string): NamedLumberSpecies[] {
+  const re = new RegExp(speciesBesideSheetPattern().source, "gi");
+  const out: NamedLumberSpecies[] = [];
+  // A species bound to one part ("doors from pine plywood") is that part's, not the build's.
+  for (const m of maskPartSpecies(text || "").matchAll(re)) {
+    const hit = ALIAS_INDEX.find(({ alias }) => new RegExp("\\b" + alias.split(/\s+/).map(escapeRe).join("\\s+") + "\\b", "i").test(m[0]));
+    if (hit && !out.includes(hit.species)) out.push(hit.species);
+  }
+  return out;
+}
+
 /** The text with each species-against-sheet phrase said as the plain sheet ("cedar plywood" → "plywood"). */
 export function withoutSpeciesSheet(text: string): string {
   const re = new RegExp(speciesBesideSheetPattern().source, "gi");

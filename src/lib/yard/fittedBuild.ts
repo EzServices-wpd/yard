@@ -43,7 +43,7 @@ import {
   classDefaultAssumedNotes, normalizeUserPrompt, spokenAxisInches, guidanceConfirmTalk,
 } from "./voiceHonesty";
 import { namedStockFromPrompt } from "./weekendStockHonesty";
-import { namedLumberFromPrompt } from "./namedLumberSpecies";
+import { namedLumberFromPrompt, speciesOfSheetPhrase } from "./namedLumberSpecies";
 import { detectMaterial, isWireStock } from "./promptHelpers";
 import { getCatalogItem } from "./catalog";
 import { buildCornerUnit, cornerSpecFromPrompt, isCornerUnitPrompt } from "./corner";
@@ -2171,9 +2171,10 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         panels,
         primaryMaterialId: PLY,
         notes: (() => {
-          const sub =
-            speciesStockHonestyTalk(prompt, '¾" plywood') ??
-            speciesSubstituteNote(prompt, '¾" plywood');
+          // A species typed against a sheet word is said on Buy, not here.
+          const sub = speciesOfSheetPhrase(prompt).length
+            ? null
+            : speciesStockHonestyTalk(prompt, '¾" plywood') ?? speciesSubstituteNote(prompt, '¾" plywood');
           if (openTop) {
             return [
               `${name}. Open-top ${toy ? "toy chest" : stem.toLowerCase()} — floor main box with no lid, so there is no piano hinge or lid stay. ¾" plywood.`,

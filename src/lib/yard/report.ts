@@ -2,7 +2,7 @@ import { OPENING_SPACE } from "./fittedShared";
 import { withSaidHardware } from "./hardwareSaid";
 import { drawerBoxes, sheetWallT } from "./hollowDrawers";
 import { withTypedFinish } from "./typedFinish";
-import { storeTermsFromBuy } from "./listings";
+import { honestSpeciesPlywoodBuy, storeTermsFromBuy } from "./listings";
 import { checkedRow, HARDWARE } from "./checkedStock";
 import { boardNominal, boardPriceUsd, pricedBoardId } from "./pricedStock";
 import { buyComplete, stepTextForPlace } from "./buyComplete";
@@ -474,7 +474,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       const n = size === "4x8" ? g.on8 : g.on10;
       const item = getCatalogItem(`${g.stock}-${size}`);
       if (!n || !item) return [];
-      const species = speciesStockHonestyTalk(project.prompt ?? "", item.name);
+      const species = speciesStockHonestyTalk(project.prompt ?? "", item.name, true);
       const base = `From nest · ${n} sheet${n === 1 ? "" : "s"} · 1/8" kerf${tail}`;
       return [{ name: item.name, quantity: n, unit: n === 1 ? "sheet" : "sheets", catalogId: item.id, searchQuery: item.searchQuery ?? item.name, estimatedCost: (item.unitCostUsd ?? 38.43) * n, notes: species ? `${base} ${species}` : base }];
     });
@@ -666,7 +666,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
           ? " Some faces are splice segments — butt-join before assembly."
           : "") +
         (unplaced.length ? ` ${unplaced.length} part(s) still oversize — do not buy until fixed.` : "");
-      const species = speciesStockHonestyTalk(project.prompt ?? "", plyName);
+      const species = speciesStockHonestyTalk(project.prompt ?? "", plyName, true);
       if (mixedStock) bom.push(...stockRows("4x8", tail8));
       else bom.push({
         name: plyName,
@@ -728,7 +728,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
                   ? " Some faces are splice segments — butt-join before assembly."
                   : ""
               }${unplaced.length ? ` ${unplaced.length} part(s) still oversize — do not buy until fixed.` : ""}`;
-          const species = speciesStockHonestyTalk(project.prompt ?? "", buySheet?.name ?? '3/4" plywood');
+          const species = speciesStockHonestyTalk(project.prompt ?? "", buySheet?.name ?? '3/4" plywood', true);
           return species ? `${base} ${species}` : base;
         })(),
       });
@@ -795,7 +795,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       estimatedCost: (sheet10?.unitCostUsd ?? 72) * sheets10,
       notes: (() => {
         const base = `From nest · ${sheets10} sheet${sheets10 === 1 ? "" : "s"} · 1/8" kerf · full-height faces that do not fit a 4×8.`;
-        const species = speciesStockHonestyTalk(project.prompt ?? "", sheet10?.name ?? '3/4" plywood 4x10');
+        const species = speciesStockHonestyTalk(project.prompt ?? "", sheet10?.name ?? '3/4" plywood 4x10', true);
         return species ? `${base} ${species}` : base;
       })(),
     });
@@ -1757,7 +1757,7 @@ export function buildPlan(project: YardProject): BuildPlan {
 /** The plan before shop wording: gates that read engine markers (a fallback step's tip) read this one. */
 export function buildPlanUnworded(project: YardProject): BuildPlan {
   // C12: the last pass: every store search a Buy row links to says that row's Buy name.
-  return liftedFastenersById(project, storeTermsFromBuy(withPartIds(project, wholeItemsUncut(project, buildPlanOuter(project)))));
+  return liftedFastenersById(project, storeTermsFromBuy(withPartIds(project, wholeItemsUncut(project, honestSpeciesPlywoodBuy(project, buildPlanOuter(project))))));
 }
 
 /**
