@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 import { generateFromPrompt } from "./promptMain.ts";
 import { buildPlan } from "./report.ts";
 
-const NOTE = (said: string) => `${said} is too thin for the sides, top, bottom, shelves and doors, so those panels are 3/4" plywood.`;
+// The list names only the panel kinds the build has, every one of them 3/4" plywood.
+const NOTE = (said: string, list: string) => `${said} is too thin for the ${list}, so those panels are 3/4" plywood.`;
 
 const r = (n: number) => Math.round(n * 1000) / 1000;
 const thick = (s: { width: number; height: number; depth: number }) => Math.min(s.width, s.height, s.depth);
@@ -29,24 +30,24 @@ function sig(q: string, stock?: string) {
   };
 }
 
-const FLOOR: { q: string; twin: string; said: string }[] = [
-  { q: "cabinet 24x36x18 from 1/4 plywood", twin: "cabinet 24x36x18", said: '1/4" plywood' },
-  { q: "bookcase 30x60x12 made of 1/4 inch plywood", twin: "bookcase 30x60x12", said: '1/4" plywood' },
-  { q: "nightstand 20x24x16 from 1/4 plywood", twin: "nightstand 20x24x16", said: '1/4" plywood' },
-  { q: "dresser 48x30x18 out of 1/8 hardboard", twin: "dresser 48x30x18", said: '1/8" hardboard' },
-  { q: 'vanity 24x34x20 from 1/4" plywood', twin: "vanity 24x34x20", said: '1/4" plywood' },
-  { q: "cabinet 24x36x18 from 3/8 plywood", twin: "cabinet 24x36x18", said: '3/8" plywood' },
-  { q: "cabinet 24x36x18 from quarter-inch plywood", twin: "cabinet 24x36x18", said: '1/4" plywood' },
+const FLOOR: { q: string; twin: string; said: string; list: string }[] = [
+  { q: "cabinet 24x36x18 from 1/4 plywood", twin: "cabinet 24x36x18", said: '1/4" plywood' , list: 'sides, top, bottom, shelves and doors' },
+  { q: "bookcase 30x60x12 made of 1/4 inch plywood", twin: "bookcase 30x60x12", said: '1/4" plywood' , list: 'sides, top, bottom and shelves' },
+  { q: "nightstand 20x24x16 from 1/4 plywood", twin: "nightstand 20x24x16", said: '1/4" plywood' , list: 'sides, top, bottom and shelves' },
+  { q: "dresser 48x30x18 out of 1/8 hardboard", twin: "dresser 48x30x18", said: '1/8" hardboard' , list: 'sides, top, bottom and dividers' },
+  { q: 'vanity 24x34x20 from 1/4" plywood', twin: "vanity 24x34x20", said: '1/4" plywood' , list: 'sides, bottom and dividers' },
+  { q: "cabinet 24x36x18 from 3/8 plywood", twin: "cabinet 24x36x18", said: '3/8" plywood' , list: 'sides, top, bottom, shelves and doors' },
+  { q: "cabinet 24x36x18 from quarter-inch plywood", twin: "cabinet 24x36x18", said: '1/4" plywood' , list: 'sides, top, bottom, shelves and doors' },
 ];
 
 describe("sheet stock under 1/2 inch is not a structural carcass", () => {
   it("upgrades structural panels to 3/4 inch plywood and says so, on every synonym", () => {
-    for (const { q, twin, said } of FLOOR) {
+    for (const { q, twin, said, list } of FLOOR) {
       const ask = sig(q);
       const bare = sig(twin);
       assert.equal(ask.key, bare.key, q);
       assert.equal(ask.cost, bare.cost, q);
-      assert.ok((ask.p.notes ?? []).includes(NOTE(said)), `${q}\n${(ask.p.notes ?? []).join("\n")}`);
+      assert.ok((ask.p.notes ?? []).includes(NOTE(said, list)), `${q}\n${(ask.p.notes ?? []).join("\n")}`);
       const structural = ask.p.panels.filter((x) => !x.drawerPart && x.type !== "back" && /^(?:upright|top|bottom|shelf|door|divider|counter|kick)$/.test(x.type ?? ""));
       assert.ok(structural.length >= 4, q);
       assert.ok(structural.every((x) => thick(x.size) >= 0.5 - 1e-6 && /^plywood-3-4/.test(x.materialId ?? "")), `${q} ${structural.map((x) => `${x.name}:${thick(x.size)}`).join(", ")}`);
@@ -98,5 +99,28 @@ describe("sheet stock under 1/2 inch is not a structural carcass", () => {
     const sides = p.panels.filter((x) => x.type === "upright");
     assert.ok(sides.length >= 2 && sides.every((x) => x.materialId === "plywood-1-4-4x8" && Math.abs(thick(x.size) - 0.25) < 0.02));
     assert.ok(!(p.notes ?? []).some((n) => /too thin for the sides/.test(n)));
+  });
+  it("the note never says a panel is 3/4 inch when the build keeps it thin, and 15/32 is a 1/2 inch sheet", () => {
+    const thinParts: [string, string][] = [
+      ["bookcase with 1/4 plywood shelves", "shelves"],
+      ["bookcase with 1/4 inch plywood sides", "sides"],
+      ["cabinet with 1/4 inch plywood doors", "doors"],
+      ["bookcase with 1/4 plywood top", "top"],
+      ["table with 2x4 legs and 1/4 plywood top", "top"],
+      ["cabinet from 1/2 plywood and 1/4 plywood shelves", "shelves"],
+      ["cabinet from 1/4 plywood with 1/2 plywood doors", "doors"],
+    ];
+    for (const [q, kind] of thinParts) {
+      const said = (sig(q).p.notes ?? []).filter((n) => /too thin for the/.test(n));
+      assert.ok(said.every((n) => !n.includes(kind)), `${q}: ${said.join(" | ")}`);
+    }
+    for (const q of ["cabinet from 15/32 plywood", "cabinet from 31/64 plywood"]) assert.ok(!(sig(q).p.notes ?? []).some((n) => /too thin for the/.test(n)), q);
+  });
+
+  it("the note names only panel kinds the build has", () => {
+    const open = (sig("bookcase 30x60x12 from 1/4 plywood").p.notes ?? []).find((n) => /too thin for the/.test(n)) ?? "";
+    assert.ok(!/doors/.test(open), open);
+    const chest = (sig("toy chest from 1/4 plywood").p.notes ?? []).find((n) => /too thin for the/.test(n)) ?? "";
+    assert.ok(!/shelves|doors/.test(chest), chest);
   });
 });

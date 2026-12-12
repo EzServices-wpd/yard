@@ -54,7 +54,7 @@ import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
 import { plainMakerTalk } from "./plainMakerTalk";
 import { normalizeUserPrompt, strangerPlainShopTalk, stripSizeStamp } from "./voiceHonesty";
 import { axisOrderNote, enforceHonesty, typedExtents } from "./honesty";
-import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, applyPartBoundStock, keepsThinCraftSheet, seatThickness, seatSwitchedThickness, structuralPlywoodCarcass, thinCarcassFloorNote, typedStockKeptNote, wholeBuildThinSheet, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
+import { cutsToSpans, enforceWeekendHonesty, applyNamedLumberPrimaryHonesty, applyExplicitBoardCarcase, applyExplicitSheetCarcase, applyPartBoundStock, keepsThinCraftSheet, seatThickness, seatSwitchedThickness, structuralPlywoodCarcass, thinCarcassFloorNote, trueThinFloorNote, typedStockKeptNote, wholeBuildThinSheet, withSpeciesTitle, withPlainStockNotes } from "./weekendStockHonesty";
 import { applyTypedAsk, buildBoardSlab, isFlatBoardPrompt } from "./typedAsk";
 import { peelStockThickness } from "./stockThicknessRead";
 import { notesNameRealStock } from "./noteRealStock";
@@ -851,7 +851,7 @@ function generateSeeded(...args: Parameters<typeof generateRaw>): YardProject {
   const stood0 = stabilizeOpenFrame(fittedBoards, prompt, args[3]?.sizeOverride, recipe ? typedSize(prompt, recipe) : undefined);
   const stoodHeld = args[1] && stood0.fitted ? formSpanStock(prompt, args[1]) : null;
   const stood = withShelfSpanSupports(withLegFrameBraces(stood0), prompt, stoodHeld ?? undefined, true);
-  const asked = applyTypedAsk(applyPartBoundStock(stood), prompt);
+  const asked = trueThinFloorNote(applyTypedAsk(applyPartBoundStock(stood), prompt));
   const done = withAxisOrderNote(
     withPlainStockNotes(withFrontCueNotes(typedStockKeptNote(withAssumedAxes(asked, args), prompt), prompt), prompt),
     args,

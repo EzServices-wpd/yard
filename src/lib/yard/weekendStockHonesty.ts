@@ -388,7 +388,7 @@ export function typedStockKeptNote(project: YardProject, prompt: string): YardPr
     const nominal = item.name.match(/\d\s*[×x]\s*\d+/)?.[0].replace(/\s|x/g, (c) => (c === "x" ? "×" : ""));
     if (nominal && usedNames.includes(nominal)) continue;
     // The carcass floor already says why a sheet under 1/2" is not the sides and shelves.
-    if (/^plywood-1-4/.test(t.id) && notes.some((n) => n.includes(THIN_CARCASS_FLOOR_MARK))) continue;
+    if (/^plywood-1-4/.test(t.id) && notes.some(isThinFloorNote)) continue;
     const said = `${species && item.category !== "sheet_goods" ? `${species.display} ` : ""}${t.said.replace(/\s*[x×]\s*/g, "×")}`;
     if (notes.some((n) => n.startsWith(`Not ${said}`))) continue;
     const round = item.formFactor === "dowel" || /dowel|rod/.test(item.id);
@@ -420,6 +420,11 @@ export function notUsedStockNote(project: YardProject, prompt: string, said: str
  * The sides, top, bottom, shelves and doors stay the 3/4" plywood the carcass was drawn in.
  */
 export const THIN_CARCASS_FLOOR_MARK = 'is too thin for the sides, top, bottom, shelves and doors, so those panels are 3/4" plywood.';
+
+/** The floor note in any form: the panel list inside it is rewritten from the final build. */
+export function isThinFloorNote(note: string): boolean {
+  return /\bis too thin for the .+, so those panels are 3\/4" plywood\.$/.test(note);
+}
 
 export function thinCarcassFloorNote(said: string): string {
   return `${said} ${THIN_CARCASS_FLOOR_MARK}`;
@@ -477,7 +482,8 @@ export function wholeBuildThinSheet(prompt: string): { said: string } | null {
     re.lastIndex = 0;
     for (const m of text.matchAll(re)) {
       const inches = sheetInches(num(m));
-      if (!(inches > 0) || inches >= WALL_MIN_T) continue;
+      // 15/32" and 31/64" are what a "1/2" sheet" measures: the 1/2" structural sheet, not a thin one.
+      if (!(inches > 0) || inches >= WALL_MIN_T - 1 / 32) continue;
       const start = m.index ?? 0;
       const end = start + m[0].length;
       if (thinSheetIsPartOnly(text, start, end)) continue;
@@ -507,6 +513,36 @@ const STRUCTURAL_PANEL = new Set(["upright", "side", "top", "bottom", "shelf", "
 /** The build has a plywood side, top, bottom, shelf, door or divider — the panels a thin sheet must not be. */
 export function structuralPlywoodCarcass(project: YardProject): boolean {
   return (project.panels ?? []).some((p) => !p.drawerPart && !!p.type && STRUCTURAL_PANEL.has(p.type) && /^plywood-/.test(p.materialId ?? ""));
+}
+
+const FLOOR_LIST: [string, string[]][] = [
+  ["sides", ["upright", "side"]],
+  ["top", ["top"]],
+  ["bottom", ["bottom"]],
+  ["shelves", ["shelf"]],
+  ["doors", ["door"]],
+  ["dividers", ["divider"]],
+];
+
+/**
+ * The floor note runs before the part pass and the sizing passes. Its list is rewritten from the final build:
+ * it names only the panel kinds this build has, every one of them 3/4" plywood. A typed part phrase
+ * ("1/4 plywood shelves", "1/2 plywood doors") that left a kind thinner is not named; no kind left, no note.
+ */
+export function trueThinFloorNote(project: YardProject): YardProject {
+  const notes = project.notes ?? [];
+  const at = notes.findIndex(isThinFloorNote);
+  if (at < 0) return project;
+  const said = notes[at].replace(/ is too thin for the .*$/, "");
+  const panels = (project.panels ?? []).filter((p) => !p.drawerPart);
+  const kinds = FLOOR_LIST.filter(([, types]) => {
+    const of = panels.filter((p) => !!p.type && types.includes(p.type));
+    return of.length > 0 && of.every((p) => /^plywood-3-4/.test(p.materialId ?? "") && Math.abs(Math.min(p.size.width, p.size.height, p.size.depth) - 0.75) < 0.05);
+  }).map(([word]) => word);
+  const list = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]}` : kinds[0];
+  const next = list ? `${said} is too thin for the ${list}, so those panels are 3/4" plywood.` : "";
+  const out = notes.flatMap((n, i) => (i === at ? (next ? [next] : []) : [n]));
+  return { ...project, notes: out };
 }
 
 function isStickPart(p: Panel): boolean {
