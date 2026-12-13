@@ -245,8 +245,9 @@ export function standingHeightOfTriple(
   const small = Math.min(...nums);
   const mid = a + b + c - big - small;
   if (nums.filter((n) => Math.abs(n - big) < 0.05).length !== 1) return null;
-  if (big < 36 || mid >= 66 || small > 36 || big < mid + 12) return null;
   const rest = nums.filter((n) => Math.abs(n - big) >= 0.05);
+  // The depth it would read is the guard, not the middle number: a 72" wide wardrobe (72x24x84) still stands 84" tall.
+  if (big < 36 || rest[1] >= 66 || small > 36 || big < mid + 12) return null;
   return { width: rest[0], depth: rest[1], height: big };
 }
 

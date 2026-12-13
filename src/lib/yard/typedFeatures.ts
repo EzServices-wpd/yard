@@ -129,6 +129,18 @@ function countNoted(p: YardProject, f: TypedFeature, n: number, typed: string): 
   return featureNoted(p, f) || (p.notes ?? []).some((x) => said.test(x) || (x.toLowerCase().includes(typed) && ANSWERS.test(x)));
 }
 
+/**
+ * "2 upper doors" / "no lower doors" count one door set: the doors that close the top third or the bottom third of the
+ * case. A full-height door is in both sets. Null when no place is typed.
+ */
+function placedDoorCount(p: YardProject, typed: string): number | null {
+  const place = /\b(?:upper|top)\b/.test(typed) ? "top" : /\b(?:lower|bottom|base)\b/.test(typed) ? "bottom" : null;
+  if (!place || p.kind === "opening" || !p.panels.length) return null;
+  const top = Math.max(...p.panels.map((x) => x.position.y + x.size.height));
+  const inSet = (x: YardProject["panels"][number]) => (place === "top" ? x.position.y + x.size.height > (top * 2) / 3 : x.position.y < top / 3);
+  return p.panels.filter((x) => x.type === "door" && inSet(x)).length;
+}
+
 /** Typed counts the build neither honours nor answers in a note. */
 export function countsDropped(p: YardProject, prompt: string): [TypedFeature, number, number][] {
   // A Combined build (compose.ts) answers any typed shelf count with its own Shelf product, as release did: its
@@ -136,7 +148,7 @@ export function countsDropped(p: YardProject, prompt: string): [TypedFeature, nu
   const shelfProduct = (p.notes ?? []).some((n) => n.startsWith("Combined:") && /\bShelf\b/.test(n));
   return Object.entries(readCounts(prompt)).flatMap(([f, [n, typed]]) => {
     if (f === "shelves" && shelfProduct) return [];
-    const b = builtCount(p, f as TypedFeature);
+    const b = (f === "doors" ? placedDoorCount(p, typed) : null) ?? builtCount(p, f as TypedFeature);
     return b === n || countNoted(p, f as TypedFeature, n, typed) ? [] : [[f as TypedFeature, n, b] as [TypedFeature, number, number]];
   });
 }

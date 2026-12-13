@@ -231,7 +231,9 @@ export function typedDoorCount(text: string): number | null {
     const n = layout.cols;
     if (n >= 1 && n <= 8) return n;
   }
-  const digit = lower.match(/\b(\d+)\s*-?\s*doors?\b/);
+  // "2 upper doors", "two bottom doors": a place word between the count and "doors" is still the count.
+  const qual = String.raw`(?:(?:upper|lower|top|bottom|base)\s+)?`;
+  const digit = lower.match(new RegExp(String.raw`\b(\d+)\s*-?\s*${qual}doors?\b`));
   if (digit) {
     const n = parseInt(digit[1], 10);
     if (n >= 1 && n <= 8) return n;
@@ -247,7 +249,7 @@ export function typedDoorCount(text: string): number | null {
     eight: 8,
     single: 1,
   };
-  const word = lower.match(/\b(one|two|three|four|five|six|seven|eight|single)\s*-?\s*doors?\b/);
+  const word = lower.match(new RegExp(String.raw`\b(one|two|three|four|five|six|seven|eight|single)\s*-?\s*${qual}doors?\b`));
   if (word && words[word[1]] != null) return words[word[1]];
   // "a door" / "the door" → one leaf
   if (/\b(?:a|the)\s+doors?\b/.test(lower)) return 1;

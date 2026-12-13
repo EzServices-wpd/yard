@@ -31,6 +31,7 @@ import {
   namesCoatHang,
   isGarmentRack,
   isHangingArmoire,
+  isNoRodPrompt,
   isFreestandingTallStorage,
 } from "./family";
 import {
@@ -1099,10 +1100,12 @@ export function parseBrief(prompt: string): FittedSpec | null {
           ? 36
         : undefined;
   const linen = /linen|towel/.test(lower);
+  // A negated rod ("wardrobe with no rod", "closet without hanging rod") is never built, whatever else reads as hanging.
   const rod =
-    /rod|hang|rail/.test(lower) ||
-    program === "wardrobe" ||
-    (program === "closet" && isSystem && !linen);
+    !isNoRodPrompt(lower) &&
+    (/rod|hang|rail/.test(lower) ||
+      program === "wardrobe" ||
+      (program === "closet" && isSystem && !linen));
   const spokenShelves = spokenShelfCount(t);
   const shelfCount = spokenShelves != null
     ? Math.max(1, Math.min(12, spokenShelves))

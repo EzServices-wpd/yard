@@ -718,9 +718,9 @@ export function stripJoinWords(prompt: string): string {
     .trim();
 }
 
-/** "wardrobe with a closet rod": a closet rod typed as a part (with / and / plus) is a rod on the host, never the stock the whole host is built from. */
+/** "wardrobe with a closet rod" / "armoire no closet rod": a closet rod typed as a part (with / and / plus) or ruled out (no / without / skipping) is about the host's rod, never the stock the whole host is built from. */
 function stripHangingRod(prompt: string): string {
-  const rod = /\b(with|and|plus)\s+(?:(?:a|an|one|two|\d+)\s+)?closet\s+(?:rods?|poles?)\b/gi;
+  const rod = /\b(with|and|plus|no|without|w\/o|minus|skip(?:ping)?|omit(?:ting)?|exclud(?:e|ing)|avoid(?:ing)?)\s+(?:(?:a|an|one|two|the|\d+)\s+)?closet\s+(?:rods?|poles?)\b/gi;
   return prompt.replace(rod, "$1 rod");
 }
 

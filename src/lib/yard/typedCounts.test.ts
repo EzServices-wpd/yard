@@ -63,8 +63,6 @@ test("class F: I41 fires on each dropped feature or count once its note is taken
   for (const [q, said] of [
     ["wardrobe 48 wide 80 tall 24 deep with double hang", "You asked for a double hang; this wardrobe is built without one for now."],
     ["pantry cabinet 24 wide 7 ft tall 24 deep with pull out shelves", "You asked for pull out shelves; this cabinet is built without them for now."],
-    ["closet with no rods", "You asked for no rods; this closet has 1."],
-    ["closet without rods", "You asked for no rods; this closet has 1."],
     ["closet with 2 rails", "You asked for 2 rails; this closet has 1."],
     ["bookcase with 0 shelves", "You asked for 0 shelves; this bookcase has 5."],
     ["nightstand 20 wide 24 tall with 3 shelves", "You asked for 3 shelves; this nightstand has 1."],
@@ -105,7 +103,8 @@ test("class F r2 (Critic rows 733/735; r5 B2: a Combined build's header counts i
   for (const [q, said] of [
     ["coffee table without shelves", "You asked for no shelves; this table has 3."],
     ["media console with no shelves", ""],
-    ["walk in closet without a rod", "You asked for no rod; this closet has 1."],
+    // #673 F1: a ruled-out rod is honoured (no rod is built), so there is nothing to note.
+    ["walk in closet without a rod", ""],
     ["base cabinet with pull-out shelves and 2 doors", "You asked for pull out shelves; this cabinet is built without them for now."],
     ["fishing rod holder for 6 rods", ""],
     ["pantry with slide-out baskets", ""],

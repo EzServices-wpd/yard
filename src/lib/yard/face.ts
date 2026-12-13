@@ -302,12 +302,20 @@ function addBase(panels: Panel[]): "added" | "drawers" | "short" | "skip" {
 }
 
 /**
+ * "glass upper doors" and "sliding lower doors" name the same door set as "upper glass doors": the place word goes
+ * first, the order the door-face reader places a set by. Same words, only their order.
+ */
+export function placeBeforeFace(prompt: string): string {
+  return prompt.replace(/\b(glass|glazed|sliding|bypass)\s+(upper|lower|top|bottom)\s+(doors?)\b/gi, "$2 $1 $3");
+}
+
+/**
  * Apply the face the prompt asked for. No-op when the prompt names none,
  * so a plain generate stays the piece it already was.
  */
 export function applySpokenFace(project: YardProject, prompt: string, phase?: "body" | "fronts"): YardProject {
   // Door faces run with the fronts, after the slab size is final, for every family that built a door.
-  const faced = phase === "body" ? project : applyDoorFaces(project, prompt);
+  const faced = phase === "body" ? project : applyDoorFaces(project, placeBeforeFace(prompt));
   const said = readSpokenFace(prompt);
   // "body" builds the headboard and base; "fronts" frames the doors once their size and reveal are final.
   const want = phase === "body" ? { ...said, shaker: false } : phase === "fronts" ? { headboard: "plain" as const, base: false, shaker: said.shaker } : said;

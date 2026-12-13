@@ -119,6 +119,8 @@ function clauseCore(clause: string): string {
  * ("picture frame with a shelf", "coffee table with an open shelf", "nightstand with open shelves").
  */
 let componentReading = true;
+const INSIDE_HOST =
+  /\b(?:inside|within)$|\b(?:in|inside|within|behind)\s+(?:each|every|both|all|the|its)\s+(?:[a-z]+\s+){0,2}(?:bays?|doors?|sections?|compartments?|cabinets?|cupboards?|sides?|columns?|openings?|cubbies|interior|base|case|carcase)\b/;
 function componentOfHost(core: string): boolean {
   if (!componentReading) return false;
   if (/^(?:[a-z]+\s+){0,2}face\s+frames?$/.test(core)) return true;
@@ -128,6 +130,9 @@ function componentOfHost(core: string): boolean {
   ) {
     return true;
   }
+  // A shelf placed inside the host ("a shelf in each door bay", "one shelf behind each door", "adjustable shelves inside")
+  // is that piece's shelf.
+  if (/\bshel(?:f|ves)\b/.test(core) && INSIDE_HOST.test(core)) return true;
   const head = core.split(/\s+/).pop() ?? "";
   return /^(?:doors?|drawers?)$/.test(head) && core !== head;
 }
