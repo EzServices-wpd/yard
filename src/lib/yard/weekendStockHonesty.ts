@@ -918,6 +918,8 @@ export function applyPartBoundStock(project: YardProject): YardProject {
         return;
       }
       const drawnNow = panels.find(take);
+      // The part's catalog sheet. Buy may price a smaller panel of that thickness;
+      // the Buy disclosure retitles this sentence to the line it actually prices.
       const stock = (drawnNow ? getCatalogItem(drawnNow.materialId)?.name : undefined) ?? item?.name;
       if (!stock) return;
       add(`The ${phrase.role} ${are} cut from ${stock}. This plan prices that sheet for the ${phrase.role} instead of the ${sp} ${word} you asked for.`);

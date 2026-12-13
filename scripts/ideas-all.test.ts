@@ -39,9 +39,9 @@ test("All ideas lists every Trusted, unheld, non-generic build type exactly once
   const unvRows = all.filter((c) => c.unverified);
   for (const c of curatedOnly) assert.equal(c.count, 0, `${c.slug} has builds but no Trusted row`);
   assert.equal(all.length, want.length + curatedOnly.length + unvRows.length + variants.length);
-  // 10-25 Trusted types, plus the built-in planter-box (the synonym stays in the held set; routing it builds a real built-in), curated ideas
+  // 10-25 Trusted types, minus held synonyms the engine now builds (planter box stays off Ideas), plus curated ideas
   // nobody has built, the gate catalog (its dowel bridge is the one stock variant, a row with no drawing), and 5 Unverified-only rows.
-  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [86, 44, 52, 5]);
+  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [85, 37, 57, 5]);
   assert.deepEqual(feedViolations(feed, snap, gradedTypes(base)), []);
 });
 
@@ -78,8 +78,9 @@ test("ungraded types are marked new and stay out of Popular and the hero; undraw
 });
 
 test("a type's size is its most-built size; a tie goes to the newest", () => {
-  const r = (size: string, count: number, lastSeen: string): SnapshotRow => ({ key: size + lastSeen, prompt: "", resultKey: "builtin:sideboard", size, status: "Trusted", count, lastSeen });
-  const at = (s: IdeasSnapshot["rows"]) => liveFeed({ ...snap, rows: [...snap.rows.filter((x) => x.resultKey !== "builtin:sideboard"), ...s] }, base, new Date(snap.at)).all!.find((c) => c.buildType === "sideboard")!.size;
+  // Sideboard now has a baked drawing, so its card size is that drawing. Ottoman is still a log-only undrawn type.
+  const r = (size: string, count: number, lastSeen: string): SnapshotRow => ({ key: size + lastSeen, prompt: "", resultKey: "builtin:ottoman", size, status: "Trusted", count, lastSeen });
+  const at = (s: IdeasSnapshot["rows"]) => liveFeed({ ...snap, rows: [...snap.rows.filter((x) => x.resultKey !== "builtin:ottoman"), ...s] }, base, new Date(snap.at)).all!.find((c) => c.buildType === "ottoman")!.size;
   assert.equal(at([r("54×18×34", 2, "2026-10-20T00:00:00Z"), r("60×18×34", 2, "2026-10-24T00:00:00Z")]), "60 × 18 × 34 in");
   assert.equal(at([r("60×18×34", 2, "2026-10-20T00:00:00Z"), r("54×18×34", 2, "2026-10-24T00:00:00Z")]), "54 × 18 × 34 in");
   assert.equal(at([r("54×18×34", 3, "2026-10-20T00:00:00Z"), r("60×18×34", 2, "2026-10-24T00:00:00Z")]), "54 × 18 × 34 in");
@@ -99,10 +100,10 @@ test("the page: no flat list; every listed type is one link in its group (card o
   const groups = groupCards(all);
   const reach = groups.flatMap((g) => { const v = groupView(g.cards, true, Infinity); return [...v.top, ...v.rows]; });
   assert.deepEqual(reach.map((c) => c.slug).sort(), all.map((c) => c.slug).sort(), "each listed type reachable once");
-  // The labels add up to the catalog: 105 on 10-25 (100 Trusted/curated, plus 5 Unverified-only rows).
+  // The labels add up to the catalog: every group’s See all count, including the new illustrated cards.
   const labels = [...html.matchAll(/data-ideas-show-all="See all (\d+)"/g)].reduce((n, m) => n + Number(m[1]), 0);
   assert.equal(labels, all.length);
-  assert.equal(all.length, 144);
+  assert.equal(all.length, 148);
   for (const [, href] of html.matchAll(/<a href="([^"]+)"[^>]*data-idea="/g)) assert.match(href, /^\/workspace\?q=/);
   assert.doesNotMatch(html, /data-idea-no-drawing/, "a card always has its drawing");
   // An undrawn type is a row once See all opens, title, New mark and size kept (the flat list's row).
