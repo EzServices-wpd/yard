@@ -315,7 +315,7 @@ function PlanBody({
             <h2 id="yard-plan-title" className="font-display text-xl text-fg">Build plan</h2>
             <p className={`mt-0.5 text-xs ${tone}`}>{plan.feasibility.summary}</p>
             {plan.effort && (
-              <p className="mt-1 text-[11px] text-faint">
+              <p className="mt-1 text-[13px] text-faint">
                 About {plan.effort} · {usd(plan.totals.estCostUsd)} all-in
               </p>
             )}
@@ -415,13 +415,13 @@ function PlanBody({
                         <td className="py-1.5 font-mono">{c.quantity}</td>
                         <td className="py-1.5">
                           {c.name}
-                          {c.notes ? <span className="mt-0.5 block text-[10px] text-faint">{c.notes}</span> : null}
-                          {thin ? <span className="mt-0.5 block text-[10px] text-faint" data-yard-backer-note>1/4" backer: cut from its own 1/4" sheet, not the 3/4" ply.</span> : null}
+                          {c.notes ? <span className="mt-0.5 block text-[13px] text-faint">{c.notes}</span> : null}
+                          {thin ? <span className="mt-0.5 block text-[13px] text-faint" data-yard-backer-note>1/4" backer: cut from its own 1/4" sheet, not the 3/4" ply.</span> : null}
                         </td>
                         <td className="py-1.5 font-mono text-muted">
                           {inchFrac(c.lengthIn)}" × {inchFrac(c.widthIn)}" × {inchFrac(c.thicknessIn ?? 0.75)}"
                           {c.material ? (
-                            <span className="mt-0.5 block text-[10px] text-faint">{shortSheetTalk(c.material)}</span>
+                            <span className="mt-0.5 block text-[13px] text-faint">{shortSheetTalk(c.material)}</span>
                           ) : null}
                         </td>
                       </tr>
@@ -471,17 +471,17 @@ function PlanBody({
             </div>
             {grokError && <p className="mt-2 text-xs text-danger">{grokError}</p>}
             {plan.grokNotes && <p className="mt-2 text-xs text-muted">{plan.grokNotes}</p>}
-            <p className="mt-2 text-[11px] text-faint print:hidden">
+            <p className="mt-2 text-[13px] text-faint print:hidden">
               Orange is what you add in the step. Grey is already built. Same pictures as the printed plan. Click a step to view it on the bench.
             </p>
             {housePath && (
-              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[13px] leading-relaxed text-muted">
                 <p className="font-medium text-fg">Shop words used in this plan</p>
                 <p className="mt-1">{shopWordsChipTalk(`${project.prompt ?? ""} ${project.name}`, project.panels.map((p) => `${p.name} ${p.type}`).join(" "))}</p>
               </div>
             )}
             {project.holdStockId && (project.notes ?? []).some((n) => /^This is a display (?:model|piece)\b/.test(n)) && (
-              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[13px] leading-relaxed text-muted">
                 <p>{(project.notes ?? []).find((n) => /^This is a display (?:model|piece)\b/.test(n))}</p>
                 <button
                   type="button"
@@ -493,7 +493,7 @@ function PlanBody({
               </div>
             )}
             {stockSwapNotes(project.notes).length > 0 && (
-              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[13px] leading-relaxed text-muted">
                 <p className="font-medium text-fg">Stock</p>
                 {stockSwapNotes(project.notes).map((n) => (
                   <p key={n} className="mt-1">
@@ -503,7 +503,7 @@ function PlanBody({
               </div>
             )}
             {assumedDensifyNotes(project.notes).length > 0 && (
-              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[11px] leading-relaxed text-muted">
+              <div className="mt-2 rounded-md border border-border/70 bg-elevated/40 px-3 py-2 text-[13px] leading-relaxed text-muted">
                 <p className="font-medium text-fg">Assumed size</p>
                 {assumedDensifyNotes(project.notes).map((n) => (
                   <p key={n} className="mt-1">
@@ -514,7 +514,7 @@ function PlanBody({
             )}
             <div className="mt-3">
               <PlanStepPlate project={project} plan={plan} overview className="aspect-[16/10] w-full" />
-              <p className="mt-1 text-center font-mono text-[10px] text-faint">Finished piece</p>
+              <p className="mt-1 text-center font-mono text-[13px] text-faint">Finished piece</p>
             </div>
             <ol className="mt-3 space-y-3">
               {plan.instructions.map((s) => {
@@ -607,7 +607,7 @@ function PlanBody({
               </div>
               {showFlatPreview && flatPreview && (
                 <div className="mt-2 overflow-hidden rounded-md border border-border bg-bg">
-                  <p className="border-b border-border px-2 py-1 text-[11px] text-faint">
+                  <p className="border-b border-border px-2 py-1 text-[13px] text-faint">
                     {flatPreview.plane} · {flatPreview.map.pieceCount}{" "}
                     {project.flat && !project.flat.lifted
                       ? "whole sticks · glue ends"

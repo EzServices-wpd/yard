@@ -2,6 +2,7 @@ import { type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { IdeaCard, IdeaRow } from "./IdeaCard";
 import { ALL_SHOW, buildHref, cardKey, curatedFeed, searchCards, searchPlans, searchPool, type IdeaCard as Card, type IdeasFeed } from "@/lib/ideas/feed";
+import { plansForCards } from "@/lib/planSeo";
 import { FEATURED, groupCards, groupView, orderStocks, stockOf, withStock, type Group as G } from "@/lib/ideas/groups";
 import type { TestFlags } from "@/lib/ideas/testFlags";
 import RECIPE_CARDS from "@/lib/ideas/recipes.json";
@@ -19,6 +20,32 @@ export function ideasFeed(): IdeasFeed {
  * per kind of build (groups.ts) with "See all" in place. On a phone each row swipes. No price and no 3D file here.
  */
 type Build = (q: string, from?: HTMLElement | null) => void;
+
+/** Plan pages for the idea cards on the browse page. Search keeps its own plan links (a card already shown is not listed twice). */
+function PlanPages({ cards, flagQuery }: { cards: Card[]; flagQuery: string }) {
+  const plans = plansForCards(cards);
+  if (!plans.length) return null;
+  return (
+    <section className="mt-8" data-ideas-plan-pages aria-labelledby="ideas-plan-pages">
+      <h2 id="ideas-plan-pages" className="font-display text-xl text-ink">Read the plan</h2>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {plans.map((p) => (
+          <li key={p.slug}>
+            <a
+              href={`/plans/${p.slug}${flagQuery ? `?${flagQuery}` : ""}`}
+              data-ideas-plan={p.slug}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--yard-fill)] px-3.5 text-sm text-ink hover:bg-rule/60 lg:min-h-9"
+            >
+              <span>{p.name}</span>
+              <span className="text-ink-muted">Read plan</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const CHIP = "inline-flex min-h-11 items-center rounded-full px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ink/60 lg:min-h-9";
 const chipTone = (on: boolean) => (on ? "bg-ink text-paper" : "bg-[var(--yard-fill)] text-ink hover:bg-rule/60");
 // relative: a card's sr-only size text is absolutely positioned; without a positioned row it escapes the row's scroll clip
@@ -132,6 +159,7 @@ export function IdeasPageView({ incoming, learned, onBuild, onIntent, feed = ide
         </section>
       ) : (
         <>
+          <PlanPages cards={shown} flagQuery={flagQuery} />
           {stocks.length > 0 ? (
             // One row that swipes below lg: its height never depends on how the chip words wrap once the font loads (CLS).
             <div role="group" aria-label="Show builds by stock" className="relative -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0" data-ideas-stocks>

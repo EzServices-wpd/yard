@@ -42,8 +42,9 @@ export const Route = createFileRoute("/")({
   component: LandingPage,
 });
 
-/** C2: at most 6 example chips, each with its small baked Ideas drawing (public/ideas/drawings). */
-const CHIP_IDS = ["corner", "slope", "pocket", "desk", "eiffel", "arch"] as const;
+/** C2: at most 6 example chips, each with its small baked Ideas drawing (public/ideas/drawings).
+ * The house chip is the linen closet, a Critic-trusted build. */
+const CHIP_IDS = ["corner", "slope", "linen", "desk", "eiffel", "arch"] as const;
 const CHIPS = DREAMS.filter((d) => (CHIP_IDS as readonly string[]).includes(d.id)).slice(0, 6);
 const HOUSE = CHIPS.filter((d) => d.group === "house");
 const WEEKEND = CHIPS.filter((d) => d.group === "weekend");
@@ -60,20 +61,21 @@ const STOCKS = [
 
 type StockId = (typeof STOCKS)[number]["id"];
 
-/** C2 (5A): one real plan in the strip: the linen canary (31 1/2 × 16 × 78 in, 11 cut pieces, Buy list $193.68). */
+/** C2 (5A): one real plan in the strip: the linen canary. Size, cut count and Buy total come from the engine. */
 const PLAN_PROMPT = "linen closet 31.5 wide 78 tall 16 deep";
 
-/** Finished pieces. Each card opens that plan on the bench. The size is never typed here: the loader formats it from the engine. */
+/** Finished pieces. Each card opens that plan on the bench. The size is never typed here: the loader formats it from the engine.
+ * The bookcase is the Critic-trusted plan (same prompt as /plans/bookcase). The linen closet stays in the strip, so home shows that price once. */
 const PIECES = [
   {
-    id: "pocket",
-    label: "Pocket vanity",
-    note: "trapezoid fit",
-    prompt: DREAMS.find((d) => d.id === "pocket")?.prompt ?? "pocket vanity",
-    caption: "Knee space, drawers, and uppers shaped to the pocket",
+    id: "bookcase",
+    label: PLANS.find((p) => p.slug === "bookcase")?.name ?? "Bookcase",
+    note: "",
+    prompt: "bookcase 36 wide 72 tall 12 deep",
+    caption: PLANS.find((p) => p.slug === "bookcase")?.blurb ?? "",
   },
   {
-    // C3: the linen closet already leads the plan strip ($193.68), so this card shows a different idea; one linen price on home.
+    // The linen closet already leads the plan strip, so this card is a different idea. One linen price on home.
     id: "ldesk",
     label: DREAMS.find((d) => d.id === "ldesk")?.label ?? "L in the corner",
     note: "",
@@ -336,7 +338,7 @@ function LandingPage() {
               {HOUSE.map((d) => (
                 <button key={d.id} type="button" onClick={() => go(d.prompt)} className={CHIP}>
                   <ChipArt src={chipArt?.[d.id]} />
-                  {d.label}
+                  {d.id === "linen" ? "Linen closet" : d.label}
                 </button>
               ))}
             </div>

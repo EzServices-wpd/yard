@@ -123,13 +123,13 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
   return (
     <section data-yard-buy-list="1" onClickCapture={onBuyClick} onAuxClickCapture={onBuyClick}>
       <h3 className="font-display text-lg text-fg">Buy</h3>
-      <p className="mt-1 text-xs text-muted">
+      <p className="mt-1 text-[13px] leading-snug text-muted">
         {plan.partsKind === "whole"
           ? `${plan.totals.pieces === 1 ? "1 full piece" : `${plan.totals.pieces} full pieces`} · glue · do not cut`
           : `${plan.totals.pieces === 1 ? "1 piece" : `${plan.totals.pieces} pieces`}`}{" "}
         · {usd(plan.totals.estCostUsd)} estimated{plan.bom.some((b) => b.estimatedCost == null || b.estimatedCost === 0) ? " · plus unpriced items" : ""} · cheapest first for the amount you need, any store, same size only
       </p>
-      <p className="mt-1 text-[11px] text-faint">
+      <p className="mt-1 text-[13px] text-faint">
         Estimates, not a quote. Best is the Lowest estimate; rows with search links only show an estimate.
       </p>
 
@@ -140,7 +140,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
         >
           <div className="min-w-0">
             <p className="text-sm font-medium text-fg">Get it all in one cart</p>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="mt-0.5 text-[13px] leading-snug text-muted">
               {itemCount} {itemCount === 1 ? "item goes" : "items go"} to Amazon with the quantities already set.
             </p>
           </div>
@@ -160,7 +160,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
         </div>
       )}
       {(local.length > 0 || other.length > 0) && (
-        <div className="mt-2 space-y-1 text-xs text-muted" data-yard-buy-per-row="1">
+        <div className="mt-2 space-y-1 text-[13px] leading-snug text-muted" data-yard-buy-per-row="1">
           {local.length > 0 && (
             <p data-yard-buy-local="1">
               <span className="text-fg">Lumber and sheets: pick up at your local store.</span> Their rows below link to
@@ -176,7 +176,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
         </div>
       )}
       {disclosure && (
-        <p className="mt-2 text-[11px] text-faint" data-yard-affiliate-disclosure="1">
+        <p className="mt-2 text-[13px] text-faint" data-yard-affiliate-disclosure="1">
           {disclosure}
         </p>
       )}
@@ -192,10 +192,10 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                   <p className="text-fg">
                     {b.quantity} {b.unit} · {b.name}
                   </p>
-                  {b.notes && <p className="text-xs text-muted">{b.notes}</p>}
+                  {b.notes && <p className="text-[13px] leading-snug text-muted">{b.notes}</p>}
                   {c && (
                     <p
-                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[10px] text-fg"
+                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent/10 px-2 py-0.5 text-[13px] text-fg"
                       data-yard-in-cart={c.asin}
                     >
                       <ShoppingCart className="size-3" aria-hidden />
@@ -204,16 +204,16 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                   )}
                 </div>
                 {b.estimatedCost != null && b.estimatedCost > 0 && (!b.offers?.length || b.offers.some((o) => o.unitPrice > 0)) && (
-                  <p className="shrink-0 font-mono text-xs text-muted">{usd(b.estimatedCost)}</p>
+                  <p className="shrink-0 font-mono text-[13px] leading-snug text-muted">{usd(b.estimatedCost)}</p>
                 )}
               </div>
               {typical && b.offers ? (
                 <div className="mt-2" data-yard-typical-price="1">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs text-fg">Typical price</span>
-                    <span className="shrink-0 font-mono text-xs text-muted">{`${typical.packsNeeded} × ${usd(typical.packPrice)} · ${usd(typical.unitPrice)}/ea`}</span>
+                    <span className="text-[13px] leading-snug text-fg">Typical price</span>
+                    <span className="shrink-0 font-mono text-[13px] leading-snug text-muted">{`${typical.packsNeeded} × ${usd(typical.packPrice)} · ${usd(typical.unitPrice)}/ea`}</span>
                   </div>
-                  <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted">
+                  <p className="flex flex-wrap items-center gap-x-1 text-[13px] leading-snug text-muted">
                     <span className="text-faint">Search</span>
                     {b.offers.map((o) => (
                       <a
@@ -239,7 +239,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                         href={outboundHref(o.href, undefined, BUY_SUB_ID)}
                         target={OUTBOUND_TARGET}
                         rel={OUTBOUND_REL}
-                        className={`min-w-0 text-xs underline-offset-2 hover:underline ${o.best ? "text-fg" : "text-muted hover:text-fg"}`}
+                        className={`min-w-0 text-[13px] leading-snug underline-offset-2 hover:underline ${o.best ? "text-fg" : "text-muted hover:text-fg"}`}
                         data-yard-shop={o.retailer}
                         data-yard-affiliate={outboundIsAffiliate(o.href) ? "1" : "0"}
                         data-yard-best={o.best ? "1" : "0"}
@@ -247,7 +247,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                         {o.best ? "Best · " : ""}
                         {o.label} · {o.title}
                       </a>
-                      <span className="shrink-0 font-mono text-xs text-muted">
+                      <span className="shrink-0 font-mono text-[13px] leading-snug text-muted">
                         {o.quote === "search" || !(o.unitPrice > 0) ? (o.quote === "search" ? "Search" : "No price") : `${o.packsNeeded} × ${usd(o.packPrice)} · ${usd(o.unitPrice)}/ea`}
                       </span>
                     </li>
@@ -255,7 +255,7 @@ export function BuyList({ plan }: { plan: BuildPlan }) {
                 </ul>
               ) : null}
               {also[i].length > 0 && (
-                <p className="mt-1 text-xs text-muted" data-yard-also-at-row="1">
+                <p className="mt-1 text-[13px] leading-snug text-muted" data-yard-also-at-row="1">
                   Also at:{" "}
                   {also[i].map((l, k) => (
                     <span key={l.store}>
