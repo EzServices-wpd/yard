@@ -1,6 +1,7 @@
 /** Sink base for a bath, powder room, sink, or plumbing cue, or a bare vanity with a typed counter of 30–36. Bedroom, makeup, seating, stool, table, or mirror cues stay the knee-hole desk. The plumbing corridor stays clear. */
 import { createId } from "@/lib/utils";
 import { LEAF_GAP, doorFaceAsk, doorLeaves, doorRise } from "./hingedLeaf";
+import { frontCue } from "./cueRules";
 import { featureBay } from "./heldObjects";
 import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
@@ -14,19 +15,32 @@ const DESK = /\b(?:bedrooms?|makeup|make-up|dressing|seating)\b|\bsit(?:s|ting)?
 const SPAN_OK = 14;
 const BACK_T = 0.25;
 
-/** "double sink", "dual sink", "two sink", "double vanity", "his and hers vanity". A single sink is not one. */
+/**
+ * "double sink", "dual sink", "two sink", "double vanity", "his and hers vanity", "a sink on each side",
+ * "sink vanity for two". A single sink is not one, and neither is a door or drawer counted by two.
+ * A bathroom cabinet counts only with the sinks said outright ("bathroom cabinet with two sinks"); a kitchen or sink base is not a vanity.
+ */
 export function asksDoubleSink(lower: string): boolean {
-  if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
+  const vanity = /\bvanity\b/.test(lower);
+  if ((!vanity && !(/\bcabinet\b/.test(lower) && /\b(?:bath(?:room)?s?|powder\s*rooms?)\b/.test(lower))) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
   const t = lower.replace(/[-\u2010-\u2013]/g, " ");
-  if (/\b(?:single|one)\s+(?:sinks?|basins?|bowls?)\b/.test(t)) return false;
-  if (/\bhis\s*(?:and|&|n|\/)\s*hers\b/.test(t)) return true;
+  if (/\b(?:single|one)\s+(?:sinks?|basins?|bowls?)\b(?!\s+(?:on|at)\s+(?:each|either|both)\b)/.test(t)) return false;
+  // A sink said to be absent is not a sink count, whatever else the prompt counts by two.
+  if (/\b(?:no|without|w\/o|zero|0)\s+(?:(?:a|any|the)\s+)?(?:sinks?|basins?|bowls?)\b/.test(t)) return false;
+  // Up to two describing words may sit between the count and the sink ("two vessel sinks"), never a door, drawer, or shelf.
+  if (/\b(?:two|2|dual|double|twin)\s+(?:(?!(?:doors?|drawers?|shel(?:f|ves)|with|and|or|for|of|in|on|at)\b)[a-z]+\s+){0,2}(?:sinks?|basins?|bowls?|lavator(?:y|ies))\b/.test(t)) return true;
+  if (/\b(?:sinks?|basins?|bowls?)\s+(?:on|at)\s+(?:each|either|both)\s+(?:sides?|ends?)\b/.test(t)) return true;
+  if (!vanity) return false;
+  if (/\bhis\s*(?:and|&|n|\/)\s*hers?\b/.test(t)) return true;
   if (/\b(?:double|dual|twin)\s+(?:(?:sink|basin|bowl|bath|bathroom|powder\s*room|lavatory)\s+)*vanit/.test(t)) return true;
-  return /\b(?:two|2|dual|double|twin)\s+(?:sinks?|basins?|bowls?|lavator(?:y|ies))\b/.test(t);
+  // "for two" / "two-person" is a sink count only beside a bath or sink cue, and only when "for two" ends the phrase or
+  // is followed by a size, a joiner, or people. "for two toothbrushes" or "for two shoe pairs" counts something else.
+  return PLUMB.test(t) && /\b(?:for\s+(?:two|2)\b(?=\s*(?:$|[,.;:)]|\d|(?:with|and|in|on|at|that|plus|using|people|persons?|adults?|kids?|children|users?|siblings?|sinks?|basins?)\b))|(?:two|2)\s+(?:person|people)\b)/.test(t);
 }
 
 export function isSinkVanityPrompt(lower: string, typedHeight?: number): boolean {
-  if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
   if (asksDoubleSink(lower) && !DESK.test(lower)) return true;
+  if (!/\bvanity\b/.test(lower) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
   if (PLUMB.test(lower)) return true;
   if (DESK.test(lower)) return false;
   const h = typedHeightInches(lower) ?? typedHeight;
@@ -201,7 +215,8 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
       if (wantDrawers) center = drawerRowsThatFit(drawerN, clear, false);
       else {
         const fit = drawerRowsThatFit(3, clear, false);
-        if (!wantDoors && clear / fit - 0.125 >= 3 - 1e-6) { center = fit; invent = true; }
+        // A typed "no drawers" gets no invented bank: cue rules would strip it and every note that names a drawer.
+        if (!wantDoors && !frontCue(lower, "drawers").none && clear / fit - 0.125 >= 3 - 1e-6) { center = fit; invent = true; }
       }
     }
     const laid = layoutDoubleSink(innerX, innerW, {

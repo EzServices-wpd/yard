@@ -1010,7 +1010,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       searchQuery: `${slide} inch side mount drawer slides`,
       asin: "B0CLGQP8TL",
       estimatedCost: 14.98 * drawers.length,
-      notes: `One pair per drawer (${drawers.length} drawers). Confirm slide length against the ${carcaseD}" carcase.`,
+      notes: `One pair per drawer (${drawers.length} drawer${drawers.length === 1 ? "" : "s"}). Confirm slide length against the ${carcaseD}" carcase.`,
     });
     bom.push({
       name: "Cup pulls",

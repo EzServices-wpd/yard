@@ -526,12 +526,27 @@ export function frontBands(text: string): FrontBand[] | null {
     if (hits.some((h) => at < h.index + h.words.length && at + words.length > h.index)) continue;
     push(at, words, "door", bandCount(m[1]) ?? bandCount(m[3]), m[2]);
   }
+  // "doors above 3 drawers" / "doors over drawers": the doors are the upper band without the word "upper" or "top" in front of them.
+  if (!hits.some((h) => h.kind === "door" && h.place === "top")) {
+    const over = src.match(new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?doors?\s+(above|over)\s+(?:the\s+)?(?:(${BAND_NUM})\s+)?drawers?\b`, "i"));
+    if (over) {
+      const at = over.index ?? 0;
+      const doorWords = over[0].replace(/\s+(?:the\s+)?(?:(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+)?drawers?\s*$/i, "").trim();
+      push(at, doorWords, "door", bandCount(over[1]), "top");
+      if (!hits.some((h) => h.kind === "drawer")) {
+        const tail = over[0].replace(/^.*?\b(?:above|over)\s+(?:the\s+)?/i, "");
+        push(at + Math.max(1, over[0].length - tail.length), tail, "drawers", bandCount(over[3]), "below");
+      }
+    }
+  }
   // Upper doors and no drawer place: "3 lower drawers", "2 bottom drawers", "drawers beneath", "doors over drawers" put the drawers below them.
   // A place word on drawers is read this way only against a top door band, so a dresser's "bottom drawers" stays as it is.
+  // "2 drawers on each side below" keeps the side phrase between the noun and the place.
   if (hits.some((h) => h.kind === "door" && h.place === "top") && !hits.some((h) => h.kind === "drawer")) {
     const lowerDrawers = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?(?:lower|bottom)\s+(?:(${BAND_NUM})\s+)?drawers?\b`, "i");
     const underDrawers = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?drawers?\s+(?:under|beneath)\b|\b(?:over|above)\s+(?:the\s+)?(?:(${BAND_NUM})\s+)?drawers?\b`, "i");
-    const m = src.match(lowerDrawers) ?? src.match(underDrawers);
+    const sideThenBelow = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+)?drawers?(?:\s+(?!below\b|underneath\b|under\b|beneath\b)[a-z]+){1,6}\s+(below|underneath|under|beneath)\b`, "i");
+    const m = src.match(lowerDrawers) ?? src.match(underDrawers) ?? src.match(sideThenBelow);
     if (m) push(m.index ?? 0, m[0], "drawers", bandCount(m[1]) ?? bandCount(m[2]), "below");
   }
   if (!hits.length) return null;
