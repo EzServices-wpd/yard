@@ -2,10 +2,10 @@
  "note": "Eval gate (scripts/eval-gate.ts): engine-direct, no xAI. grade: fail = no build, head noun not honored, or a floats/miscount/missing-hardware/outdoor-ply invariant (I1/I3/I9/I13); partial = any other invariant or a typed word not honored; pass = clean. points = 2·pass + partial. Canaries are a hard fail, outside the totals.",
  "totals": {
   "prompts": 511,
-  "pass": 383,
-  "partial": 39,
+  "pass": 385,
+  "partial": 37,
   "fail": 89,
-  "points": 805,
+  "points": 807,
   "maxPoints": 1022,
   "honored": 932,
   "checkable": 981,
@@ -2380,10 +2380,10 @@
   },
   "live-walk": {
    "prompts": 42,
-   "pass": 34,
-   "partial": 3,
+   "pass": 35,
+   "partial": 2,
    "fail": 5,
-   "points": 71,
+   "points": 72,
    "maxPoints": 84,
    "honored": 70,
    "checkable": 79,
@@ -2391,10 +2391,10 @@
   },
   "nightly-sweep": {
    "prompts": 327,
-   "pass": 275,
-   "partial": 14,
+   "pass": 277,
+   "partial": 12,
    "fail": 38,
-   "points": 564,
+   "points": 566,
    "maxPoints": 654,
    "honored": 592,
    "checkable": 600,
@@ -2448,8 +2448,8 @@
  "byClass": {
   "H-standin": 35,
   "F21": 25,
-  "F1": 17,
   "T-noun": 17,
+  "F1": 16,
   "F12": 14,
   "F17": 14,
   "F3": 11,
@@ -2457,11 +2457,11 @@
   "T-size": 8,
   "F2": 4,
   "F7": 4,
-  "F9": 4,
   "T-count": 4,
   "C15": 3,
   "T-feature": 3,
   "F11": 2,
+  "F9": 2,
   "F47": 1,
   "T-budget": 1,
   "T-material": 1
@@ -26324,10 +26324,8 @@
    "ids": [
     "lw20"
    ],
-   "grade": "partial",
-   "classes": [
-    "F9"
-   ],
+   "grade": "pass",
+   "classes": [],
    "header": "Wardrobe 84\" tall · 36\" W × 24 3/4\" D × 84\" H (W, D assumed)",
    "overall": "36W × 24D × 84H",
    "pieces": 12,
@@ -26345,15 +26343,7 @@
      }
     ]
    },
-   "invariants": [
-    {
-     "id": "I11",
-     "cls": "F9",
-     "msg": "template leak: closet wording",
-     "known": false,
-     "scored": true
-    }
-   ]
+   "invariants": []
   },
   {
    "prompt": "wardrobe with drawers",
@@ -26363,10 +26353,8 @@
    "ids": [
     "sweep:f17-before-after"
    ],
-   "grade": "partial",
-   "classes": [
-    "F9"
-   ],
+   "grade": "pass",
+   "classes": [],
    "header": "Wardrobe · 36\" W × 24 3/4\" D × 84\" H (size assumed)",
    "overall": "36W × 24D × 84H",
    "pieces": 24,
@@ -26390,15 +26378,7 @@
      }
     ]
    },
-   "invariants": [
-    {
-     "id": "I11",
-     "cls": "F9",
-     "msg": "template leak: closet wording",
-     "known": false,
-     "scored": true
-    }
-   ]
+   "invariants": []
   },
   {
    "prompt": "washer",

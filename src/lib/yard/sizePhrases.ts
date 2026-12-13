@@ -207,9 +207,30 @@ export function pairInches(n: number, unit: string, other: string, feet: boolean
 }
 
 /**
+ * The slot order a typed legend names (24x36x18 (W x D x H), 36 x 24 x 48 WxHxD, LxWxH): the
+ * triple's three numbers bind to those axes. Null when no complete legend is typed.
+ */
+export function tripleOrderLegend(lower: string): ("width" | "depth" | "height")[] | null {
+  const word = "(width|wide|length|long|depth|deep|height|high|tall|[lwdh])";
+  const m = lower.match(new RegExp("(?<![\\w.])" + word + "\\s*[x×*]\\s*" + word + "\\s*[x×*]\\s*" + word + "(?![\\w])"));
+  if (!m) return null;
+  const toks = [m[1], m[2], m[3]];
+  const hasL = toks.some((t) => t === "l" || t === "length" || t === "long");
+  const axis = (t: string): "width" | "depth" | "height" => {
+    if (t === "l" || t === "length" || t === "long") return "width";
+    if (t === "w" || t === "width" || t === "wide") return hasL ? "depth" : "width";
+    if (t === "d" || t === "depth" || t === "deep") return "depth";
+    return "height";
+  };
+  const order = toks.map(axis);
+  return new Set(order).size === 3 ? order : null;
+}
+
+/**
  * An unlabeled triple on a freestanding tall carcase. The one number that only
- * makes sense as a standing height (taller than a desk, the only one that tall,
- * with a real depth beside it) becomes the height. The other two stay in the
+ * makes sense as a standing height (counter height or more, the only one that tall,
+ * a foot over the next, with a real depth beside it) becomes the height. A short
+ * wardrobe or pantry (36x24x48) stands up too, not only a 66"+ one. The other two stay in the
  * order typed: width, then depth. Null when no number is uniquely that tall,
  * so a wide dresser-sized triple and a two-tall triple keep the slot order.
  */
@@ -224,7 +245,7 @@ export function standingHeightOfTriple(
   const small = Math.min(...nums);
   const mid = a + b + c - big - small;
   if (nums.filter((n) => Math.abs(n - big) < 0.05).length !== 1) return null;
-  if (big < 66 || mid >= 66 || small > 36 || big < mid + 12) return null;
+  if (big < 36 || mid >= 66 || small > 36 || big < mid + 12) return null;
   const rest = nums.filter((n) => Math.abs(n - big) >= 0.05);
   return { width: rest[0], depth: rest[1], height: big };
 }

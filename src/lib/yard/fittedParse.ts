@@ -45,7 +45,7 @@ import { cornerSpecFromPrompt, isCornerUnitPrompt } from "./corner";
 import { isOddShapePrompt, oddSpecFromPrompt } from "./oddShapes";
 import { clothesRodDefaultDepth } from "./hangingClearance";
 import { detectProgram, looksLikeFitted } from "./fittedDetect";
-import { placePair, standingHeightOfTriple } from "./sizePhrases";
+import { placePair, standingHeightOfTriple, tripleOrderLegend } from "./sizePhrases";
 import { countGrid, layoutDrawerCount, withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
 import { asksDoubleSink, isSinkVanityPrompt } from "./sinkVanity";
@@ -496,11 +496,16 @@ export function parseBrief(prompt: string): FittedSpec | null {
     !Number.isFinite(spokenAxisInches(t, "d")) &&
     !Number.isFinite(labeledLong)
   ) {
-    const stood = standingHeightOfTriple(trip.w, trip.h, trip.d);
+    // A typed slot legend (24x36x18 W x D x H) is the user's own axis read; it wins over the guess.
+    const legend = tripleOrderLegend(lower);
+    const byLegend = legend
+      ? (Object.fromEntries(legend.map((ax, i) => [ax, [trip.w, trip.h, trip.d][i]])) as { width: number; height: number; depth: number })
+      : null;
+    const stood = byLegend ?? standingHeightOfTriple(trip.w, trip.h, trip.d);
     // The first typed number is the width in both slot orders. A 72x18x36 cabinet is a
     // 72" wide credenza, not an 18" wide tower; only lift a standing number out of the
     // depth / height slots.
-    if (stood && Math.abs(trip.w - stood.height) >= 0.05) {
+    if (stood && (byLegend || Math.abs(trip.w - stood.height) >= 0.05)) {
       width = stood.width;
       depth = stood.depth;
       height = stood.height;

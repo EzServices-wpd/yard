@@ -655,7 +655,7 @@ const SHEET_GAP_SIZE = stockSizeSource(String.raw`4\s*[x×]\s*(?:8|10)`, "word")
 const SHEET_GAP = String.raw`(?:\s+${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?|\s+${SHEET_GAP_UNIT}|\s+thick|\s+${SHEET_GAP_SIZE})*`;
 const SHEET_FORM = String.raw`(?:plywood|ply|sheets?)`;
 /** A sheet phrase that names a part ("a maple plywood top", "oak ply back") is that part's stock, not the build's. */
-const SHEET_PART = String.raw`(?!\s+(?:tops?|backs?|backers?|backboards?|sides?|shel(?:f|ves)|bottoms?|drawers?|doors?|panels?|lids?|fronts?|dividers?|legs?|seats?|floors?|faces?|edg(?:e|es|ing)|trim|siding|sheathing|roofs?)\b)`;
+const SHEET_PART = String.raw`(?!\s+(?:countertops?|tabletops?|tops?|backs?|backers?|backboards?|sides?|shel(?:f|ves)|bottoms?|drawers?|doors?|end\s+panels?|panels?|aprons?|rails?|lids?|fronts?|dividers?|legs?|seats?|floors?|faces?|edg(?:e|es|ing)|trim|siding|sheathing|roofs?)\b)`;
 /**
  * A negation lead-in directly against a species word or species-sheet phrase ("no", "without (any)", "not", "avoid", "skip",
  * "never use", "don't use", "do not want", "instead of", "rather than", "not made of"). "no doors in birch plywood" does not match: "no" sits on "doors".

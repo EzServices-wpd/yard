@@ -15,8 +15,8 @@ describe("asked-for features are real parts, on Buy, and in the notes", () => {
   it("wardrobe with a rod: rod part, Buy and note", () => {
     const p = generateFromPrompt("wardrobe with a rod");
     assert.ok(p.panels.some((x) => /rod/i.test(x.name)));
-    assert.ok(buildPlan(p).bom.some((b) => /closet rod/i.test(b.name)));
-    assert.ok(p.notes.some((n) => /closet rod/i.test(n)));
+    assert.ok(buildPlan(p).bom.some((b) => b.catalogId === "closet-rod" && /hanging rod/i.test(b.name)));
+    assert.ok(p.notes.some((n) => /hanging rod/i.test(n)));
   });
   for (const q of ["spice cabinet", "display cabinet", "utility cabinet"]) it(`${q} has shelves`, () => assert.ok(parts(q, /shelf/i).length >= 1));
   for (const q of ["window seat with cubbies", "mudroom bench with cubbies"]) it(`${q} has cubbies`, () => assert.ok(parts(q, /cubby/i).length >= 1));
