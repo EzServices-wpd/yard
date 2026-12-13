@@ -243,7 +243,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const twoSinks = sinkBays.length >= 2;
   // One sink sits over the middle bay, where its drain and supply lines come up: a drawer bank cannot share it.
   const sinkMiddle = !twoSinks && talkDrawers > 0 && centerDrawerBay(lower)
-    ? 'You asked for drawers in the middle. The sink sits over the middle bay, where its drain and supply lines come up, so the drawers stand beside the sink doors. Type "double sink" to put the drawers between two sinks.'
+    ? 'You asked for drawers in the middle. The sink sits over the middle bay, where its drain and supply lines come up, so the drawers stand beside the sink doors.' + (asksDoubleSink(lower) ? "" : ' Type "double sink" to put the drawers between two sinks.')
     : null;
   const falseH = (twoSinks ? talkDoors > 0 : talkDrawers === 0 && talkDoors > 0) && gap > 12 ? 5 : 0;
   const panels: Panel[] = [];
