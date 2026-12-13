@@ -656,8 +656,14 @@ const SHEET_GAP = String.raw`(?:\s+${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?|\
 const SHEET_FORM = String.raw`(?:plywood|ply|sheets?)`;
 /** A sheet phrase that names a part ("a maple plywood top", "oak ply back") is that part's stock, not the build's. */
 const SHEET_PART = String.raw`(?!\s+(?:tops?|backs?|backers?|backboards?|sides?|shel(?:f|ves)|bottoms?|drawers?|doors?|panels?|lids?|fronts?|dividers?|legs?|seats?|floors?|faces?|edg(?:e|es|ing)|trim|siding|sheathing|roofs?)\b)`;
-/** A negation word directly against the species-plywood phrase. "no doors in birch plywood" does not match: "no" sits on "doors". */
-const SPECIES_NEGATION_BEFORE = /(?:^|\b)(?:no|without|not|avoid|skip)\b\s+$/i;
+/**
+ * A negation lead-in directly against a species word or species-sheet phrase ("no", "without (any)", "not", "avoid", "skip",
+ * "never use", "don't use", "do not want", "instead of", "rather than", "not made of"). "no doors in birch plywood" does not match: "no" sits on "doors".
+ */
+const SPECIES_NEGATION_BEFORE = /(?:^|[^a-z'])(?:no|without|not|avoid|skip|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?|(?:i|we)\s+(?:do\s*not|don'?t|dont)\s+want|instead\s+of|rather\s+than|not\s+made\s+(?:of|from|out\s+of))\s+(?:(?:any|the|a|an)\s+)?$/i;
+/** A species the negation reaches through a list: "no birch or pine plywood", "without birch plywood or pine plywood". */
+const negationListTail = (): RegExp =>
+  new RegExp(String.raw`\b(?:${speciesAliasAlt()})\b(?:\s+(?:plywood|ply|sheets?|lumber|wood|boards?))?\s*(?:,\s*(?:or|nor|and)\s+|\s+(?:or|nor|and)\s+|\s*\/\s*)$`, "i");
 
 function speciesAliasAlt(): string {
   return ALIAS_INDEX.map(({ alias }) => alias.trim().split(/\s+/).map(escapeRe).join("\\s+")).join("|");
@@ -669,9 +675,16 @@ function speciesSheetSource(guardPart: boolean): string {
   return String.raw`\b(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${part}|\b${SHEET_FORM}\b(?:\s+of)?${SHEET_GAP}\s+(?:${alt})\b${part}|\b${SHEET_GAP_THICK}(?:\s*${SHEET_GAP_UNIT})?\s+(?:${alt})\b${SHEET_GAP}\s+${SHEET_FORM}\b${part}`;
 }
 
-/** True when a negation word sits directly before this index ("no birch plywood", not "no doors in birch plywood"). */
+/** True when a negation lead-in sits directly before this index, or before the species list it ends ("no birch or pine plywood"; not "no doors in birch plywood"). */
 export function speciesPhraseNegated(text: string, at: number): boolean {
-  return SPECIES_NEGATION_BEFORE.test((text || "").slice(0, Math.max(0, at)));
+  let head = (text || "").slice(0, Math.max(0, at));
+  for (let i = 0; i < 4; i++) {
+    if (SPECIES_NEGATION_BEFORE.test(head)) return true;
+    const m = negationListTail().exec(head);
+    if (!m) return false;
+    head = head.slice(0, m.index);
+  }
+  return false;
 }
 
 let speciesSheetRe: RegExp | null = null;
@@ -690,26 +703,52 @@ function blankSpeciesWords(chunk: string): string {
 }
 
 /**
- * Blank the species word in a species-plywood phrase a negation word sits directly against.
- * The sheet word stays, so "no birch plywood" is still plywood and is not birch.
- * The match includes a phrase that names a part ("no pine plywood doors"), which the whole-build
- * sheet pattern would otherwise skip.
+ * Blank every species word a negation lead-in reaches: the species in a species-plywood phrase ("no pine plywood doors", "don't use birch plywood"),
+ * and a bare species ("no walnut", "without cedar", "no pine boards"), including a list ("no birch or pine plywood") and a trailing
+ * "birch plywood is not wanted". The sheet word stays, so "no birch plywood" is still plywood and is not birch.
  */
 export function dropNegatedSpeciesSheets(text: string): string {
   const src = text || "";
-  const re = new RegExp(speciesSheetSource(false), "gi");
   const cuts: { start: number; end: number }[] = [];
-  for (const m of src.matchAll(re)) {
+  const sheetRe = new RegExp(speciesSheetSource(false), "gi");
+  for (const m of src.matchAll(sheetRe)) {
     const at = m.index ?? 0;
-    if (!speciesPhraseNegated(src, at)) continue;
-    cuts.push({ start: at, end: at + m[0].length });
+    if (speciesPhraseNegated(src, at)) cuts.push({ start: at, end: at + m[0].length });
+  }
+  const wordRe = new RegExp(String.raw`\b(?:${speciesAliasAlt()})\b`, "gi");
+  for (const m of src.matchAll(wordRe)) {
+    const at = m.index ?? 0;
+    if (/\d/.test(m[0])) continue;
+    if (speciesPhraseNegated(src, at) || speciesNotWantedAfter(src, at + m[0].length)) cuts.push({ start: at, end: at + m[0].length });
   }
   if (!cuts.length) return src;
   let out = src;
+  const done = new Set<number>();
   for (const c of cuts.sort((a, b) => b.start - a.start)) {
+    if (done.has(c.start)) continue;
+    done.add(c.start);
     out = out.slice(0, c.start) + blankSpeciesWords(out.slice(c.start, c.end)) + out.slice(c.end);
   }
   return out;
+}
+
+/** The species words a negation reaches in this text ("no birch plywood" → ["birch"]), as typed. */
+export function negatedSpeciesWords(text: string): string[] {
+  const src = text || "";
+  const dropped = dropNegatedSpeciesSheets(src);
+  if (dropped === src) return [];
+  const out: string[] = [];
+  const wordRe = new RegExp(String.raw`\b(?:${speciesAliasAlt()})\b`, "gi");
+  for (const m of src.matchAll(wordRe)) {
+    const at = m.index ?? 0;
+    if (!dropped.slice(at, at + m[0].length).trim() && !out.includes(m[0].toLowerCase())) out.push(m[0].toLowerCase());
+  }
+  return out;
+}
+
+/** "birch plywood is not wanted" / "pine isn't needed": the negation follows the species phrase. */
+function speciesNotWantedAfter(text: string, end: number): boolean {
+  return /^(?:\s+(?:plywood|ply|sheets?|lumber|wood|boards?))?\s+(?:(?:is|are)\s+)?(?:not|isn'?t|aren'?t)\s+(?:wanted|needed|allowed|ok|okay|acceptable)\b/i.test((text || "").slice(end));
 }
 
 /** True when a species word and a sheet-form word (plywood, ply, sheet) name one stock. */
