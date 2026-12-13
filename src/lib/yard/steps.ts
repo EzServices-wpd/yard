@@ -56,6 +56,7 @@ import { adjustableShelfTalk, isFixedSpanShelf, shelfLineCount } from "./shelfSp
 import { drawerSlideInches, SLIDE_LENGTHS_IN } from "./stockLook";
 import { roleNoun } from "./roleCount";
 import { drawerPartStock } from "./shopPlural";
+import { ownThinSheet } from "./nesting";
 import { shopPlural, fmtSheetCut, fmtProfileCut, cutListName, sheetCutDims, isBoundingDrawerPanel, explodeDrawerBoxCuts, woodCutPieceCount, isBuyMirrorPanel, isBoughtHardwareName } from "./shopPlural";
 import type { AssemblyStep, CatalogItem, FastenerUse, Panel, YardInstance, YardProject } from "./types";
 
@@ -2746,6 +2747,7 @@ function cutStockGroups(
 ): { label: string; panels: Panel[]; tool: { how: string; tip: string } }[] {
   // Bought hardware (coat hooks) is never cut.
   const panels = allPanels.filter((p) => !isBoughtHardwareName(p.name));
+  const ownThin = ownThinSheet(panels.map((p) => ({ id: p.materialId, thicknessIn: sheetCutDims(p.size.width, p.size.height, p.size.depth).thicknessIn })));
   const thin: Panel[] = [];
   const byKey = new Map<
     string,
@@ -2762,7 +2764,7 @@ function cutStockGroups(
       /plywood/i.test(item?.name ?? "");
 
     // Same rule as the Buy backer (report.ts thinSheet): only a real 1/4" part comes off the backer.
-    if (isSheet && t < (/plywood-1-4/.test(p.materialId ?? "") ? 0.5 : 0.34)) {
+    if (isSheet && t < (/plywood-1-4/.test(p.materialId ?? "") ? 0.5 : 0.34) && !ownThin(p.materialId)) {
       thin.push(p);
       return;
     }
