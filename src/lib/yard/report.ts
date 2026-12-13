@@ -41,7 +41,7 @@ import { cutListName, sheetCutDims, isBoundingDrawerPanel, explodeDrawerBoxCuts,
 import { oddCutName } from "./oddShapes";
 import { realObjectKind } from "./realObjects";
 import { isRoundFrame } from "./roundFrame";
-import { isSheetStockCut, spliceCutListToSheet, fitsOnSheet, SHEET_4X8, plySheetCatalogId, planSheetNest, nestSheetCounts, nestSheetsByStock, isLumberLegCut, flagCrossGrain, type PlanSheetNest } from "./nesting";
+import { isSheetStockCut, spliceCutListToSheet, fitsOnSheet, SHEET_4X8, plySheetCatalogId, planSheetNest, nestSheetCounts, nestSheetsByStock, isLumberLegCut, flagCrossGrain, ownThinSheet, type PlanSheetNest } from "./nesting";
 import { honestPlan, wantsFixedGlueShelves, wantsRackAffordance } from "./honesty";
 import { isBedsideShelf, isBootTrayBench, isCoatHookBoard, isDryingRack, isFoldingTable, isIroningWallMount, isKeyMailShelf, isLaundrySorter, isLeashRail, isPegRail, isLumberRack, isOutdoorSideTable, isServingCart, isButcherCart, isDiningTable, isSlotRack, isPlateRack, isPegboard, isPlanterBox, isPlatformBed, isPorchSwingFrame, isPottingBench, isToolRail, isToyChest, isHingedLidChest, isLiftOffLidPrompt, isUtilityShelf, isWorkbench, sitBenchTitleStem, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, identityTitleStem } from "./family";
 import { honestWeekendPlan, namedStockDisplayName, namedStockFromPrompt } from "./weekendStockHonesty";
@@ -445,12 +445,15 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
   // Thin sheet parts only are a backer: a 1/4" dowel rod is round stock, and a thin part cut from a board
   // (a 3/8" maple divider) is bought with that board, never as an orphan backer line.
   // A real 1/4" backer only (up to 5/16"): a 3/8" learned part stays on the sheet its cut line names, so no orphan backer.
-  const thinSheet = (c: CutLine) => (c.thicknessIn ?? 0.75) < (/plywood-1-4/.test(c.id) ? 0.5 : 0.34) && /plywood/i.test(c.material ?? "");
+  // A 1/4" part of a build cut from 1/4" plywood is that sheet (nesting.ts ownThinSheet), not a backer.
+  const ownThin = ownThinSheet(cuts);
+  const thinSheet = (c: CutLine) => (c.thicknessIn ?? 0.75) < (/plywood-1-4/.test(c.id) ? 0.5 : 0.34) && /plywood/i.test(c.material ?? "") && !ownThin(c.id);
   const structural = cuts.filter(
     (c) => ((c.thicknessIn ?? 0.75) >= 0.5 || (!thinSheet(c) && !/dowel/i.test(c.material ?? ""))) && (c.thicknessIn ?? 0) < 2 && !isLumberLegCut(c),
   );
   const thinBacks = cuts.filter(thinSheet);
-  const sheet10 = getCatalogItem("plywood-3-4-4x10");
+  // A build cut from its own 1/4" sheet buys its full-height faces as 1/4" 4×10 sheets, never 3/4" ones.
+  const sheet10 = getCatalogItem(structural.some((c) => ownThin(c.id)) && !structural.some((c) => /^plywood-(?!1-4)/.test(c.id)) ? "plywood-1-4-4x10" : "plywood-3-4-4x10");
   // 2x4 / 2x6 bearers are boards, not sheet parts. Nesting them onto plywood inflates Buy.
   const stickBoards = structural.filter((c) => /^lumber-2x(?:4|6|8|10|12)-\d+\|/.test(c.id));
   // Sheet counts come from the plan's one sheet nest — the same sheets the layout and PDF draw.

@@ -663,15 +663,28 @@ function sheetNestable(c: CutLine): boolean {
  */
 export function planSheetNest(cutList: CutLine[]): PlanSheetNest {
   const ok = cutList.filter(sheetNestable);
-  const structural = ok.filter((c) => (c.thicknessIn ?? 0.75) >= MIN_NEST_THICKNESS && (c.thicknessIn ?? 0) < 2);
-  // Thin backer: promote the thickness so the sheet-good filter takes it, nest it on its own sheets.
-  const thin = ok
-    .filter((c) => (c.thicknessIn ?? 0.75) < MIN_NEST_THICKNESS)
-    .map((c) => ({ ...c, thicknessIn: MIN_NEST_THICKNESS, material: c.material || '1/4" plywood' }));
+  const own = ownThinSheet(ok);
+  // Thin parts: promote the thickness so the sheet-good filter takes it. A part of the build's own 1/4" sheet nests on that sheet;
+  // a backer nests on its own sheets.
+  const promote = (c: CutLine) => ({ ...c, thicknessIn: MIN_NEST_THICKNESS, material: c.material || '1/4" plywood' });
+  const thin = ok.filter((c) => (c.thicknessIn ?? 0.75) < MIN_NEST_THICKNESS);
+  // A laminated part of the build's own 1/4" sheet (a 3/4" top glued from 3 layers) takes one blank per layer on that sheet.
+  const layers = (c: CutLine) => (own(c.id) ? { ...c, quantity: (Math.floor(c.quantity) || 1) * Math.max(1, Math.round((c.thicknessIn ?? 0.75) / 0.25)) } : c);
+  const structural = [...ok.filter((c) => (c.thicknessIn ?? 0.75) >= MIN_NEST_THICKNESS && (c.thicknessIn ?? 0) < 2).map(layers), ...thin.filter((c) => own(c.id)).map(promote)];
   return {
     sheets: nestOn8And10(cutListToNestParts(structural, { strips: true })),
-    backer: nestOn8And10(cutListToNestParts(thin, { strips: true })),
+    backer: nestOn8And10(cutListToNestParts(thin.filter((c) => !own(c.id)).map(promote), { strips: true })),
   };
+}
+
+/**
+ * A build cut from 1/4" plywood nests its laminated 1/2" parts on that 1/4" sheet. Its single-layer 1/4" parts are the same
+ * sheet, not a backer bought apart (#629 F4). True for a stock id (any size) of a 1/4" sheet that also carries a 1/2"+ part.
+ */
+export function ownThinSheet(parts: { id?: string; thicknessIn?: number }[]): (id?: string) => boolean {
+  const family = (id?: string) => (id ?? "").split("|")[0].replace(/-\d+x\d+$/, "");
+  const own = new Set<string>(parts.filter((c) => (c.thicknessIn ?? 0.75) >= MIN_NEST_THICKNESS).map((c) => family(c.id)).filter((f) => f === "plywood-1-4"));
+  return (id) => own.has(family(id));
 }
 
 /** Sheet count per size for Buy (4×8 vs 4×10) from the one plan nest. */
