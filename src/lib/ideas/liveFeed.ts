@@ -159,7 +159,9 @@ export function gradedTypes(base: IdeasFeed): Set<string> {
 type Group = { type: string; stock: string | null; variant: boolean; count: number; lastSeen: string; trusted: boolean; rows: SnapshotRow[] };
 
 const HELD_KEYS = new Set(
-  (YARD_RECIPES as { recipes: { key: string; held?: string }[] }).recipes.filter((r) => r.held).map((r) => slugifyTitle(r.key)),
+  (YARD_RECIPES as { recipes: { key: string; synonyms?: string[]; held?: string }[] }).recipes
+    .filter((r) => r.held)
+    .flatMap((r) => [r.key, ...(r.synonyms ?? [])].map((s) => slugifyTitle(s))),
 );
 const builtInOk = new Map<string, boolean>();
 
@@ -190,7 +192,8 @@ function realBuiltIn(type: string): boolean {
 
 /**
  * Held for listing. The static set still names every held key and synonym. A recipe row (resultKey `recipe:`)
- * stays held. A synonym stays held unless routing its name builds a real built-in (planter box). Keys stay held.
+ * stays held. A held key and every synonym stay off Ideas, including a synonym the engine now builds itself
+ * (planter box, router bench, knife holder, compost tumbler stand, barn-style birdhouse, nest box).
  */
 export function heldOffIdeas(type: string, recipeKey?: string | null): boolean {
   if (recipeKey && (isHeldType(recipeKey) || isHeldType(type))) return true;
@@ -201,8 +204,8 @@ export function heldOffIdeas(type: string, recipeKey?: string | null): boolean {
 
 /**
  * The one listing rule (Chief 10-25 (b), opened for rows 11-07): a held recipe or a generic fallback renders nowhere
- * on Ideas. A synonym stays held when it still routes to the held recipe; it lists only when that name now builds
- * a real built-in. A type the log has only ever seen Unverified stays off picture sections (`sections`: Popular,
+ * on Ideas. A held key and its synonyms stay off the page, even when that name now builds a real built-in.
+ * A type the log has only ever seen Unverified stays off picture sections (`sections`: Popular,
  * Popular recently, curated). `catalog` lets that type through as a search / See-all row. Its rows stay in the log.
  */
 export function listRule(groups: Pick<Group, "type" | "trusted">[], where: "sections" | "catalog" = "sections"): (type: string, recipeKey?: string | null) => boolean {
