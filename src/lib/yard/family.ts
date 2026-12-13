@@ -1301,14 +1301,17 @@ export function mediaIdentityLabel(lower: string): string | null {
   return null;
 }
 
-/** A garment / clothes / clothing rack hangs clothes on a rod: the wardrobe class, open (no doors). */
+/**
+ * A garment / clothes / clothing rack with a typed size or rod hangs clothes on a rod: the wardrobe class, open (no doors).
+ * ponytail: a bare "garment rack" keeps the release build (its PVC stock switch is pinned in evals/pvcRackMovers, #591).
+ */
 export function isHangingArmoire(lower: string) {
   // A jewelry, TV / media, computer or craft armoire is its own cabinet, not a clothes armoire.
   return /\barmoires?\b/.test(lower) && !/\b(?:jewel(?:ry|lery)|tv|television|media|computer|craft|sewing|doll|toy|entertainment|stereo)\b/.test(lower);
 }
 
 export function isGarmentRack(lower: string) {
-  return /\b(?:garment|clothes|clothing)\s+racks?\b/.test(lower);
+  return /\b(?:garment|clothes|clothing)\s+racks?\b/.test(lower) && /\d|\brods?\b|\bhang/.test(lower);
 }
 
 function programFromNoun(lower: string): FittedProgram {
