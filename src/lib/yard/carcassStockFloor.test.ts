@@ -78,12 +78,13 @@ describe("sheet stock under 1/2 inch is not a structural carcass", () => {
     const named = sig("cabinet 24x36x18 with 1/4 inch plywood back");
     const cabinet = sig("cabinet 24x36x18");
     assert.equal(named.key, cabinet.key);
-    assert.equal(named.cost, 143.75);
+    // 24x36x18 stands up (24 W x 18 D x 36 H) since YS-25 short standing triples; was 143.75 lying 36 deep.
+    assert.equal(named.cost, 153.73);
     assert.ok(!(named.p.notes ?? []).some((n) => /too thin for the sides/.test(n)));
 
     const half = sig("cabinet 24x36x18 from 1/2 plywood");
     assert.equal(half.p.primaryMaterialId, "plywood-1-2-4x8");
-    assert.equal(half.cost, 158.36);
+    assert.equal(half.cost, 160.37);
     assert.ok(half.p.panels.filter((x) => x.type === "upright").every((x) => Math.abs(thick(x.size) - 0.5) < 0.02));
     assert.ok(half.p.panels.some((x) => x.type === "back" && Math.abs(thick(x.size) - 0.25) < 0.02));
     assert.ok(!(half.p.notes ?? []).some((n) => /too thin for the sides/.test(n)));

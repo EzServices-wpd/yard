@@ -13,7 +13,7 @@ import { hasExplicitSize } from "./promptHelpers";
 import { figureIdentityLabel } from "./weekendFamily";
 import { mattressDeck } from "./fittedParse";
 import { deskWidthFromPrompt, tableSpanFromPrompt, openingWidthFromPrompt, stampTypedAxesTitle, stripSizeStamp, isOpeningStoragePrompt, isClassDefaultDensifyPrompt, typedClassDefaultAxes, normalizeUserPrompt, spokenDiameterInches } from "./voiceHonesty";
-import { placePair, standingHeightOfTriple } from "./sizePhrases";
+import { placePair, standingHeightOfTriple, tripleOrderLegend } from "./sizePhrases";
 import { withoutCountGrid } from "./countGrid";
 import { peelStockThickness } from "./stockThicknessRead";
 import { lippedShelfYs } from "./shelfLips";
@@ -337,9 +337,13 @@ export function typedExtents(prompt: string): TypedExtents | null {
       /\b(?:the\s+)?hole\s+is\b/.test(lower) ||
       (/\bopening\b/.test(lower) && /bookcase|bookshelf|closet|alcove|niche|built-?in|fitted/.test(lower));
     if (!axisLabeled && !openingFit) {
-      const stood = standingHeightOfTriple(trip.a, trip.b, trip.c);
+      const legend = tripleOrderLegend(lower);
+      const byLegend = legend
+        ? (Object.fromEntries(legend.map((ax, i) => [ax, [trip.a, trip.b, trip.c][i]])) as { width: number; height: number; depth: number })
+        : null;
+      const stood = byLegend ?? standingHeightOfTriple(trip.a, trip.b, trip.c);
       // Same width-slot guard as parseBrief: the first typed number stays the width.
-      if (stood && Math.abs(trip.a - stood.height) >= 0.05) {
+      if (stood && (byLegend || Math.abs(trip.a - stood.height) >= 0.05)) {
         out.width = stood.width;
         out.height = stood.height;
         out.depth = stood.depth;
