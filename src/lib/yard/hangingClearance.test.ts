@@ -40,7 +40,7 @@ it("a clothes rod is side to side in hanger depth, or the build is refused", () 
   }
 });
 
-it("an untyped wardrobe hangs side to side in a 24\" box, on a real closet rod", () => {
+it("an untyped wardrobe hangs side to side in a 24\" box, on a real closet rod (bought as its hanging rod)", () => {
   for (const q of ["wardrobe", "wardrobe 36 wide", "wardrobe 76 tall"]) {
     const p = generateFromPrompt(q);
     assert.equal(p.overall.depth, 24, q);
@@ -50,7 +50,7 @@ it("an untyped wardrobe hangs side to side in a 24\" box, on a real closet rod",
     assert.equal(longAxis(rod), "width", q);
     assert.ok(rod.position.y + rod.size.height / 2 >= 64 && rod.position.y + rod.size.height / 2 <= 70, q);
     assert.equal(rod.materialId, "closet-rod");
-    assert.ok(buildPlan(p).bom.some((b) => /closet rod/i.test(b.name)), q);
+    assert.ok(buildPlan(p).bom.some((b) => b.catalogId === "closet-rod" && /^Hanging rod 1-1\/4"/.test(b.name)), q);
     const dividers = p.panels.filter((x) => /divider/i.test(x.name));
     assert.ok(dividers.every((d) => /^Center divider\b/.test(d.name)), q);
     assert.equal(dividers.filter((d) => /bay divider/i.test(d.name)).length, 0, q);
@@ -125,7 +125,7 @@ it("the rod step uses the same drop as the rod in the model", () => {
   // Row 394: measured from the hat over the rod (the top of the hanging bay), not the top of the box.
   const drop = rodDropIn(rodBayTop(rod, p.panels, p.overall.height), rod.position.y);
   assert.equal(drop, 9);
-  const step = buildPlan(p).instructions.find((s) => /hanging rod/i.test(s.title));
+  const step = buildPlan(p).instructions.find((s) => /^Seat .*hanging rod/i.test(s.title));
   assert.match(step?.description ?? "", new RegExp(`about ${drop}" down`));
 });
 
@@ -298,7 +298,7 @@ it("no wardrobe rod or raised floor spans past 42 inches", () => {
 it("a rod note does not claim shelves above the rod when nothing is there", () => {
   for (const q of ["wardrobe with 2 drawers", "wardrobe 72 wide with 2 drawers", "wardrobe 72 wide 72 tall"]) {
     const note = generateFromPrompt(q).notes.join(" ");
-    assert.match(note, /closet rod/, q);
+    assert.match(note, /hanging rod in two sockets/, q);
     assert.doesNotMatch(note, /with the shelves above it/, q);
     assert.doesNotMatch(note, /shelves above/, q);
   }
