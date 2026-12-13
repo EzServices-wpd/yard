@@ -10,7 +10,7 @@ import { closetShelfClearIn, MIN_HANG_ROOM_IN, SHELF_CLEAR_FLOOR_IN } from "./sh
 import { SPAN_TOL, spanFindings } from "./spanCheck";
 import { sheetWallT } from "./hollowDrawers";
 import { askedNoun } from "./tooSmall";
-import { isGarmentRack } from "./family";
+import { isGarmentRack, isNoRodPrompt } from "./family";
 import type { Panel, YardProject } from "./types";
 
 /** Clear depth from the back's inner face to the door. A 1/4" back in a 20" box leaves 19.75". */
@@ -220,6 +220,8 @@ export function hangingDepthRefusal(p: YardProject, prompt: string): YardProject
   if (prog && prog !== "wardrobe" && prog !== "closet") return null;
   const lower = prompt.toLowerCase();
   if (!isClothesRodPrompt(lower) && clothesRodDefaultDepth(lower, "") == null) return null;
+  // A ruled-out rod ("armoire with no rod", "shelves only") hangs nothing, so no hanger depth is owed (#673 F1).
+  if (isNoRodPrompt(lower)) return null;
   if (sideHangFits(hangerInterior(p))) return null;
   const noun = askedNoun(p);
   const a = /^[aeio]/i.test(noun) ? "An" : "A";

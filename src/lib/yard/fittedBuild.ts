@@ -2895,7 +2895,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   let doorsBuilt = doorsOn && (spec.program !== "media" || mediaWantsDoors);
   // A hutch's doors close its base unless the ask places them on top ("upper doors", "doors above drawers"): those hang on
   // the upper section. "Doors on top and bottom" closes both.
-  const hutchDoorPlaces = isStorageHutch(frontLower) && !!u.upperStart ? (frontBands(frontLower) ?? []).filter((b) => b.kind === "door").map((b) => b.place) : [];
+  const hutchDoorBands = isStorageHutch(frontLower) && !!u.upperStart ? (frontBands(frontLower) ?? []).filter((b) => b.kind === "door") : [];
+  const hutchDoorPlaces = hutchDoorBands.map((b) => b.place);
   // An upper section too short for a real door (a 54"-60" hutch) keeps its doors on the base, as before.
   const hutchUpperDoors = hutchDoorPlaces.includes("top") && H - u.upperStart! >= HUTCH_UPPER_DOOR_MIN_IN;
   const hutchBothDoors = hutchUpperDoors && hutchDoorPlaces.includes("bottom");
@@ -3470,11 +3471,20 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // One layout for every count: typed, the count on the door place, one per bay, a pair over a wide box, or a single door.
     // A sliding count that fits the opening is that many leaves, not one leaf per bay.
     const count = countSliding(W, typedDoors ?? doorOnly?.count ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
+    // A hutch door set with its own count ("3 upper doors and 2 lower doors") hangs that many; the other set keeps the count above.
+    const setCount = (place: "top" | "bottom") => {
+      const n = hutchDoorBands.find((b) => b.place === place && b.count != null)?.count;
+      return n == null ? count : countSliding(W, n);
+    };
+    const upN = setCount("top");
+    const lowN = setCount("bottom");
     // A hutch with doors on top and bottom hangs a second set on its upper section.
-    if (hutchBothDoors) zoneDoorNote = `${count} ${count === 1 ? "door" : "doors"} on the upper section and ${count} on the base.`;
-    const zones: [number, number, string][] = hutchBothDoors ? [[doorY, doorTop, "Lower "], [u.upperStart!, H, "Upper "]] : [[doorY, doorTop, ""]];
-    for (const [y0, y1, tag] of zones) {
-      for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
+    if (hutchBothDoors) zoneDoorNote = `${upN} ${upN === 1 ? "door" : "doors"} on the upper section and ${lowN} on the base.`;
+    const zones: [number, number, string, number][] = hutchBothDoors
+      ? [[doorY, doorTop, "Lower ", lowN], [u.upperStart!, H, "Upper ", upN]]
+      : [[doorY, doorTop, "", hutchUpperDoors ? upN : hutchLowerDoors ? lowN : count]];
+    for (const [y0, y1, tag, n] of zones) {
+      for (const [i, leaf] of doorLeaves({ x: x0, w: W, count: n }).entries()) {
         const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
         const rise = doorRise(y0, y1 - y0);
         panels.push(panel("door", tag ? tag + name.charAt(0).toLowerCase() + name.slice(1) : name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));

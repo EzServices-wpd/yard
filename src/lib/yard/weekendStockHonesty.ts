@@ -371,8 +371,10 @@ export function typedStockKeptNote(project: YardProject, prompt: string): YardPr
     if (!/^(?:lumber-|dowel-|closet-rod|plywood-1-|plywood-3-4-4x10)/.test(id)) continue;
     const m = hay.match(new RegExp(String.raw`(?<![\d./])(?:${re.source})`));
     if (!m) continue;
+    // A stock that was ruled out ("armoire no closet rod", "without a 2x4") is not a stock the build was asked to use.
+    const ruledOut = /\b(?:no|without|w\/o|minus|skip(?:ping)?|omit(?:ting)?|exclud(?:e|ing)|avoid(?:ing)?)\s+(?:(?:a|an|any|the)\s+)?$/.test(hay.slice(0, m.index));
     hay = hay.replace(m[0], " ");
-    typed.push({ id, said: m[0].trim() });
+    if (!ruledOut) typed.push({ id, said: m[0].trim() });
   }
   if (!typed.length) return project;
   const base = (id: string) => id.replace(/^(lumber-\dx\d+)-\d+$/, "$1");
