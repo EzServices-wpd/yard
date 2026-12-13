@@ -4,7 +4,7 @@
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { featureBay } from "./heldObjects";
-import { countGrid, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
+import { countGrid, frontBands, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
 import { boxPhrase, inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -2886,7 +2886,12 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const hangSection = !!u.rod && (spec.program === "wardrobe" || spec.program === "closet");
   const doorsOn = hasKnee || hangSection ? !!u.doors : doorsKept(frontLower, !!u.doors);
   let doorsBuilt = doorsOn && (spec.program !== "media" || mediaWantsDoors);
-  const hutchLowerDoors = isStorageHutch(frontLower) && !!u.upperStart;
+  // A hutch's doors close its base unless the ask places them on top ("upper doors", "doors above drawers"): those hang on
+  // the upper section. "Doors on top and bottom" closes both.
+  const hutchDoorPlaces = isStorageHutch(frontLower) && !!u.upperStart ? (frontBands(frontLower) ?? []).filter((b) => b.kind === "door").map((b) => b.place) : [];
+  const hutchUpperDoors = hutchDoorPlaces.includes("top");
+  const hutchBothDoors = hutchUpperDoors && hutchDoorPlaces.includes("bottom");
+  const hutchLowerDoors = isStorageHutch(frontLower) && !!u.upperStart && (!hutchUpperDoors || hutchBothDoors);
   const shelvesTyped = /\b(?:\d+|an?|one|two|three|four|five|six|seven|eight)\s+(?:adjustable\s+|fixed\s+|open\s+)?shel(?:f|ves)\b/.test(frontLower);
   let drawerSectionY0: number | null = null;
   let drawerBelowTop: number | null = null;
@@ -3122,6 +3127,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       yTop,
       fallbackCount: u.drawersPerBank,
       doors: doorsBuilt && (!upper || hutchLowerDoors),
+      upperDoors: hutchUpperDoors && !hutchBothDoors,
     });
     if (banded) {
       bandedFront = true;
@@ -3435,15 +3441,18 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         : hutchLowerDoors
           ? u.upperStart!
           : H;
-    const doorH = doorTop - doorY;
     const typedDoors = typedDoorCount(prompt);
     // One layout for every count: typed, the count on the door place, one per bay, a pair over a wide box, or a single door.
     // A sliding count that fits the opening is that many leaves, not one leaf per bay.
     const count = countSliding(W, typedDoors ?? doorOnly?.count ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
-    for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
-      const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
-      const rise = doorRise(doorY, doorH);
-      panels.push(panel("door", name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+    // A hutch with doors on top and bottom hangs a second set on its upper section.
+    const zones: [number, number, string][] = hutchBothDoors ? [[doorY, doorTop, "Lower "], [u.upperStart!, H, "Upper "]] : [[doorY, doorTop, ""]];
+    for (const [y0, y1, tag] of zones) {
+      for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
+        const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
+        const rise = doorRise(y0, y1 - y0);
+        panels.push(panel("door", tag ? tag + name.charAt(0).toLowerCase() + name.slice(1) : name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+      }
     }
   }
 
