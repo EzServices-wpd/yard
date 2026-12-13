@@ -3035,7 +3035,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const upper = !!u.upperStart && u.upperStart < H - 4;
     const bankSide = drawerBankSide(frontLower);
     const centerBay = centerDrawerBay(frontLower);
-    const stackedSide = upperDoorsOverSideBanks(frontLower);
+    // Two stacked banks share the full width. Past two drawer columns (36" each) they would be one drawer wider than a drawer column, so the sides keep the beside-the-doors layout and say so.
+    const stackedSide = upperDoorsOverSideBanks(frontLower) && (W - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN;
     let doorCount = Math.max(1, countSliding(W, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1)));
     if (centerBay) doorCount = Math.max(doorCount, 2);
     // No bay is wider than the sheet's top and shelves can span (rule of thumb, with its tolerance).

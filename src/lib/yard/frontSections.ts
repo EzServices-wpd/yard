@@ -661,7 +661,7 @@ export function bandedDrawers(o: {
   }
   // "N drawers on each side" under an upper door band: N in each lower bank, doors across the band above both.
   const eachSide = perBankDrawerEach(o.prompt);
-  if (eachSide != null && drawerBankSide(o.prompt) === "both" && doorTop) {
+  if (eachSide != null && drawerBankSide(o.prompt) === "both" && doorTop && (o.width - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN + 1e-6) {
     const planned = planFootBank(o.yTop - o.yBottom, eachSide, () => 1);
     if (planned) {
       const sec = place(planned.count * 2, o.yBottom, o.yTop, true, 2, true, undefined, undefined, planned.secH);
