@@ -25,13 +25,17 @@ export function asksDoubleSink(lower: string): boolean {
   if ((!vanity && !(/\bcabinet\b/.test(lower) && /\b(?:bath(?:room)?s?|powder\s*rooms?)\b/.test(lower))) || /\bvanity\s+mirrors?\b/.test(lower) || /\bpocket\s+vanity\b/.test(lower)) return false;
   const t = lower.replace(/[-\u2010-\u2013]/g, " ");
   if (/\b(?:single|one)\s+(?:sinks?|basins?|bowls?)\b(?!\s+(?:on|at)\s+(?:each|either|both)\b)/.test(t)) return false;
-  if (/\b(?:two|2|dual|double|twin)\s+(?:sinks?|basins?|bowls?|lavator(?:y|ies))\b/.test(t)) return true;
+  // A sink said to be absent is not a sink count, whatever else the prompt counts by two.
+  if (/\b(?:no|without|w\/o|zero|0)\s+(?:(?:a|any|the)\s+)?(?:sinks?|basins?|bowls?)\b/.test(t)) return false;
+  // Up to two describing words may sit between the count and the sink ("two vessel sinks"), never a door, drawer, or shelf.
+  if (/\b(?:two|2|dual|double|twin)\s+(?:(?!(?:doors?|drawers?|shel(?:f|ves)|with|and|or|for|of|in|on|at)\b)[a-z]+\s+){0,2}(?:sinks?|basins?|bowls?|lavator(?:y|ies))\b/.test(t)) return true;
   if (/\b(?:sinks?|basins?|bowls?)\s+(?:on|at)\s+(?:each|either|both)\s+(?:sides?|ends?)\b/.test(t)) return true;
   if (!vanity) return false;
   if (/\bhis\s*(?:and|&|n|\/)\s*hers?\b/.test(t)) return true;
   if (/\b(?:double|dual|twin)\s+(?:(?:sink|basin|bowl|bath|bathroom|powder\s*room|lavatory)\s+)*vanit/.test(t)) return true;
-  // "for two" / "two-person" is a sink count only beside a bath or sink cue, and not "for two drawers".
-  return PLUMB.test(t) && /\b(?:for\s+(?:two|2)|(?:two|2)\s+(?:person|people))\b(?!\s*(?:"|''|in\b|inch|ft\b|feet|doors?|drawers?|shel(?:f|ves)|baskets?|bins?|towels?|cubb))/.test(t);
+  // "for two" / "two-person" is a sink count only beside a bath or sink cue, and only when "for two" ends the phrase or
+  // is followed by a size, a joiner, or people. "for two toothbrushes" or "for two shoe pairs" counts something else.
+  return PLUMB.test(t) && /\b(?:for\s+(?:two|2)\b(?=\s*(?:$|[,.;:)]|\d|(?:with|and|in|on|at|that|plus|using|people|persons?|adults?|kids?|children|users?|siblings?|sinks?|basins?)\b))|(?:two|2)\s+(?:person|people)\b)/.test(t);
 }
 
 export function isSinkVanityPrompt(lower: string, typedHeight?: number): boolean {
