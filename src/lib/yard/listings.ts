@@ -21,7 +21,7 @@ import { hardwareCatalogIdFromHay } from "./voiceHonesty";
 import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbound";
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
 import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
-import { speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
+import { NAMED_LUMBER_SPECIES, speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
 import { cutLabelMatchesRole, pricedStockNoun, roleMatches, speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
 import { cutListName } from "./shopPlural";
 
@@ -1805,7 +1805,8 @@ function speciesPlywoodTitle(title: string, species: NamedLumberSpecies): boolea
 
 function verifiedSpeciesPlywood(species: NamedLumberSpecies, catalogId: string): { name: string; title: string; href: string; packQty: number; packPrice: number } | null {
   const checked = EXTERIOR_PLY[catalogId];
-  if (checked && speciesPlywoodTitle(checked.title, species)) return checked;
+  // Named as its checked title sells it ("BC Sanded Pine Plywood"): an indoor pine ask is not told "exterior plywood" (#629 F3).
+  if (checked && speciesPlywoodTitle(checked.title, species)) return { ...checked, name: checked.name.replace("BC exterior plywood", `BC sanded ${species.display.toLowerCase()} plywood`) };
   const listed = LISTINGS.find((o) => o.catalogId === catalogId && o.packPrice > 0 && speciesPlywoodTitle(o.title, species));
   if (!listed) return null;
   return { name: listed.title, title: listed.title, href: listed.href, packQty: listed.packQty, packPrice: listed.packPrice };
@@ -1947,8 +1948,10 @@ export function honestSpeciesPlywoodBuy(project: BoundProject, plan: BuildPlan):
   // The lines the engine already marked with the species-lining note. A build that never wrote it (a 2×4 project panel, a wardrobe)
   // still buys its main sheet, so the heaviest structural sheet line stands in.
   const marked = plan.bom.some((l) => !!l.notes && SPECIES_LINING.test(l.notes));
-  const structural = plan.bom.filter((l) => /^plywood-/.test(l.catalogId ?? "") && !/backer|thin/i.test(`${l.name} ${l.notes ?? ""}`));
-  const stand = marked ? null : structural.sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0] ?? null;
+  // A build whose only sheet is the 1/4" one (a 1/4" pine box) buys that sheet as its species sheet, never a silent generic backer (#629 F4).
+  const plySheets = plan.bom.filter((l) => /^plywood-/.test(l.catalogId ?? ""));
+  const structural = plySheets.filter((l) => !/backer|thin/i.test(`${l.name} ${l.notes ?? ""}`));
+  const stand = marked ? null : (structural.length ? structural : plySheets).sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0] ?? null;
   const bom = plan.bom.map((line) => {
     if (line !== stand && !(line.notes && SPECIES_LINING.test(line.notes))) return line;
     const sku = !several && line.catalogId ? verifiedSpeciesPlywood(species, line.catalogId) : null;
@@ -1962,7 +1965,9 @@ export function honestSpeciesPlywoodBuy(project: BoundProject, plan: BuildPlan):
       changedCost += priced.lineTotal - (line.estimatedCost ?? 0);
       const oldName = line.name;
       if (oldName && oldName !== sku.name) {
-        const swap = (t?: string) => (t ? t.split(oldName).join(sku.name) : t);
+        // The cut steps call the 1/4" sheet '1/4" plywood (backer)' (steps.ts cutStockGroups): that is this sheet too.
+        const olds = [oldName, ...(line === stand && /backer/.test(oldName) ? ['1/4" plywood (backer)'] : [])];
+        const swap = (t?: string) => (t ? olds.reduce((s, o) => s.split(o).join(sku.name), t) : t);
         instructions = instructions.map((s) => ({ ...s, title: swap(s.title) ?? s.title, description: swap(s.description) ?? s.description, tips: swap(s.tips) }));
         cutList = cutList.map((c) => (c.material === oldName ? { ...c, material: sku.name } : c));
       }
@@ -1975,7 +1980,9 @@ export function honestSpeciesPlywoodBuy(project: BoundProject, plan: BuildPlan):
     touched = true;
     const pricedAs = offerTitle || line.name;
     const askedWords = asked.map((a) => a.display.toLowerCase()).join(" and ");
-    const said = `This plan prices generic plywood (${pricedAs}) instead of the ${askedWords} plywood you asked for.`;
+    // The outdoor Plytanium sheet is pine plywood, not "generic" (#629 F5).
+    const pricedSpecies = NAMED_LUMBER_SPECIES.find((s) => !asked.some((a) => a.id === s.id) && speciesPlywoodTitle(pricedAs, s));
+    const said = `This plan prices ${pricedSpecies ? pricedSpecies.display.toLowerCase() : "generic"} plywood (${pricedAs}) instead of the ${askedWords} plywood you asked for.`;
     return { ...line, notes: `${notes} ${said}`.trim() };
   });
   const next = !touched
