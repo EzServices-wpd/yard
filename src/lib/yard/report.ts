@@ -60,6 +60,7 @@ import { restsOnLaterStep } from "./placeEveryPart";
 import { panelStock } from "./partStock";
 import { backReachesTwoStuds, STUD_CENTER_IN } from "./fitted";
 import { withAntiTipKit } from "./antiTip";
+import { rodWord } from "./hangingClearance";
 
 function letterLabel(i: number) {
   let n = i;
@@ -1145,8 +1146,10 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     const total = lengths.reduce((s, n) => s + n, 0);
     const sticks = longest > 96 ? lengths.length : Math.max(1, Math.ceil(total / 96));
     const rod = getCatalogItem("closet-rod");
+    // The store's closet rod, named the way this build says it (rodWord): a wardrobe buys a hanging rod.
+    const word = rodWord(project) === "closet rod" ? "Closet rod" : "Hanging rod";
     bom.push({
-      name: rod?.name ?? 'Closet rod 1-1/4" (8 ft)',
+      name: (rod?.name ?? 'Closet rod 1-1/4" (8 ft)').replace(/^Closet rod/, word),
       quantity: sticks,
       unit: sticks === 1 ? "pc" : "pcs",
       catalogId: "closet-rod",
@@ -1155,7 +1158,7 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
       notes: `Cut to ${lengths.map((n) => `${Math.round(n * 8) / 8}"`).join(", ")}. Not a plywood strip.`,
     });
     bom.push({
-      name: "Closet rod sockets",
+      name: `${word} sockets`,
       quantity: hangingRods.length,
       unit: hangingRods.length === 1 ? "pair" : "pairs",
       catalogId: "closet-rod-sockets",
@@ -1656,7 +1659,8 @@ export function hardwareFromNotes(project: YardProject, bom: BuildPlan["bom"]): 
   }
   for (const [id, n] of sticksById) {
     const item = getCatalogItem(id)!;
-    if (have.includes(item.name.toLowerCase())) continue;
+    // A row already buying this item under its build name (a wardrobe's "Hanging rod") covers it.
+    if (have.includes(item.name.toLowerCase()) || bom.some((line) => line.catalogId === id)) continue;
     const per = Math.max(1, item.unitsPerPack ?? 1);
     extra.push({ name: item.name, quantity: Math.ceil(n / per), estimatedCost: Math.round(Math.ceil(n / per) * per * (item.unitCostUsd ?? 0) * 100) / 100, unit: per > 1 ? `pack of ${per}` : "each", searchQuery: item.searchQuery ?? item.name, notes: dowelNotes.get(id) ?? `${n} ${n === 1 ? "piece" : "pieces"} used${per > 1 ? ` from ${Math.ceil(n / per) === 1 ? "1 pack" : `${Math.ceil(n / per)} packs`} of ${per}` : ""}.` });
   }

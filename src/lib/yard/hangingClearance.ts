@@ -146,6 +146,14 @@ export function singleRodNote(rodY: number, exact = false): string {
 
 const ROD_NAME = /\bhanging rod\b|\bclothes rod\b/i;
 
+/**
+ * The rod's printed noun. The store sells the stick as a "closet rod"; only a closet calls it that. Anything else (a
+ * wardrobe, an armoire) says hanging rod, the part's own name, so no closet template text lands on it (I11).
+ */
+export function rodWord(p: { prompt?: string; name: string }, prompt = ""): "closet rod" | "hanging rod" {
+  return /closet/i.test(`${prompt} ${p.prompt ?? ""} ${p.name}`) ? "closet rod" : "hanging rod";
+}
+
 /** Largest count whose even spacing leaves that clear gap. */
 export function shelvesThatFit(zone: number, thick: number, clear = closetShelfClearIn()): number {
   const pitch = thick + Math.max(SHELF_CLEAR_FLOOR_IN, clear);
@@ -549,6 +557,10 @@ export function hangingTalk(input: YardProject, prompt = ""): YardProject {
       changed = true;
       return next;
     });
+  }
+  if (rodWord(project, prompt) === "hanging rod" && notes.some((note) => /closet rod/i.test(note))) {
+    notes = notes.map((note) => note.replace(/\bcloset rod/g, "hanging rod").replace(/\bCloset rod/g, "Hanging rod"));
+    changed = true;
   }
   return changed || project !== input ? { ...project, notes } : project;
 }
