@@ -510,7 +510,7 @@ export const IDEAS: Idea[] = [
     label: "Wine cabinet",
     size: "36 × 16 × 30",
     prompt: "wine cabinet 36 wide 30 tall 16 deep",
-    blurb: "A floor cabinet for bottles.",
+    blurb: "Two doors over two shelves. The plan hangs it on a wall.",
   },
   {
     id: "file-cabinet",
@@ -519,7 +519,7 @@ export const IDEAS: Idea[] = [
     label: "File cabinet",
     size: "36 × 16 × 30",
     prompt: "file cabinet 36 wide 30 tall 16 deep",
-    blurb: "Drawers in a floor cabinet for files.",
+    blurb: "Three shallow drawers over two doors.",
   },
   {
     id: "utility-cabinet",
@@ -627,7 +627,7 @@ export const IDEAS: Idea[] = [
     label: "Sawhorse",
     size: "36 × 21 × 30",
     prompt: "sawhorse",
-    blurb: "A pair of legs and a beam to saw on.",
+    blurb: "A doubled 2×4 beam on two A-frame legs.",
   },
   {
     id: "credenza",
