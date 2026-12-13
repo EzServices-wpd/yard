@@ -505,6 +505,23 @@ function chooseCols(band: { row: boolean; cols?: number }, count: number, box: S
   return fittingCols(count, box, want) ?? 1;
 }
 
+/**
+ * Columns that split a lower band's count evenly when the width split does not (3 drawers in 2 columns is 2 + 1).
+ * The fewest columns past the width split that divide the count and still make real drawers; null keeps the width split.
+ */
+function evenCols(band: { row: boolean; cols?: number }, count: number, box: SectionBox): number | null {
+  if (band.cols != null || band.row) return null;
+  const want = drawerColumns(count, box.width).length;
+  if (count % want === 0) return null;
+  for (let c = want + 1; c <= count; c++) if (count % c === 0 && columnsFit({ ...box, count }, c)) return c;
+  return null;
+}
+
+/** Even columns for an unplaced drawer count in a foot bank (a hutch base under its upper doors), or null for the width split. */
+export function evenBankCols(count: number, box: { width: number; innerW: number; depth: number; yBottom: number; yTop: number; rowIn?: number }): number | null {
+  return evenCols({ row: false }, count, { ...box, count, shares: true });
+}
+
 function bandCount(band: FrontBand, other: FrontBand | undefined, fallback: number): number {
   if (band.count != null) return band.count;
   if (other?.count != null && fallback > other.count) return fallback - other.count;
@@ -611,6 +628,8 @@ export function bandedDrawers(o: {
   yTop: number;
   fallbackCount: number;
   doors: boolean;
+  /** The top door band hangs on a section above this one (a hutch's upper), so the drawers here are not under it. */
+  upperDoors?: boolean;
 }): BandedDrawers | null {
   const bands = frontBands(o.prompt);
   if (!bands) return null;
@@ -618,7 +637,7 @@ export function bandedDrawers(o: {
   const top = drawers.find((b) => b.place === "top");
   const bot = drawers.find((b) => b.place === "bottom");
   if (!top && !bot) return null;
-  const doorTop = bands.some((b) => b.kind === "door" && b.place === "top");
+  const doorTop = !o.upperDoors && bands.some((b) => b.kind === "door" && b.place === "top");
   const span = (count: number, yBottom: number, yTop: number, shares: boolean, rowIn?: number): SectionBox => ({
     count, width: o.width, innerW: o.innerW, depth: o.depth, yBottom, yTop, shares, rowIn,
   });
@@ -653,10 +672,13 @@ export function bandedDrawers(o: {
 
   const asked = bandCount(bot!, undefined, o.fallbackCount);
   const doorsOver = o.doors || doorTop;
-  const colsFor = (n: number) => chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
+  const colsFor = (n: number) => evenCols(bot!, n, span(n, o.yBottom, o.yTop, true)) ?? chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
   if (!doorsOver) {
-    const cols = colsFor(asked);
-    const sec = place(asked, o.yBottom, o.yTop, true, cols, true);
+    // "N drawers on each side" under a hutch's upper doors: N in each of two columns at the foot of the base.
+    const each = o.upperDoors && drawerBankSide(o.prompt) === "both" && (o.width - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN + 1e-6 ? perBankDrawerEach(o.prompt) : null;
+    const n = each != null ? each * 2 : asked;
+    const cols = each != null ? 2 : colsFor(asked);
+    const sec = place(n, o.yBottom, o.yTop, true, cols, true);
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: false };
   }
   // "N drawers on each side" under an upper door band: N in each lower bank, doors across the band above both.
@@ -752,7 +774,13 @@ function bandsHonored(
     const highD = Math.max(...doors.map((d) => d.position.y + d.size.height));
     const doorTop = bands.some((b) => b.place === "top");
     const doorBot = bands.some((b) => b.place === "bottom");
-    if (doorTop && doorBot) return false;
+    // Doors on top and bottom: one set closes the foot and stops short of the top, the other the reverse.
+    if (doorTop && doorBot) {
+      if (e.top == null) return false;
+      const low = doors.some((d) => d.position.y - e.bottom < 3 && e.top! - (d.position.y + d.size.height) > 3);
+      const high = doors.some((d) => d.position.y - e.bottom > 3 && e.top! - (d.position.y + d.size.height) < 3);
+      return low && high;
+    }
     if (doorBot && !(e.top != null && e.top - highD > 3)) return false;
     if (doorTop && !(lowD - e.bottom > 3)) return false;
     return true;

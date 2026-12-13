@@ -637,6 +637,15 @@ export function doorFaceAsk(prompt: string): { sliding: boolean; glass: boolean 
 }
 
 const WOOD_DOOR = /plywood|lumber/;
+
+/** The door set a glass or sliding ask names: "glass doors on top", "upper glass doors", "glass lower doors". Null when unplaced. */
+function glassPlace(prompt: string): "top" | "bottom" | null {
+  const l = prompt.toLowerCase();
+  const face = String.raw`(?:glass|glass-front|sliding)`;
+  if (new RegExp(String.raw`\b(?:upper|top)\s+${face}\b|\b${face}\s+(?:upper|top)\b|\b${face}\s+doors?\s+(?:on|at|up)\s+(?:the\s+)?top\b(?!\s+(?:and|&)\s+(?:the\s+)?bottom)`).test(l)) return "top";
+  if (new RegExp(String.raw`\b(?:lower|bottom)\s+${face}\b|\b${face}\s+(?:lower|bottom)\b|\b${face}\s+doors?\s+(?:on|at)\s+(?:the\s+)?bottom\b(?!\s+(?:and|&)\s+(?:the\s+)?top)`).test(l)) return "bottom";
+  return null;
+}
 const TRACK_T = 0.75;
 const GROOVE = 0.375;
 
@@ -848,8 +857,19 @@ function bypassDoors(project: YardProject, slabs: Panel[], glass: boolean): Yard
 export function applyDoorFaces(project: YardProject, prompt: string): YardProject {
   const ask = doorFaceAsk(prompt);
   if (!ask.glass && !ask.sliding) return project;
-  const slabs = project.panels.filter((p) => p.type === "door" && !p.leaf && WOOD_DOOR.test(p.materialId ?? "") && p.materialId !== "prehung-door");
+  const wood = project.panels.filter((p) => p.type === "door" && !p.leaf && WOOD_DOOR.test(p.materialId ?? "") && p.materialId !== "prehung-door");
+  // A case with upper and lower door sets ("glass doors on top and wood doors on bottom") faces only the set the ask names.
+  const place = glassPlace(prompt);
+  const set = place && wood.some((p) => /^Upper /.test(p.name)) && wood.some((p) => /^Lower /.test(p.name)) ? (place === "top" ? /^Upper / : /^Lower /) : null;
+  const slabs = set ? wood.filter((p) => set.test(p.name)) : wood;
   if (!slabs.length) return project;
+  // Sliding leaves on both sets ride two tracks, one under each head; one track across both would leave the lower leaves loose.
+  const upperSet = slabs.filter((p) => /^Upper /.test(p.name));
+  if (ask.sliding && upperSet.length && upperSet.length < slabs.length) {
+    const top = bypassDoors(project, upperSet, ask.glass);
+    const lower = top.panels.filter((p) => p.type === "door" && !p.leaf && /^Lower /.test(p.name) && WOOD_DOOR.test(p.materialId ?? ""));
+    return lower.length ? bypassDoors(top, lower, ask.glass) : top;
+  }
   if (ask.sliding) return bypassDoors(project, slabs, ask.glass);
   const notes = [...(project.notes ?? [])];
   const next = project.panels.filter((p) => !slabs.includes(p));

@@ -265,8 +265,9 @@ describe("near misses keep their geometry", () => {
   };
 
   it("keeps upper doors over a full-width lower bank, side banks, a vanity and a dresser", () => {
-    pin("sideboard 60 wide with upper doors and 3 drawers below", 221.65, 27, [10, 10], [3.375, 3.375, 6.75]);
-    pin("sideboard with upper doors and 3 lower drawers", 221.65, 27, [10, 10], [3.375, 3.375, 6.75]);
+    // Three drawers under the doors are three equal fronts side by side, never a 2 + 1 split (#656 probe).
+    pin("sideboard 60 wide with upper doors and 3 drawers below", 221.65, 28, [10, 10], [6.75, 6.75, 6.75]);
+    pin("sideboard with upper doors and 3 lower drawers", 221.65, 28, [10, 10], [6.75, 6.75, 6.75]);
     pin("short tv stand 60 wide 18 tall with upper doors and 3 drawers below", 221.65, 28, [8, 8], [4.75, 4.75, 4.75]);
     pin("credenza 72 wide with 3 drawers on each side", 267.62, 41, [], [5.5, 5.5, 5.5, 5.5, 5.5, 5.5]);
     pin("vanity 60 wide with 2 doors and 4 drawers on each side", 366.99, 49, [33.875, 33.875], [8, 8, 8, 8, 8, 8, 8, 8]);

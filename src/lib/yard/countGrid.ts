@@ -501,6 +501,17 @@ export function frontBands(text: string): FrontBand[] | null {
     const relative = placeWord === "below" || placeWord === "underneath";
     hits.push({ kind, place: place.place, count, row: place.row && !stacked, ...(relative ? { relative } : {}), ...(cols != null ? { cols } : {}), ...(rows != null ? { rows } : {}), words: words.trim(), index });
   };
+  // "doors on top and bottom" / "upper and lower doors" are two door bands, one at each end.
+  const pair = new RegExp(String.raw`\b(?:(?:${BAND_NUM})\s+)?(?:doors?\s+(?:on|at)\s+(?:the\s+)?(top|bottom)|(top|upper|bottom|lower))\s+(?:and|&)\s+(?:the\s+)?(top|upper|bottom|lower)(?:\s+doors?)?\b`, "gi");
+  for (const m of src.matchAll(pair)) {
+    const words = m[0];
+    const one = m[1] ?? m[2];
+    if (!/doors?/.test(words) || placeOf(one).place === placeOf(m[3]).place) continue;
+    const cut = words.search(/\s+(?:and|&)\s+/);
+    const at = m.index ?? 0;
+    push(at, words.slice(0, cut), "door", undefined, one);
+    push(at + cut, words.slice(cut).replace(/^\s+(?:and|&)\s+/, ""), "door", undefined, m[3]);
+  }
   // "2 rows of 3 drawers below" is 6 drawers in a stack of rows, not 3; "two rows of drawers below" is at least one a row.
   const nounPlace = new RegExp(String.raw`\b(?:(${BAND_NUM})\s+rows?\s+of\s+)?(?:(${BAND_NUM})\s+)?${BAND_ADJ}${BAND_FRONT}\s+(${BAND_PLACE})\b`, "gi");
   for (const m of src.matchAll(nounPlace)) {
