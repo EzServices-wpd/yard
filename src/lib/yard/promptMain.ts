@@ -47,7 +47,7 @@ import { buildClosetFromPrompt } from "./closet";
 import { parsePocket, buildPocket, looksLikePocket } from "./pocket";
 import { looksLikeFitted, parseBrief, buildFitted } from "./fitted";
 import { buildOddShape, isOddShapePrompt } from "./oddShapes";
-import { climbIdentityLabel, detectHouseFamily, isAvTower, isBedsideShelf, isHouseMediaCarcase, isPlatformBed, isWallMediaLedge, isPictureLedge , isAdirondackChair, isPorchSwingFrame, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, namesSitChair, identityTitleStem, wantsShoes } from "./family";
+import { climbIdentityLabel, detectHouseFamily, isAvTower, isBedsideShelf, isHouseMediaCarcase, isPlatformBed, isWallMediaLedge, isPictureLedge , isAdirondackChair, isPorchSwingFrame, isLoungeChair, isRockingChair, isOttoman, isSeatingLoungeClass, namesSitChair, identityTitleStem, wantsShoes, isUseNamedArmoire } from "./family";
 import { climbRiseRun, climbStepCount, isAccessRamp, figureWordModifiesHead, detectWeekendFamily, detectWeekendMech, isClimbSingleStep, isClimbStepStool, isLauncherRamp, launcherRampLengthIn, mediaTipTalk, mediaHoldHeldLabel, wantsMediaTipHold, wantsClimbHandrail, weekendUsesLatticeGraph } from "./weekendFamily";
 import { classifyAnatomy } from "./anatomy";
 import { publishAssumedSize, typedAxisFlags } from "./assumedRecord";
@@ -695,7 +695,8 @@ function generateFromPromptBuilt(...args: Parameters<typeof generateRaw>): YardP
     // The choice is read on the raw build. A size with no axis, and a lift out of craft stock, then run on the class that was kept.
     const firstRaw = generateSeeded(...args);
     const modifiers = idDepth === 1 ? modifierNamedWords(typedAtIntake, firstRaw) : [];
-    const retryPrompt = modifiers.length ? withoutHeadPhraseWords(typedAtIntake, modifiers) : null;
+    // A use word on an armoire ("pantry armoire") is not a droppable modifier: the bare "armoire" retry is a clothes armoire.
+    const retryPrompt = modifiers.length && !isUseNamedArmoire(typedAtIntake.toLowerCase()) ? withoutHeadPhraseWords(typedAtIntake, modifiers) : null;
     const retry = retryPrompt ? generateSeeded(retryPrompt, ...(args.slice(1) as [])) : null;
     const nounSwap = !!(retry && retryPrompt && headNounClass(retry, typedAtIntake));
     const first = nounSwap && retry ? { ...retry, prompt: firstRaw.prompt } : firstRaw;

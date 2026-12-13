@@ -52,7 +52,7 @@ export type HouseHit = {
 
 /** Nouns that belong on the fitted / house path — not a figure, not a window. */
 const HOUSE_NOUN =
-  /vanity|closet|cabinet|cabinetry|desk|bookcase|bookshelf|pantry|wardrobe|built-?in|alcove|linen|mudroom|workbench|potting\s*bench|nightstand|bedside|dresser|media cons|console|\btv\b|sideboard|buffet|credenza|hutch|island|\btable\b|prep\s*table|butcher|cart|shelving|shelves|\bshelf\b|\bledge\b|drawer|storage|\bbench\b|\bseat\b|banquette|\brack\b|crate|dog\s*-?\s*house|doghouse|kennel|headboard|bunk|loft\s*bed|platform\s*beds?|shoe|coat|hall\s*tree|coat\s*tree|entry\s*tree|range\s*hood|kitchen\s*hood|\bhood\b|cubb|organizer|etagere|étagère|space[- ]?saver|over[- ]?(the[- ]?)?toilet|fold[- ]?down|drop[- ]?down|\blaundry\b|radiator|\bday\s*beds?\b|\bstereo\b|soundbar|(?:\bav\b|a\.?\s*v\.?)\s*tower|media\s*tower|entertainment|pegboard|peg\s*board|tool\s*rail|leash\s*rail|peg\s*rail|printer\s*stand|filing\s*shelf|file\s*cabinet|lumber\s*rack|wall\s*panel|ironing|laundry\s*sorter|\bsorter\b|drying\s*rack|utility\s*shel|folding\s*table|umbrella\s*stand|boot\s*tray|key\s*(?:and|&)\s*mail|mail\s*shelf|planter|adirondack|porch\s*swing|outdoor\s*side\s*table|side\s*table|lounge\s*chair|easy\s*chair|club\s*chair|rocking\s*chair|\bottoman\b|\bpouf\b|foot\s*stool|footstool|\bchest\b|toy\s*box|hinged\s*lid|book\s*bin/;
+  /vanity|closet|cabinet|cabinetry|desk|bookcase|bookshelf|pantry|wardrobe|(?<!(?:jewel(?:ry|lery)|computer|craft|sewing|doll|toy|media|entertainment|stereo)\s+)armoire|built-?in|alcove|linen|mudroom|workbench|potting\s*bench|nightstand|bedside|dresser|media cons|console|\btv\b|sideboard|buffet|credenza|hutch|island|\btable\b|prep\s*table|butcher|cart|shelving|shelves|\bshelf\b|\bledge\b|drawer|storage|\bbench\b|\bseat\b|banquette|\brack\b|crate|dog\s*-?\s*house|doghouse|kennel|headboard|bunk|loft\s*bed|platform\s*beds?|shoe|coat|hall\s*tree|coat\s*tree|entry\s*tree|range\s*hood|kitchen\s*hood|\bhood\b|cubb|organizer|etagere|étagère|space[- ]?saver|over[- ]?(the[- ]?)?toilet|fold[- ]?down|drop[- ]?down|\blaundry\b|radiator|\bday\s*beds?\b|\bstereo\b|soundbar|(?:\bav\b|a\.?\s*v\.?)\s*tower|media\s*tower|entertainment|pegboard|peg\s*board|tool\s*rail|leash\s*rail|peg\s*rail|printer\s*stand|filing\s*shelf|file\s*cabinet|lumber\s*rack|wall\s*panel|ironing|laundry\s*sorter|\bsorter\b|drying\s*rack|utility\s*shel|folding\s*table|umbrella\s*stand|boot\s*tray|key\s*(?:and|&)\s*mail|mail\s*shelf|planter|adirondack|porch\s*swing|outdoor\s*side\s*table|side\s*table|lounge\s*chair|easy\s*chair|club\s*chair|rocking\s*chair|\bottoman\b|\bpouf\b|foot\s*stool|footstool|\bchest\b|toy\s*box|hinged\s*lid|book\s*bin/;
 
 function isWindowPrompt(lower: string) {
   if (/window seat/.test(lower)) return false;
@@ -1301,6 +1301,35 @@ export function mediaIdentityLabel(lower: string): string | null {
   return null;
 }
 
+/**
+ * A garment / clothes / clothing rack with a typed size or rod hangs clothes on a rod: the wardrobe class, open (no doors).
+ * ponytail: a bare "garment rack" keeps the release build (its PVC stock switch is pinned in evals/pvcRackMovers, #591).
+ */
+export function isHangingArmoire(lower: string) {
+  // A jewelry, TV / media, computer or craft armoire is its own cabinet, not a clothes armoire.
+  if (!/\barmoires?\b/.test(lower) || /\b(?:jewel(?:ry|lery)|tv|television|media|computer|craft|sewing|doll|toy|entertainment|stereo)\b/.test(lower)) return false;
+  // A use word on the armoire (a bar, pantry, office or linen armoire; an armoire dresser) names another cabinet: no clothes rod.
+  if (NON_CLOTHES_ARMOIRE.test(lower)) return false;
+  // "no rod" / "shelves only" is an armoire without a rod: never build the rod that was ruled out.
+  return !NO_ROD.test(lower);
+}
+
+/** A use-named armoire (bar, pantry, office, linen, desk; an armoire dresser) is another cabinet, never a clothes armoire. */
+export function isUseNamedArmoire(lower: string): boolean {
+  return NON_CLOTHES_ARMOIRE.test(lower);
+}
+
+const ARMOIRE_USE =
+  "desk|office|bar|liquor|wine|cocktail|coffee|tea|pantry|kitchen|food|spice|linen|towel|bath(?:room)?|gun|rifle|shoe|boot|printer|book|china|curio|display|tool|art|supply|supplies|hobby|game|medicine|cleaning|broom|utility|pet|dog|cat|filing|file";
+const NON_CLOTHES_ARMOIRE = new RegExp(
+  "\\b(?:" + ARMOIRE_USE + ")\\s+armoires?\\b|\\barmoires?\\s+(?:for\\s+(?:a\\s+|an\\s+|my\\s+|the\\s+|your\\s+)?(?:" + ARMOIRE_USE + ")\\b|(?:dresser|desk|chest|bookcase|bookshelf)\\b)|\\bdresser\\s+armoires?\\b",
+);
+const NO_ROD = /\b(?:no|without|w\/o|minus)\s+(?:a\s+|any\s+|the\s+)?(?:hanging\s+|closet\s+|clothes\s+)?(?:rods?|poles?|bars?)\b|\brod-?less\b|\bshel(?:f|ves)\s+only\b|\bonly\s+shel(?:f|ves)\b/;
+
+export function isGarmentRack(lower: string) {
+  return /\b(?:garment|clothes|clothing)\s+racks?\b/.test(lower) && /\d|\brods?\b|\bhang/.test(lower);
+}
+
 function programFromNoun(lower: string): FittedProgram {
   if (isStorageHutch(lower)) return "storage";
   if (isPlanterBox(lower)) return "storage";
@@ -1314,7 +1343,7 @@ function programFromNoun(lower: string): FittedProgram {
   if (isLadderShelfFurniture(lower) || ladderShelfTitleStem(lower)) return "bookcase";
   if (/bookcase|bookshelf|\bbooks\b/.test(lower)) return "bookcase";
   if (/pantry/.test(lower)) return "pantry";
-  if (/wardrobe/.test(lower)) return "wardrobe";
+  if (/wardrobe/.test(lower) || isHangingArmoire(lower) || isGarmentRack(lower)) return "wardrobe";
   if (isBedsideShelf(lower)) return "storage";
   if (/nightstand/.test(lower) || (/bedside/.test(lower) && !isBedsideShelf(lower))) return "storage";
   if (isSofaConsoleTable(lower)) return "table";
@@ -1463,6 +1492,8 @@ export function detectHouseFamily(prompt: string): HouseHit | null {
   const hangUse =
     (namesCoatHang(lower, /rack|rail|rod|hook|peg/)) ||
     (/closet|wardrobe/.test(lower) && /rod|hang/.test(lower)) ||
+    (isHangingArmoire(lower) && /rod|hang/.test(lower)) ||
+    isGarmentRack(lower) ||
     isPortalHookRail(lower) ||
     isTowelPortalRail(lower) ||
     isToolRail(lower) ||
@@ -1478,7 +1509,7 @@ export function detectHouseFamily(prompt: string): HouseHit | null {
     fold ||
     /crate|dog\s*-?\s*house|doghouse|kennel/.test(lower) ||
     (/cabinet/.test(lower) && !isOverToilet(lower) && !/\bracks?\b/.test(lower)) ||
-    (/closet|pantry|wardrobe/.test(lower) && !/coat/.test(lower));
+    ((/closet|pantry|wardrobe/.test(lower) || isHangingArmoire(lower)) && !/coat/.test(lower));
   const opening: HouseOpening = isBunkBed(lower) ? "open" : fold ? "fold-down" : door ? "door" : "open";
 
   const program = programFromNoun(lower);
