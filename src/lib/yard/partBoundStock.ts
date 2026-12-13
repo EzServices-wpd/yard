@@ -49,11 +49,13 @@ function mentions(prompt: string, id: string): Mention[] {
   return out;
 }
 
-const PART_WORD = String.raw`drawer\s+fronts?|drawer\s+bottoms?|desktops?|uprights?|stretchers?|dividers?|toekicks?|stringers?|supports?|shel(?:f|ves)|aprons?|frames?|panels?|stiles?|braces?|bottoms?|doors?|sides?|backs?|seats?|posts?|rails?|legs?|tops?`;
+const PART_WORD = String.raw`drawer\s+fronts?|drawer\s+bottoms?|countertops?|tabletops?|desktops?|uprights?|stretchers?|dividers?|toekicks?|stringers?|supports?|shel(?:f|ves)|aprons?|frames?|end\s+panels?|panels?|stiles?|braces?|bottoms?|doors?|sides?|backs?|seats?|posts?|rails?|legs?|tops?`;
 const PART_FIND = new RegExp(String.raw`\b(${PART_WORD})\b`, "gi");
 const AXIS_AFTER = /^\s+(?:height|width|depth|high|tall|wide|deep|long)\b/i;
 const NUM_TOKEN = String.raw`\d+\s*-\s*\d+\/\d+|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\s*\/\s*\d+`;
-const FORWARD_STOCK = /^\s+(?:of|from|made\s+of)\s+/i;
+const FORWARD_STOCK = /^\s+(of|from|made\s+of|in)\s+/i;
+/** "no doors", "without a back": the negation sits on the part, so stock after it is not that part's. */
+const PART_NEGATION = /(?:^|[^a-z'])(?:no|without|not|avoid|skip|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?)\s+(?:(?:any|the|a|an)\s+)?$/i;
 
 export type StockSheet = "plywood" | "ply" | "mdf";
 
@@ -138,7 +140,9 @@ function peelEnd(text: string, at: number): Peel | null {
   return null;
 }
 
-function parseTail(text: string, endAt: number): (Omit<StockPhrase, "role" | "start" | "end"> & { from: number }) | null {
+type PeeledTail = Omit<StockPhrase, "role" | "start" | "end"> & { from: number; real: boolean };
+
+function peelTail(text: string, endAt: number): PeeledTail | null {
   let rest = text;
   let at = endAt;
   let boardId: string | null = null;
@@ -180,9 +184,53 @@ function parseTail(text: string, endAt: number): (Omit<StockPhrase, "role" | "st
       speciesEnd = peeled.at + (peeled.speciesRaw?.length ?? 0);
     }
   }
+  if (!real) return null;
+  return { boardId, thick, thickRaw, sheet, species, speciesStart, speciesEnd, from: at, real };
+}
+
+function phraseOf(peeled: PeeledTail): Omit<StockPhrase, "role" | "start" | "end"> & { from: number } {
+  const { real: _real, ...phrase } = peeled;
+  return phrase;
+}
+
+function parseTail(text: string, endAt: number): (Omit<StockPhrase, "role" | "start" | "end"> & { from: number }) | null {
+  const peeled = peelTail(text, endAt);
   // A species alone ("pine top") still names the whole build. A board, a thickness, or a sheet makes it this part's.
-  if (!real || (!boardId && thick == null && !sheet)) return null;
-  return { boardId, thick, thickRaw, sheet, species, speciesStart, speciesEnd, from: at };
+  if (!peeled || (!peeled.boardId && peeled.thick == null && !peeled.sheet)) return null;
+  return phraseOf(peeled);
+}
+
+/** A species word glued to a part ("walnut top") with no board, thickness, or sheet. */
+function parseSpeciesOnly(text: string, endAt: number): (Omit<StockPhrase, "role" | "start" | "end"> & { from: number }) | null {
+  const peeled = peelTail(text, endAt);
+  if (!peeled?.species || peeled.boardId || peeled.thick != null || peeled.sheet) return null;
+  return phraseOf(peeled);
+}
+
+type ForwardTail = { kind: "connector" | "in" | "bare"; lead: string; body: string };
+
+/** Stock after the part: "doors from pine plywood", "doors in pine plywood", "doors cherry plywood". */
+function readForward(after: string): ForwardTail | null {
+  const lead = after.match(FORWARD_STOCK);
+  if (lead?.[1]) {
+    const raw = after.slice(lead[0].length);
+    const cut = raw.search(/\s+(?:and|with)\b|[,.]/);
+    const body = (cut >= 0 ? raw.slice(0, cut) : raw).trimEnd();
+    if (!body) return null;
+    return { kind: lead[1].toLowerCase() === "in" ? "in" : "connector", lead: lead[0], body };
+  }
+  const gap = after.match(/^\s+/);
+  if (!gap) return null;
+  const raw = after.slice(gap[0].length);
+  const cut = raw.search(/\s+(?:and|with)\b|[,.]/);
+  const body = (cut >= 0 ? raw.slice(0, cut) : raw).trimEnd();
+  // "{part} {species} plywood" is two stock words. A single word after the part is not this grammar.
+  if (!body || !/\s/.test(body)) return null;
+  return { kind: "bare", lead: gap[0], body };
+}
+
+function partWordNegated(text: string, at: number): boolean {
+  return PART_NEGATION.test(text.slice(0, Math.max(0, at)));
 }
 
 /** Every stock phrase in the prompt. The part noun is not the thing being built ("plywood shelf"). */
@@ -190,6 +238,7 @@ export function stockPhrases(prompt: string): StockPhrase[] {
   const text = prompt || "";
   const head = typedHeadNoun(text);
   const out: StockPhrase[] = [];
+  const speciesOnly: StockPhrase[] = [];
   const seen = new Set<string>();
   const push = (phrase: StockPhrase) => {
     // "no pine plywood doors": the negation sits on the species, so the doors are not pine.
@@ -202,6 +251,11 @@ export function stockPhrases(prompt: string): StockPhrase[] {
     seen.add(key);
     out.push(clean);
   };
+  const holdSpecies = (phrase: StockPhrase) => {
+    const at = phrase.speciesStart;
+    if (at == null || speciesPhraseNegated(text, at) || (at > 0 && speciesPhraseNegated(text, at - 1))) return;
+    speciesOnly.push(phrase);
+  };
   for (const m of text.matchAll(PART_FIND)) {
     const role = m[1].toLowerCase().replace(/\s+/g, " ");
     if (head && wordStem(role) === wordStem(head)) continue;
@@ -209,13 +263,45 @@ export function stockPhrases(prompt: string): StockPhrase[] {
     const after = text.slice(at + m[0].length);
     if (AXIS_AFTER.test(after)) continue;
     const before = parseTail(text.slice(0, at), at);
-    if (before) push({ ...before, role, start: before.from, end: at + m[0].length });
-    const lead = after.match(FORWARD_STOCK);
-    if (!before && lead) {
-      const body = after.slice(lead[0].length).split(/\s+(?:and|with)\b|[,.]/)[0] ?? "";
-      const forward = parseTail(body, at + m[0].length + lead[0].length + body.length);
-      if (forward) push({ ...forward, role, start: at, end: at + m[0].length + lead[0].length + body.trimEnd().length });
+    let bound = false;
+    if (before) {
+      push({ ...before, role, start: before.from, end: at + m[0].length });
+      bound = true;
     }
+    // A negated part ("no doors in birch plywood") does not take the stock that follows it.
+    if (!bound && !partWordNegated(text, at)) {
+      const fwd = readForward(after);
+      if (fwd) {
+        const endAt = at + m[0].length + fwd.lead.length + fwd.body.length;
+        const forward = parseTail(fwd.body, endAt);
+        const bodyStart = at + m[0].length + fwd.lead.length;
+        // Peel reports the species one character into the word. A real leftover word sits further left.
+        const covered = !!forward && forward.from <= bodyStart + 1;
+        // "in" joins a sheet ("doors in pine plywood"), not a board size. A bare tail is species plywood only.
+        const accept = covered && forward && (fwd.kind === "connector" || (fwd.kind === "in" && !!forward.sheet) || (fwd.kind === "bare" && !!forward.sheet && !!forward.species));
+        if (accept && forward) {
+          push({ ...forward, role, start: at, end: at + m[0].length + fwd.lead.length + fwd.body.trimEnd().length });
+          bound = true;
+        } else if (fwd.kind !== "bare") {
+          const only = parseSpeciesOnly(fwd.body, endAt);
+          if (only && only.from <= bodyStart + 1) {
+            holdSpecies({ ...only, role, start: at, end: at + m[0].length + fwd.lead.length + fwd.body.trimEnd().length });
+            bound = true;
+          }
+        }
+      }
+    }
+    if (!bound) {
+      const only = parseSpeciesOnly(text.slice(0, at), at);
+      if (only) holdSpecies({ ...only, role, start: only.from, end: at + m[0].length });
+    }
+  }
+  // "walnut top and birch plywood sides": the solid species stays on its part.
+  // It does not become the whole-build stock once another part names a sheet, or a different species.
+  for (const bare of speciesOnly) {
+    const rival = out.some((p) => wordStem(p.role) !== wordStem(bare.role) && (p.sheet || (p.species != null && p.species.id !== bare.species?.id)));
+    if (!rival || !bare.species) continue;
+    push({ ...bare, boardId: "lumber-1x4-8" });
   }
   return out;
 }
@@ -265,6 +351,19 @@ export function phraseSheetId(phrase: StockPhrase): string | null {
   return null;
 }
 
+/**
+ * What the priced line is. A board or a stud is lumber ("that board"), never "that sheet".
+ * A plywood or backer line stays a sheet.
+ */
+export function pricedStockNoun(name: string, catalogId?: string | null): "sheet" | "board" | "lumber" {
+  const id = catalogId ?? "";
+  const item = id ? getCatalogItem(id) : undefined;
+  if (/^plywood-|^sheet-/i.test(id) || item?.formFactor === "sheet" || item?.category === "sheet_goods" || /\bplywood\b|\bbacker\b|\bsheet\b/i.test(name)) return "sheet";
+  if (item?.formFactor === "board" || /\bboard\b/i.test(name)) return "board";
+  if (item?.category === "lumber" || /^lumber-/i.test(id) || /\blumber\b/i.test(name) || /\d+\s*[×x]\s*\d+/.test(name)) return "lumber";
+  return "sheet";
+}
+
 /** The catalog row this phrase applies: the board, the sheet, or the species' 1×4 when only a thickness was named. */
 export function phraseStockId(phrase: StockPhrase): string | null {
   if (phrase.boardId) return phrase.boardId;
@@ -297,7 +396,9 @@ export function roleMatches(role: string, part: string | PartRef): boolean {
   if (/^backs?$/.test(role)) return !drawer && (type === "back" || /^back(?: panel)?(?: \d+)?$/i.test(name));
   if (/^bottoms?$/.test(role)) return !drawer && (type === "bottom" || /\bbottoms?\b/i.test(name));
   if (/^doors?$/.test(role)) return type === "door" || /\bdoors?\b/i.test(name);
-  if (/^tops?$|^seats?$|^desktops?$/.test(role)) return type === "top" || type === "counter" || /\b(?:top|seat|desktop)\b/i.test(name);
+  if (/^tops?$|^seats?$|^desktops?$|^countertops?$|^tabletops?$/.test(role)) return type === "top" || type === "counter" || /\b(?:top|seat|desktop|counter(?:top)?|tabletop)\b/i.test(name);
+  if (/^end\s+panels?$/.test(role)) return /\bend\s+panels?\b/i.test(name);
+  if (/^rails?$/.test(role)) return !drawer && /\b(?:rails?|aprons?)\b/i.test(name);
   if (/^shel/.test(role)) return type === "shelf" || /\bshel(?:f|ves)\b/i.test(name);
   return roleTest(role).test(name);
 }
@@ -368,7 +469,9 @@ export function boardScope(prompt: string, id: string): BoardScope {
 
 function roleTest(role: string): RegExp {
   if (/^legs?$|^posts?$/.test(role)) return /\b(?:legs?|posts?)\b/i;
-  if (/^tops?$|^seats?$|^desktops?$/.test(role)) return /\b(?:top|seat|desktop)\b/i;
+  if (/^tops?$|^seats?$|^desktops?$|^countertops?$|^tabletops?$/.test(role)) return /\b(?:top|seat|desktop|counter(?:top)?|tabletop)\b/i;
+  if (/^end\s+panels?$/.test(role)) return /\bend\s+panels?\b/i;
+  if (/^rails?$/.test(role)) return /\b(?:rails?|aprons?)\b/i;
   if (/^shel/.test(role)) return /\bshel(?:f|ves)\b/i;
   if (/^frames?$/.test(role)) return FRAME;
   if (/^panels?$/.test(role)) return /\b(?:tops?|seats?|shel(?:f|ves)|backs?|bottoms?|doors?|sides?|panels?|desktops?|lids?|decks?)\b/i;

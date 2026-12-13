@@ -52,7 +52,7 @@ import {
 } from "./namedLumberSpecies";
 import { honorSpeciesInTitle } from "./voiceHonesty";
 import { boardFaceNote, snapToBoardFace } from "./fittedShared";
-import { boardScope, panelInBoardScope, phraseStockId, roleMatches, speciesOutside, speciesPlywoodLiningAsk, stockPhrases, type BoardScope } from "./partBoundStock";
+import { boardScope, panelInBoardScope, phraseStockId, pricedStockNoun, roleMatches, speciesOutside, speciesPlywoodLiningAsk, stockPhrases, type BoardScope } from "./partBoundStock";
 import type { BuildPlan, CatalogItem, CutLine, JoinMethod, Panel, YardInstance, YardProject } from "./types";
 
 export type WeekendGuard = "stock" | "whole" | "join" | "size" | "anatomy";
@@ -918,11 +918,14 @@ export function applyPartBoundStock(project: YardProject): YardProject {
         return;
       }
       const drawnNow = panels.find(take);
-      // The part's catalog sheet. Buy may price a smaller panel of that thickness;
+      // The part's catalog stock. Buy may price a smaller panel of that thickness;
       // the Buy disclosure retitles this sentence to the line it actually prices.
-      const stock = (drawnNow ? getCatalogItem(drawnNow.materialId)?.name : undefined) ?? item?.name;
+      const drawnItem = drawnNow ? getCatalogItem(drawnNow.materialId) : undefined;
+      const stockItem = drawnItem ?? item;
+      const stock = stockItem?.name;
       if (!stock) return;
-      add(`The ${phrase.role} ${are} cut from ${stock}. This plan prices that sheet for the ${phrase.role} instead of the ${sp} ${word} you asked for.`);
+      const noun = pricedStockNoun(stock, stockItem?.id);
+      add(`The ${phrase.role} ${are} cut from ${stock}. This plan prices that ${noun} for the ${phrase.role} instead of the ${sp} ${word} you asked for.`);
     };
     if (!item || !panels.some(take)) {
       const drawn = panels.find(take);

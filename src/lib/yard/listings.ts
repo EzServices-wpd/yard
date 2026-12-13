@@ -22,7 +22,7 @@ import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbou
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
 import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
 import { speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
-import { cutLabelMatchesRole, roleMatches, speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
+import { cutLabelMatchesRole, pricedStockNoun, roleMatches, speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
 import { cutListName } from "./shopPlural";
 
 export type ListingOffer = {
@@ -1832,20 +1832,25 @@ function isThinSheet(line: BomLine): boolean {
   return /plywood-1-4/.test(line.catalogId ?? "") || /\b1\/4\b|¼|backer/i.test(line.name);
 }
 
-/** The Buy line's name, plus the checked offer when that title is a different string. */
+/**
+ * The Buy line's name, plus the checked offer when that title is a different string.
+ * A name that already ends in parentheses ("1/4" plywood 4x8 (backer)") keeps that one pair.
+ */
 function sheetWords(line: BomLine): string {
   const offer = (line.offers ?? []).find((o) => o.best)?.title ?? line.offers?.[0]?.title ?? "";
-  return offer && offer !== line.name ? `${line.name} (${offer})` : line.name;
+  if (!offer || offer === line.name) return line.name;
+  if (/\([^)]*\)\s*$/.test(line.name)) return `${line.name.replace(/\s+$/, "")}, ${offer}`;
+  return `${line.name} (${offer})`;
 }
 
-function partSheetSentence(role: string, sheet: string, species: string, word: string): string {
+function partSheetSentence(role: string, sheet: string, species: string, word: string, noun = "sheet"): string {
   const are = role.endsWith("s") ? "are" : "is";
-  return `The ${role} ${are} cut from ${sheet}. This plan prices that sheet for the ${role} instead of the ${species} ${word} you asked for.`;
+  return `The ${role} ${are} cut from ${sheet}. This plan prices that ${noun} for the ${role} instead of the ${species} ${word} you asked for.`;
 }
 
 function retitlePartSheet(note: string, role: string, label: string): string {
   const are = role.endsWith("s") ? "are" : "is";
-  const re = new RegExp(`(The ${escRe(role)} ${are} cut from ).+?(?=\\. This plan prices that sheet for the ${escRe(role)} instead of)`);
+  const re = new RegExp(`(The ${escRe(role)} ${are} cut from ).+?(?=\\. This plan prices that (?:sheet|board|lumber) for the ${escRe(role)} instead of)`);
   return note.replace(re, `$1${label}`);
 }
 
@@ -1887,11 +1892,14 @@ function disclosePartBoundSpeciesPlywood(project: BoundProject, plan: BuildPlan)
     const sp = phrase.species!.display.toLowerCase();
     const word = phrase.sheet === "ply" ? "plywood" : (phrase.sheet ?? "plywood");
     const label = lines.map((l) => l.name).join(" and ");
+    const noun = lines.every((l) => pricedStockNoun(l.name, l.catalogId) === pricedStockNoun(lines[0].name, lines[0].catalogId))
+      ? pricedStockNoun(lines[0].name, lines[0].catalogId)
+      : "sheet";
     notes = notes.map((n) => retitlePartSheet(n, phrase.role, label));
-    const said = partSheetSentence(phrase.role, label, sp, word);
+    const said = partSheetSentence(phrase.role, label, sp, word, noun);
     if (!notes.some((n) => n.includes(said))) notes.push(said);
     for (const line of lines) {
-      const buy = partSheetSentence(phrase.role, sheetWords(line), sp, word);
+      const buy = partSheetSentence(phrase.role, sheetWords(line), sp, word, pricedStockNoun(line.name, line.catalogId));
       if ((line.notes ?? "").includes(buy)) continue;
       const list = extra.get(line) ?? [];
       if (!list.includes(buy)) list.push(buy);
