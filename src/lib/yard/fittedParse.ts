@@ -439,11 +439,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
   // not a 24" coffee height with a 36" deep top.
   // Vanity is casegoods: unlabeled triples are W×D×H (36×21×32 → H32), not middle-as-depth + default 34.
   // Closet/wardrobe/pantry stay opening-oriented; tables keep their own plan-axis rules.
+  // An armoire or a garment rack is freestanding furniture (W×D×H), not an opening, even on the wardrobe class.
+  const hangingFurniture = program === "wardrobe" && !/\b(?:wardrobe|closet)\b/.test(lower) && (isHangingArmoire(lower) || isGarmentRack(lower));
   const furnitureTriple =
-    program !== "closet" &&
-    program !== "wardrobe" &&
-    program !== "pantry" &&
-    program !== "table";
+    hangingFurniture ||
+    (program !== "closet" &&
+      program !== "wardrobe" &&
+      program !== "pantry" &&
+      program !== "table");
   let unlabeledWd = false;
   if (!saidAxis && furnitureTriple && trip.w && trip.h && trip.d) {
     width = trip.w;
@@ -882,7 +885,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
                       ? Math.min(8, Math.max(6, Number.isFinite(depth) ? depth : 8))
                     : /floating/.test(lower) && /shel/.test(lower)
                       ? 3.25
-                    : /shelf/.test(lower) && !/bookcase|bookshelf|\bwardrobe\b|\barmoire\b/.test(lower)
+                    : /shelf/.test(lower) && !/bookcase|bookshelf|\bwardrobe\b|\barmoire\b/.test(lower) && !isGarmentRack(lower)
                       ? 18
                     : isStorageHutch(lower)
                       ? 72

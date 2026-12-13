@@ -1307,8 +1307,24 @@ export function mediaIdentityLabel(lower: string): string | null {
  */
 export function isHangingArmoire(lower: string) {
   // A jewelry, TV / media, computer or craft armoire is its own cabinet, not a clothes armoire.
-  return /\barmoires?\b/.test(lower) && !/\b(?:jewel(?:ry|lery)|tv|television|media|computer|craft|sewing|doll|toy|entertainment|stereo)\b/.test(lower);
+  if (!/\barmoires?\b/.test(lower) || /\b(?:jewel(?:ry|lery)|tv|television|media|computer|craft|sewing|doll|toy|entertainment|stereo)\b/.test(lower)) return false;
+  // A use word on the armoire (a bar, pantry, office or linen armoire; an armoire dresser) names another cabinet: no clothes rod.
+  if (NON_CLOTHES_ARMOIRE.test(lower)) return false;
+  // "no rod" / "shelves only" is an armoire without a rod: never build the rod that was ruled out.
+  return !NO_ROD.test(lower);
 }
+
+/** A use-named armoire (bar, pantry, office, linen, desk; an armoire dresser) is another cabinet, never a clothes armoire. */
+export function isUseNamedArmoire(lower: string): boolean {
+  return NON_CLOTHES_ARMOIRE.test(lower);
+}
+
+const ARMOIRE_USE =
+  "desk|office|bar|liquor|wine|cocktail|coffee|tea|pantry|kitchen|food|spice|linen|towel|bath(?:room)?|gun|rifle|shoe|boot|printer|book|china|curio|display|tool|art|supply|supplies|hobby|game|medicine|cleaning|broom|utility|pet|dog|cat|filing|file";
+const NON_CLOTHES_ARMOIRE = new RegExp(
+  "\\b(?:" + ARMOIRE_USE + ")\\s+armoires?\\b|\\barmoires?\\s+(?:for\\s+(?:a\\s+|an\\s+|my\\s+|the\\s+|your\\s+)?(?:" + ARMOIRE_USE + ")\\b|(?:dresser|desk|chest|bookcase|bookshelf)\\b)|\\bdresser\\s+armoires?\\b",
+);
+const NO_ROD = /\b(?:no|without|w\/o|minus)\s+(?:a\s+|any\s+|the\s+)?(?:hanging\s+|closet\s+|clothes\s+)?(?:rods?|poles?|bars?)\b|\brod-?less\b|\bshel(?:f|ves)\s+only\b|\bonly\s+shel(?:f|ves)\b/;
 
 export function isGarmentRack(lower: string) {
   return /\b(?:garment|clothes|clothing)\s+racks?\b/.test(lower) && /\d|\brods?\b|\bhang/.test(lower);

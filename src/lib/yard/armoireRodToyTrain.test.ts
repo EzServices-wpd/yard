@@ -88,3 +88,45 @@ test("a toy train's boiler is a 1 1/4 inch dowel: no closet rod on the Buy list 
     assert.deepEqual(v.filter((x) => x.id === "I11"), [], `${q}: ${JSON.stringify(v)}`);
   }
 });
+
+test("Critic #673: a use-named armoire, a ruled-out rod and a shallow rack never build a clothes rod", () => {
+  // A bar, liquor, wine, office, pantry or linen armoire (or an armoire dresser) is another cabinet: no hanging rod, no "with rod" header.
+  for (const q of ["bar armoire", "liquor armoire 36x20x60", "wine armoire", "office armoire 40x24x72", "pantry armoire", "coffee bar armoire", "armoire dresser"]) {
+    const { p, hud } = built(q);
+    assert.equal(rods(p).length, 0, q);
+    assert.doesNotMatch(hud, /with rod/i, q);
+  }
+  // "no rod" / "shelves only" is honored: never a rod with a "with rod" header.
+  for (const q of ["armoire with no rod", "armoire without a rod", "armoire with shelves and no rod", "armoire with shelves only"]) {
+    const { p, hud } = built(q);
+    assert.equal(rods(p).length, 0, q);
+    assert.doesNotMatch(hud, /with rod/i, q);
+  }
+  // A garment rack too shallow for a hanger is refused, never a rodless box titled Garment rack.
+  for (const q of ["garment rack 48x18x72", "kids garment rack 36x16x48", "clothes rack 40x18x66"]) {
+    const p = generateFromPrompt(q);
+    assert.ok(p.refused || rods(p).length >= 1, `${q}: ${p.name}`);
+  }
+});
+
+test("Critic #673: an armoire or a garment rack triple stands up (W x D x H), never laid on its back", () => {
+  for (const [q, size] of [
+    ["armoire 72x24x84", [72, 24, 84]],
+    ["armoire 96x24x84", [96, 24, 84]],
+    ["garment rack 72x20x72", [72, 20, 72]],
+    ["garment rack 48x20x48", [48, 20, 48]],
+  ] as const) {
+    const { p } = built(q);
+    assert.deepEqual([p.overall.width, p.overall.depth, p.overall.height], size, q);
+  }
+  // An unsized rack with a shelf is still full height, not an 18" shelf unit with rods in it.
+  assert.ok(built("garment rack with top shelf 48 wide").p.overall.height >= 66);
+});
+
+test("Critic #673: a closet rod typed on a non-hanging host is never the stock the host is built from", () => {
+  for (const q of ["desk with closet rod", "nightstand with closet rod", "bookshelf with closet rod", "mudroom bench with closet rod", "hutch with closet rod"]) {
+    const { plan, v } = built(q);
+    assert.ok(!plan.bom.some((b) => b.catalogId === "closet-rod" && (b.quantity ?? 0) > 2), `${q}: ${plan.bom.map((b) => b.name).join("; ")}`);
+    assert.deepEqual(v.filter((x) => x.id === "C15"), [], `${q}: ${JSON.stringify(v)}`);
+  }
+});

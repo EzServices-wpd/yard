@@ -7,7 +7,7 @@
 import { createId } from "@/lib/utils";
 import { aabbOfPanels, aabbSize, type Aabb3 } from "./geometry";
 import { detectProgram, parseBrief } from "./fitted";
-import { detectHouseFamily, isFreestandingTallStorage, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard, isFoldingTable } from "./family";
+import { detectHouseFamily, isFreestandingTallStorage, mediaIdentityLabel, tableTopShape, wantsShoes, isWallMediaLedge, isPlatformBed, isBunkBed, isLoftBed, isBedsideShelf, isPlanterBox, isCoatHookBoard, isFoldingTable, isHangingArmoire, isGarmentRack } from "./family";
 import { boxPhrase } from "./inchText";
 import { hasExplicitSize } from "./promptHelpers";
 import { figureIdentityLabel } from "./weekendFamily";
@@ -231,10 +231,10 @@ export function typedExtents(prompt: string): TypedExtents | null {
       /\b(?:the\s+)?hole\s+is\b/.test(lower) ||
       (/\bopening\b/.test(lower) &&
         /bookcase|bookshelf|closet|alcove|niche|built-?in|fitted/.test(lower));
+    // An armoire or a garment rack is freestanding furniture (W × D × H), not an opening, even on the wardrobe class.
+    const hangingFurniture = program === "wardrobe" && !/\b(?:wardrobe|closet)\b/.test(lower) && (isHangingArmoire(lower) || isGarmentRack(lower));
     const furniture =
-      program !== "closet" &&
-      program !== "wardrobe" &&
-      program !== "pantry" &&
+      (hangingFurniture || (program !== "closet" && program !== "wardrobe" && program !== "pantry")) &&
       !openingFit;
     if (trip.c != null) {
       if (program === "table") {
