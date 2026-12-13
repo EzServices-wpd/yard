@@ -452,7 +452,8 @@ function closetBom(project: YardProject, allCuts: CutLine[], nest: PlanSheetNest
     (c) => ((c.thicknessIn ?? 0.75) >= 0.5 || (!thinSheet(c) && !/dowel/i.test(c.material ?? ""))) && (c.thicknessIn ?? 0) < 2 && !isLumberLegCut(c),
   );
   const thinBacks = cuts.filter(thinSheet);
-  const sheet10 = getCatalogItem("plywood-3-4-4x10");
+  // A build cut from its own 1/4" sheet buys its full-height faces as 1/4" 4×10 sheets, never 3/4" ones.
+  const sheet10 = getCatalogItem(structural.some((c) => ownThin(c.id)) && !structural.some((c) => /^plywood-(?!1-4)/.test(c.id)) ? "plywood-1-4-4x10" : "plywood-3-4-4x10");
   // 2x4 / 2x6 bearers are boards, not sheet parts. Nesting them onto plywood inflates Buy.
   const stickBoards = structural.filter((c) => /^lumber-2x(?:4|6|8|10|12)-\d+\|/.test(c.id));
   // Sheet counts come from the plan's one sheet nest — the same sheets the layout and PDF draw.

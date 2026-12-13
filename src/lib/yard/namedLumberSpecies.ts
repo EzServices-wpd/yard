@@ -661,6 +661,8 @@ const SHEET_PART = String.raw`(?!\s+(?:countertops?|tabletops?|tops?|backs?|back
  * "never use", "don't use", "do not want", "instead of", "rather than", "not made of"). "no doors in birch plywood" does not match: "no" sits on "doors".
  */
 const SPECIES_NEGATION_BEFORE = /(?:^|[^a-z'])(?:no|without|not|avoid(?:ing)?|skip(?:ping)?|exclud(?:e|ing)|except(?:\s+for)?|other\s+than|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?|(?:i|we)\s+(?:do\s*not|don'?t|dont)\s+want|instead\s+of|rather\s+than|not\s+made\s+(?:of|from|out\s+of))\s+(?:(?:any|the|a|an)\s+)?$/i;
+/** "nothing other than oak", "no wood except walnut", "no species but maple": the species after it is the only one wanted, never ruled out. */
+const SPECIES_ONLY_BEFORE = /(?:^|[^a-z'])(?:nothing|none|no(?:\s+[a-z]+){0,2}?)\s+(?:other\s+than|except(?:\s+for)?|but)\s+(?:(?:any|the|a|an)\s+)?$/i;
 /** A species the negation reaches through a list: "no birch or pine plywood", "without birch plywood or pine plywood". */
 const negationListTail = (): RegExp =>
   new RegExp(String.raw`\b(?:${speciesAliasAlt()})\b(?:\s+(?:plywood|ply|sheets?|lumber|wood|boards?))?\s*(?:,\s*(?:or|nor|and)\s+|\s+(?:or|nor|and)\s+|\s*\/\s*)$`, "i");
@@ -679,6 +681,7 @@ function speciesSheetSource(guardPart: boolean): string {
 export function speciesPhraseNegated(text: string, at: number): boolean {
   let head = (text || "").slice(0, Math.max(0, at));
   for (let i = 0; i < 4; i++) {
+    if (SPECIES_ONLY_BEFORE.test(head)) return false;
     if (SPECIES_NEGATION_BEFORE.test(head)) return true;
     const m = negationListTail().exec(head);
     if (!m) return false;

@@ -668,7 +668,9 @@ export function planSheetNest(cutList: CutLine[]): PlanSheetNest {
   // a backer nests on its own sheets.
   const promote = (c: CutLine) => ({ ...c, thicknessIn: MIN_NEST_THICKNESS, material: c.material || '1/4" plywood' });
   const thin = ok.filter((c) => (c.thicknessIn ?? 0.75) < MIN_NEST_THICKNESS);
-  const structural = [...ok.filter((c) => (c.thicknessIn ?? 0.75) >= MIN_NEST_THICKNESS && (c.thicknessIn ?? 0) < 2), ...thin.filter((c) => own(c.id)).map(promote)];
+  // A laminated part of the build's own 1/4" sheet (a 3/4" top glued from 3 layers) takes one blank per layer on that sheet.
+  const layers = (c: CutLine) => (own(c.id) ? { ...c, quantity: (Math.floor(c.quantity) || 1) * Math.max(1, Math.round((c.thicknessIn ?? 0.75) / 0.25)) } : c);
+  const structural = [...ok.filter((c) => (c.thicknessIn ?? 0.75) >= MIN_NEST_THICKNESS && (c.thicknessIn ?? 0) < 2).map(layers), ...thin.filter((c) => own(c.id)).map(promote)];
   return {
     sheets: nestOn8And10(cutListToNestParts(structural, { strips: true })),
     backer: nestOn8And10(cutListToNestParts(thin.filter((c) => !own(c.id)).map(promote), { strips: true })),
