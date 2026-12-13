@@ -3,7 +3,7 @@ import { createId } from "@/lib/utils";
 import { LEAF_GAP, doorFaceAsk, doorLeaves, doorRise } from "./hingedLeaf";
 import { frontCue } from "./cueRules";
 import { featureBay } from "./heldObjects";
-import { askedDrawerCount, asksDoors, asksDrawers, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, centerDrawerBay, drawerBankSide, drawerRowsThatFit, drawerSection, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, sideBankHeightNote, type BankSide } from "./frontSections";
 import { P, PLY, isNoDoorsPrompt, panel, typedDoorCount, typedHeightInches } from "./fittedShared";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { detectMaterial } from "./promptHelpers";
@@ -241,6 +241,10 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
   const talkDrawers = front.reduce((n, z) => n + z.drawers, 0);
   const sinkBays = front.filter((z) => z.sink);
   const twoSinks = sinkBays.length >= 2;
+  // One sink sits over the middle bay, where its drain and supply lines come up: a drawer bank cannot share it.
+  const sinkMiddle = !twoSinks && talkDrawers > 0 && centerDrawerBay(lower)
+    ? 'You asked for drawers in the middle. The sink sits over the middle bay, where its drain and supply lines come up, so the drawers stand beside the sink doors. Type "double sink" to put the drawers between two sinks.'
+    : null;
   const falseH = (twoSinks ? talkDoors > 0 : talkDrawers === 0 && talkDoors > 0) && gap > 12 ? 5 : 0;
   const panels: Panel[] = [];
   panels.push(panel("upright", "Left upright", x0, 0, 0, P, H, D));
@@ -349,6 +353,7 @@ export function buildSinkVanity(spec: FittedSpec, prompt: string): YardProject |
     sinkTalk,
     ...(doubleNarrow ? [doubleNarrow] : []),
     ...(centerClamp ? [centerClamp] : []),
+    ...(sinkMiddle ? [sinkMiddle] : []),
     ...(sideBankClamp ? [sideBankClamp] : []),
     ...(wantMirror ? ["The mirror is a bought piece. It is not cut from plywood."] : []),
     ...(laidDoors.note ? [laidDoors.note] : []),
