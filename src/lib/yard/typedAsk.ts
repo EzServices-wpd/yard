@@ -271,7 +271,8 @@ export function applyTypedAsk(project: YardProject, prompt: string): YardProject
 }
 
 function boardHead(prompt: string): string {
-  const words = prompt.toLowerCase().split(/\s+(?:for|to|with|in|on|from|of|by|under|over|that|which)\s+/)[0]?.split(/\s+/) ?? [];
+  // "bookcase excluding pine boards": the stock a negation rules out is never the object.
+  const words = prompt.toLowerCase().split(/(?:^|\s+)(?:no|not|without|avoid(?:ing)?|skip(?:ping)?|exclud(?:e|ing)|except(?:\s+for)?|other\s+than|rather\s+than|instead\s+of)\s+|\s+(?:for|to|with|in|on|from|of|by|under|over|that|which)\s+/)[0]?.split(/\s+/) ?? [];
   return (words[words.length - 1] ?? "").replace(/([^si])s$/, "$1");
 }
 

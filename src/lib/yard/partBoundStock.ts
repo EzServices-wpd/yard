@@ -57,7 +57,7 @@ const FORWARD_STOCK = /^\s+(of|from|made\s+of|in)\s+/i;
 /** Parts the build cuts from 2x2 or 2x4 sticks. A bare species on one of these stays the whole-build read. */
 const STICK_ROLE = /^(?:legs?|posts?|stretchers?|stringers?|braces?|stiles?|supports?)$/i;
 /** "no doors", "without a back": the negation sits on the part, so stock after it is not that part's. */
-const PART_NEGATION = /(?:^|[^a-z'])(?:no|without|not|avoid|skip|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?)\s+(?:(?:any|the|a|an)\s+)?$/i;
+const PART_NEGATION = /(?:^|[^a-z'])(?:no|without|not|avoid(?:ing)?|skip(?:ping)?|exclud(?:e|ing)|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?)\s+(?:(?:any|the|a|an)\s+)?$/i;
 
 export type StockSheet = "plywood" | "ply" | "mdf";
 
