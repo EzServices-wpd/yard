@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, centerDrawerBay, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerHeightNote, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote, upperDoorsOverSideBanks } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -2941,7 +2941,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         leftCounts.push(i);
         rightCounts.push(i);
       }
-      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(prompt) ?? `${askedEach} drawers on each side`, fit);
+      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(prompt) ?? `${askedEach} ${askedEach === 1 ? "drawer" : "drawers"} on each side`, fit);
     } else if (spokenTotal != null) {
       const nL = Math.ceil(spokenTotal / 2);
       const nR = Math.floor(spokenTotal / 2);
@@ -3034,7 +3034,10 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     // A named side ("drawers on the right") is a bank beside the doors, and the doors take the width that remains.
     const upper = !!u.upperStart && u.upperStart < H - 4;
     const bankSide = drawerBankSide(frontLower);
-    const doorCount = Math.max(1, countSliding(W, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1)));
+    const centerBay = centerDrawerBay(frontLower);
+    const stackedSide = upperDoorsOverSideBanks(frontLower);
+    let doorCount = Math.max(1, countSliding(W, typedDoorCount(prompt) ?? (W > 28 ? 2 : 1)));
+    if (centerBay) doorCount = Math.max(doorCount, 2);
     // No bay is wider than the sheet's top and shelves can span (rule of thumb, with its tolerance).
     const sheetPick = (materialId ? getCatalogItem(materialId) : undefined) ?? detectMaterial(prompt);
     const sheetT = sheetPick?.dims?.thickness ?? P;
@@ -3044,17 +3047,26 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     const askedEach = perBankDrawerEach(frontLower);
     let bankTotal = u.drawersPerBank;
     // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
-    const zonesWanted = !!bankSide && doorsBuilt && !upper && !hangSection && !(bayN >= 2 && /\bbays?\b/.test(frontLower));
+    // Upper doors over side banks stack vertically. A center drawer bay is doors, drawers, doors.
+    const zonesWanted = doorsBuilt && !upper && !hangSection && !stackedSide && !(bayN >= 2 && /\bbays?\b/.test(frontLower)) && (centerBay || !!bankSide);
     // Banks beside the doors own their height; a bank under a shared section (doors, typed shelves, a rod) gets the shared stack.
     const bankShared = !zonesWanted && ((doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper));
-    const perBank = askedEach != null && bankSide === "both" && !upper && u.grid?.family !== "drawer";
+    const perBank = askedEach != null && bankSide === "both" && !upper && !stackedSide && !centerBay && u.grid?.family !== "drawer";
     if (perBank) {
       const fit = drawerRowsThatFit(askedEach, (H - P) - (bottomY + P), bankShared);
       bankTotal = fit * 2;
-      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(frontLower) ?? `${askedEach} drawers on each side`, fit);
+      if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(frontLower) ?? `${askedEach} ${askedEach === 1 ? "drawer" : "drawers"} on each side`, fit);
+    }
+    if (centerBay) {
+      const fit = drawerRowsThatFit(bankTotal, (H - P) - (bottomY + P), false);
+      if (fit < bankTotal) {
+        const phrase = frontLower.match(/\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:center|centre|middle)\s+drawers?\b|\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?drawers?\s+(?:in|at|on)\s+the\s+(?:middle|center|centre)\b/)?.[0] ?? `${bankTotal} drawers in the middle`;
+        sideBankClamp = drawerHeightNote(phrase, fit);
+        bankTotal = fit;
+      }
     }
     const zones = zonesWanted
-      ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, bankTotal, bankSide, sideSpanLimit)
+      ? mixedFrontZones(x0 + P, W - 2 * P, doorCount, bankTotal, bankSide ?? "both", sideSpanLimit, centerBay ? "center" : "sides")
       : [];
     if (zones.length > 1) {
       // The bank and the door bay are the bays now: equal-bay dividers would run through the drawers.
@@ -3064,29 +3076,39 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       const yTop = H - P;
       for (const zone of zones) {
         if (zone.drawers < 1) continue;
+        // A tall center stack keeps real drawer fronts. Filling the whole height would make fronts no one builds.
+        // Side banks keep the full-height stack they already had. No extra floor: the bay walls already carry the stack.
+        const tooTall = centerBay && drawersTooTallToFill(zone.drawers, zone.w, yTop - yBottom);
         panels.push(...drawerSection({
           x0: zone.x, innerW: zone.w, yBottom, yTop, depth: D, count: zone.drawers, width: zone.w, shares: false,
+          heightIn: tooTall ? Math.min(yTop - yBottom, zone.drawers * BANK_DRAWER_ROW_IN) : undefined,
         }).panels);
       }
       for (let i = 0; i < zones.length - 1; i++) {
         const x = zones[i].x + zones[i].w;
         panels.push(panel("divider", "Bay divider", x, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
       }
-      const doorZone = zones.find((z) => z.doors > 0) ?? zones[0];
-      // A door bay wider than the span limit gets dividers behind the doors so the top and shelves stay supported.
-      const subN = Math.max(1, Math.ceil((doorZone.w + P) / (sideSpanLimit + P)));
-      const subW = (doorZone.w - (subN - 1) * P) / subN;
-      sideDoorBays = Array.from({ length: subN }, (_, b) => ({ x: doorZone.x + b * (subW + P), w: subW }));
-      for (let b = 1; b < subN; b++) {
-        panels.push(panel("divider", subN === 2 ? "Door bay divider" : "Door bay divider " + b, doorZone.x + b * (subW + P) - P, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
-      }
+      const doorZones = zones.filter((z) => z.doors > 0);
       const rise = doorRise(0, H);
-      for (const leaf of doorLeaves({ x: doorZone.x, w: doorZone.w, count: doorCount })) {
-        panels.push(panel("door", leaf.name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+      sideDoorBays = [];
+      for (const zone of doorZones) {
+        // A door bay wider than the span limit gets dividers behind the doors so the top and shelves stay supported.
+        const subN = Math.max(1, Math.ceil((zone.w + P) / (sideSpanLimit + P)));
+        const subW = (zone.w - (subN - 1) * P) / subN;
+        for (let b = 0; b < subN; b++) sideDoorBays.push({ x: zone.x + b * (subW + P), w: subW });
+        for (let b = 1; b < subN; b++) {
+          const label = doorZones.length === 1 ? (subN === 2 ? "Door bay divider" : "Door bay divider " + b) : "Door bay divider";
+          panels.push(panel("divider", label, zone.x + b * (subW + P) - P, yBottom, backT, P, Math.max(P, yTop - yBottom), Math.max(P, D - backT - P)));
+        }
+        for (const leaf of doorLeaves({ x: zone.x, w: zone.w, count: zone.doors })) {
+          const sideName = zone.x + zone.w / 2 < 0 ? "Left" : "Right";
+          const name = doorZones.length === 1 ? leaf.name : zone.doors === 1 ? `${sideName} door` : `${sideName} ${leaf.name.charAt(0).toLowerCase()}${leaf.name.slice(1)}`;
+          panels.push(panel("door", name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+        }
       }
       doorsBuilt = false;
       // The door bay keeps its shelves; they stop at the bay dividers.
-    } else {
+    } else if (!centerBay) {
     const lowerShared = (doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper);
     const yTop = upper ? u.upperStart! : H - P;
     const banded = bandedDrawers({
@@ -3133,6 +3155,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     drawerAboveBottom = sec.aboveBottom;
     drawersFillLower = sec.belowTop == null && sec.aboveBottom == null;
     }
+    } else {
+      stackNote = "You asked for drawers in the middle and doors on each side. This width cannot put a drawer bank between two doors.";
     }
   }
 
@@ -3423,6 +3447,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   }
 
   const alcove = spec.opening.kind === "alcove" || spec.opening.kind === "pocket";
+  // "Open bays, full height" is only true when nothing splits the bay: no door, no drawer front.
+  const openFullHeightBays = !panels.some((p) => p.type === "door" || /drawer front/i.test(p.name));
   const notes = [
     `${spec.name}. ${alcove ? "Fitted to the opening." : "Stands on its own on the floor."}`,
     `Unit ${u.width}" W × ${u.depth}" D × ${u.height}" H. ¾" plywood. Front reads straight.`,
@@ -3457,8 +3483,10 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
               ? `${Math.max(3, shelves + 1)} usable open bays (stacked). Glue and screw the shelves; do not pin them.`
               : shelves
                 ? `${shelves} fixed ${mediaWantsDoors ? "" : "open "}shelf line${shelves === 1 ? "" : "s"}. Glue and screw; do not pin them.`
-                : "Open bays, full height between the bottom and the top.",
-          ].join(" ")
+                : openFullHeightBays
+                  ? "Open bays, full height between the bottom and the top."
+                  : "",
+          ].filter((line) => line).join(" ")
         : kitchenBase
           ? [
               `Kitchen base cabinet — floor carcase with door${u.doors ? "(s)" : ""}, 3½" toekick, counter height ~${H}".`,

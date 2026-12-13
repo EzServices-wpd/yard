@@ -5,7 +5,7 @@ import { SLIDE_LENGTHS_IN, slideForDepth } from "./stockLook";
 import { countGrid, frontBands, layoutDrawerCount, typedLayout, type FrontBand } from "./countGrid";
 import { closetShelfClearIn, SHELF_CLEAR_FLOOR_IN } from "./shelfClear";
 import { typedHeadNoun } from "./headNoun";
-import { perBankDrawerEach } from "./fittedShared";
+import { perBankDrawerEach, perBankDrawerPhrase } from "./fittedShared";
 
 /**
  * Front sections (class F17 doors-drawers, 10-17). A carcase's front is split into sections, and each section owns its
@@ -58,6 +58,30 @@ export function drawerBankSide(text: string): BankSide | null {
   return null;
 }
 
+/**
+ * Drawers in the center, doors on the left and the right.
+ * "drawers in the middle and doors on each side", "center drawers with doors on each side".
+ * Drawers on each side (a door bay in the middle) is the other layout.
+ */
+export function centerDrawerBay(text: string): boolean {
+  const lower = text.toLowerCase();
+  const drawersMiddle =
+    /\bdrawers?\s+(?:in|at|on)\s+the\s+(?:middle|center|centre)\b/.test(lower) ||
+    /\b(?:middle|center|centre)\s+drawers?\b/.test(lower);
+  const doorsEachSide = /\bdoors?\s+(?:on|to|at)\s+(?:each|either|both)\s+sides?\b/.test(lower);
+  return drawersMiddle && doorsEachSide;
+}
+
+/**
+ * Upper (or top) doors over drawer banks on each side.
+ * The side banks stay in the lower band. A full-height center door would drop "upper".
+ */
+export function upperDoorsOverSideBanks(text: string): boolean {
+  const bands = frontBands(text);
+  if (!bands || perBankDrawerEach(text) == null || drawerBankSide(text) !== "both") return false;
+  return bands.some((b) => b.kind === "door" && b.place === "top") && bands.some((b) => b.kind === "drawer" && b.place === "bottom");
+}
+
 export type OpeningZone = { x: number; w: number; doors: number; drawers: number };
 
 const BANK_MIN = 11;
@@ -81,13 +105,45 @@ export function mixedFrontZones(
   drawerN: number,
   side: BankSide,
   spanLimit: number,
+  place: "sides" | "center" = "sides",
 ): OpeningZone[] {
+  const r8 = (n: number) => Math.round(n * 8) / 8;
+  if (place === "center") {
+    // One drawer stack in the middle, a door bay on each side. The last bay absorbs rounding.
+    const leftDoors = Math.ceil(doorN / 2);
+    const rightDoors = doorN - leftDoors;
+    if (leftDoors < 1 || rightDoors < 1 || drawerN < 1) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+    const gaps = 2 * P;
+    const limit = spanLimit > 0 ? spanLimit : innerW;
+    const doorNeed = doorN * LEAF_FLOOR;
+    let bank = Math.min(BANK_MAX, Math.max(BANK_MIN, BANK_AIM));
+    if (bank > limit) bank = limit;
+    if (innerW - bank - gaps < doorNeed) bank = innerW - gaps - doorNeed;
+    // 8" still cuts a real drawer box. Narrower than that, the caller keeps one opening and says so.
+    if (bank < 8) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+    const bankR = r8(bank);
+    const leftW = r8(((innerW - bankR - gaps) * leftDoors) / doorN);
+    const rightLeaf = (innerW - bankR - gaps - leftW) / rightDoors;
+    if (leftW / leftDoors < LEAF_FLOOR - 1e-6 || rightLeaf < LEAF_FLOOR - 1e-6) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+    const parts = [
+      { doors: leftDoors, drawers: 0, w: leftW },
+      { doors: 0, drawers: drawerN, w: bankR },
+      { doors: rightDoors, drawers: 0, w: 0 },
+    ];
+    let x = innerX;
+    return parts.map((part, i) => {
+      const last = i === parts.length - 1;
+      const w = last ? r8(innerX + innerW - x) : part.w;
+      const zone = { x, w, doors: part.doors, drawers: part.drawers };
+      x += w + (last ? 0 : P);
+      return zone;
+    });
+  }
   const leftN = side === "right" ? 0 : side === "left" ? drawerN : Math.ceil(drawerN / 2);
   const rightN = side === "left" ? 0 : drawerN - leftN;
   const banks = (leftN > 0 ? 1 : 0) + (rightN > 0 ? 1 : 0);
   if (banks === 0 || doorN < 1) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
   const gaps = banks * P;
-  const r8 = (n: number) => Math.round(n * 8) / 8;
   const limit = spanLimit > 0 ? spanLimit : innerW;
   let bank = (innerW - gaps - Math.max(14, doorN * LEAF_MIN)) / banks;
   bank = Math.min(BANK_MAX, Math.max(BANK_MIN, Math.min(BANK_AIM, bank)));
@@ -148,17 +204,28 @@ export function drawerRowsThatFit(count: number, clear: number, shares = false):
   return n;
 }
 
+/** "1 drawer" or "N drawers". A count of 1 is singular. */
+function drawerWord(n: number): string {
+  const c = Math.round(Math.abs(n));
+  return `${c} drawer${c === 1 ? "" : "s"}`;
+}
+
+/** A count this note wrote ("1 drawers", "2 drawer") agrees with the noun. Words the person typed ("one drawer") stay. */
+function agreeCountPhrase(phrase: string): string {
+  return phrase.replace(/\b1\s+drawers\b/g, "1 drawer").replace(/\b([2-9]|1[0-2])\s+drawer\b(?!s)/g, "$1 drawers");
+}
+
 /** One drawer stack clamped to the height. The count it names is the count the model built. */
 export function drawerHeightNote(phrase: string, fit: number): string {
-  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
-  return `You asked for ${phrase}. This height fits ${word(fit)}, so ${word(fit)} ${fit === 1 ? "is" : "are"} built.`;
+  const said = agreeCountPhrase(phrase);
+  return `You asked for ${said}. This height fits ${drawerWord(fit)}, so ${drawerWord(fit)} ${fit === 1 ? "is" : "are"} built.`;
 }
 
 /** The clamp note. It quotes the ask, so a count checker does not also say the built total was the ask. */
 export function sideBankHeightNote(phrase: string, fit: number): string {
   const built = fit * 2;
-  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
-  return `You asked for ${phrase}. This height fits ${word(fit)} in each bank, so ${word(built)} are built.`;
+  const said = agreeCountPhrase(phrase);
+  return `You asked for ${said}. This height fits ${drawerWord(fit)} in each bank, so ${drawerWord(built)} ${built === 1 ? "is" : "are"} built.`;
 }
 
 /** The drawer count the ask names: "3 drawers", "two drawers", "a drawer"; bare "drawers" is two, "drawer" one.
@@ -524,10 +591,9 @@ function fullDrawerCount(
 }
 
 function stackFallbackNote(doorWords: string | undefined, drawerWords: string, fit: number): string {
-  const asked = doorWords ? `${doorWords} and ${drawerWords}` : drawerWords;
-  const word = (n: number) => `${n} drawer${n === 1 ? "" : "s"}`;
+  const asked = agreeCountPhrase(doorWords ? `${doorWords} and ${drawerWords}` : drawerWords);
   const off = doorWords ? " This height cannot stack doors over the drawers, so the doors are left off." : "";
-  return `You asked for ${asked}.${off} This height fits ${word(fit)}, so ${word(fit)} ${fit === 1 ? "is" : "are"} built.`;
+  return `You asked for ${asked}.${off} This height fits ${drawerWord(fit)}, so ${drawerWord(fit)} ${fit === 1 ? "is" : "are"} built.`;
 }
 
 /**
@@ -592,6 +658,17 @@ export function bandedDrawers(o: {
     const cols = colsFor(asked);
     const sec = place(asked, o.yBottom, o.yTop, true, cols, true);
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: false };
+  }
+  // "N drawers on each side" under an upper door band: N in each lower bank, doors across the band above both.
+  const eachSide = perBankDrawerEach(o.prompt);
+  if (eachSide != null && drawerBankSide(o.prompt) === "both" && doorTop) {
+    const planned = planFootBank(o.yTop - o.yBottom, eachSide, () => 1);
+    if (planned) {
+      const sec = place(planned.count * 2, o.yBottom, o.yTop, true, 2, true, undefined, undefined, planned.secH);
+      const phrase = perBankDrawerPhrase(o.prompt) ?? `${eachSide} ${eachSide === 1 ? "drawer" : "drawers"} on each side`;
+      const note = planned.count < eachSide ? sideBankHeightNote(phrase, planned.count) : null;
+      return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: true, note };
+    }
   }
   const clear = o.yTop - o.yBottom;
   // Narrower columns than the usual split, only where a box stays a real drawer width.
