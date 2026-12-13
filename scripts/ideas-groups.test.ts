@@ -32,10 +32,10 @@ test("every listed build type is in exactly one group; a type no group names fai
   assert.deepEqual(unmapped(["zz-new-type"]), ["zz-new-type"]);
   // Chief's placements (10-26): cat tree and shelf are furniture, the arch's base molding is a weekend project.
   assert.deepEqual(["cat-tree", "shelf", "garden-arch-base-molding", "eiffel-tower", "abacus"].map(groupOf), ["furniture", "furniture", "weekend", "landmarks", "toys"]);
-  // Every catalog card shows once across the groups (cards plus See all rows): 100 types on 10-25.
+  // Every catalog card shows once across the groups (cards plus See all rows).
   const seen = groupCards(all).flatMap((g) => { const v = groupView(g.cards, true, Infinity); return [...v.top, ...v.rows].map((c) => c.slug); });
   assert.deepEqual([seen.length, new Set(seen).size], [all.length, all.length]);
-  assert.equal(all.length, 144);
+  assert.equal(all.length, 148);
 });
 
 test("a type no group names is never hidden: it lands in More builds as a row, its New mark kept", () => {
@@ -84,20 +84,20 @@ test("groups: a heading each, in order, content-visibility, See all says the gro
 test("See all opens in place: SECTION_SHOW drawn cards, then the rest as rows ALL_SHOW at a time", () => {
   const furniture = groupCards(all).find((g) => g.id === "furniture")!.cards;
   const drawn = furniture.filter((c) => c.drawing).length;
-  // 59 furniture types on 10-25 (58 Trusted/curated, plus the Unverified utility cart, which keeps no picture).
+  // Furniture grew by the new illustrated cabinets, shelves and tables. The Unverified utility cart still keeps no picture.
   const pictured = furniture.filter((c) => !c.unverified);
-  assert.equal(furniture.length, 79);
+  assert.equal(furniture.length, 84);
   assert.equal(drawn, pictured.filter((c) => c.drawing).length);
   // Gate cards carry their own drawing; it is not in the manifest, so a log row of that type stays a row.
   assert.equal(drawn, pictured.filter((c) => drawingForType(c.buildType) || (c.section === "Catalog" && c.drawing)).length);
   assert.ok(drawn >= SECTION_SHOW);
   const shut = groupView(furniture, false, ALL_SHOW);
-  assert.deepEqual([shut.top.length, shut.rows.length, shut.button, shut.label], [SECTION_SHOW, 0, true, "See all 79"]);
+  assert.deepEqual([shut.top.length, shut.rows.length, shut.button, shut.label], [SECTION_SHOW, 0, true, "See all 84"]);
   assert.ok(shut.top.every((c) => c.drawing && !c.unverified), "cards are drawn and graded enough to picture; undrawn and Unverified types wait in the rows");
   const open = groupView(furniture, true, ALL_SHOW);
-  assert.deepEqual([open.rows.length, open.left, open.shown], [ALL_SHOW, 79 - SECTION_SHOW - ALL_SHOW, SECTION_SHOW + ALL_SHOW]);
-  const more = groupView(furniture, true, 3 * ALL_SHOW);
-  assert.deepEqual([more.rows.length, more.left, more.shown], [79 - SECTION_SHOW, 0, 79]);
+  assert.deepEqual([open.rows.length, open.left, open.shown], [ALL_SHOW, 84 - SECTION_SHOW - ALL_SHOW, SECTION_SHOW + ALL_SHOW]);
+  const more = groupView(furniture, true, furniture.length);
+  assert.deepEqual([more.rows.length, more.left, more.shown], [84 - SECTION_SHOW, 0, 84]);
   // Toys: 11 types. Yard Design keeps drawing more (rocket, viking ship on 10-26/27), so the cards are exactly the toys the
   // drawings manifest has (drawingForType, read here, not the page) and the rest are rows; abacus and catapult always draw.
   const toyCards = groupCards(all).find((g) => g.id === "toys")!.cards;
