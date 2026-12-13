@@ -41,9 +41,9 @@ test("search finds what visitors type: bookshelf, kid, toy chest, beginner, chea
     const t = titles(q);
     assert.ok(t.includes("Bunk bed") && t.some((x) => /popsicle/i.test(x)), `${q}: ${t}`);
   }
-  // No card is a toy chest; the free plan page is, so search links it (and "kid" reaches it through "toys").
-  for (const q of ["toy chest", "kid"]) assert.match(page(q), /<a href="\/plans\/toy-chest"/, q);
-  assert.doesNotMatch(page("bookcase"), /href="\/plans\/bookcase"/, "a plan whose build a card already is stays out");
+  assert.equal(titles("toy chest")[0], "Toy chest");
+  // The toy chest is a card now, so its free plan stays out of search (same rule as the bookcase).
+  for (const q of ["toy chest", "kid", "bookcase"]) assert.doesNotMatch(page(q), /href="\/plans\/(?:toy-chest|bookcase)"/, q);
   for (const q of ["beginner", "cheap"]) {
     const hits = searchCards(pool, q);
     assert.ok(hits.length >= 5, `${q}: ${hits.length}`);
@@ -103,10 +103,10 @@ test("every nav landmark has a label, and the labels on one page differ", () => 
   for (const set of [label("src/components/site/chrome.tsx"), [...label("src/routes/index.tsx"), "Footer"]]) assert.equal(new Set(set).size, set.length, String(set));
 });
 
-test("the empty line says 'No saved idea yet.' only when search found nothing at all, not above a plan link", () => {
-  const plan = page("toy chest");
-  assert.match(plan, /href="\/plans\/toy-chest"/);
-  assert.doesNotMatch(plan, /No saved idea yet/);
+test("the empty line says 'No saved idea yet.' only when search found nothing at all", () => {
+  const chest = page("toy chest");
+  assert.match(chest, /data-idea="toy-chest"/);
+  assert.doesNotMatch(chest, /No saved idea yet/);
   assert.match(page("zzqx"), /No saved idea yet\./);
   // The count line names the hits the page shows (#162: one card per build type, so "Too small for books" no longer
   // rides along with the corner shelf; the number comes from the same pool, not a constant).
