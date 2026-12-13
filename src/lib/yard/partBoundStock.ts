@@ -302,6 +302,39 @@ export function roleMatches(role: string, part: string | PartRef): boolean {
   return roleTest(role).test(name);
 }
 
+/**
+ * Cut-list labels for the same part the prompt named.
+ * "top" is Desktop or Top. "sides" is Upright. "panels" is the sheet faces
+ * (upright, shelf, door, top, back, and the rest), not a word that has to sit in the label.
+ * Stock binding still uses roleMatches; this is only how a disclosure finds the cut.
+ */
+const PANEL_CUT = /^(?:uprights?|sides?|shel(?:f|ves)|doors?|backs?|bottoms?|tops?|desktops?|counters?|seats?|lids?|decks?|dividers?|panels?)$/i;
+
+function cutLabelPart(label: string): { name: string; type?: string; drawerPart?: string } {
+  const name = label.trim();
+  if (/^drawer fronts?$/i.test(name)) return { name, drawerPart: "front" };
+  if (/^drawer bottoms?$/i.test(name)) return { name, drawerPart: "bottom" };
+  if (/^drawer sides?$/i.test(name)) return { name, drawerPart: "side" };
+  if (/^drawer backs?$/i.test(name)) return { name, drawerPart: "back" };
+  if (/^desktops?$/i.test(name)) return { name, type: "counter" };
+  if (/^counters?$/i.test(name)) return { name, type: "counter" };
+  if (/^uprights?$/i.test(name)) return { name: "Upright", type: "upright" };
+  if (/^sides?$/i.test(name)) return { name: "Side", type: "upright" };
+  if (/^shel(?:f|ves)$/i.test(name)) return { name, type: "shelf" };
+  if (/^doors?$/i.test(name)) return { name, type: "door" };
+  if (/^backs?$/i.test(name)) return { name, type: "back" };
+  if (/^tops?$|^seats?$|^lids?$/i.test(name)) return { name, type: "top" };
+  if (/^bottoms?$/i.test(name)) return { name, type: "bottom" };
+  if (/^dividers?$/i.test(name)) return { name, type: "divider" };
+  if (/^panels?$/i.test(name)) return { name, type: "panel" };
+  return { name };
+}
+
+export function cutLabelMatchesRole(role: string, label: string): boolean {
+  if (roleMatches(role, cutLabelPart(label))) return true;
+  return /^panels?$/.test(role) && PANEL_CUT.test(label.trim());
+}
+
 /** The species a part-bound phrase gives this panel, once the panel is cut from that phrase's stock. */
 export function speciesForPanel(prompt: string, panel: PartRef): NamedLumberSpecies | null {
   for (const phrase of stockPhrases(prompt || "")) {

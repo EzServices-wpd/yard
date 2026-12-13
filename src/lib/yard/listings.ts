@@ -22,7 +22,8 @@ import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbou
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
 import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
 import { speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
-import { speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
+import { cutLabelMatchesRole, roleMatches, speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
+import { cutListName } from "./shopPlural";
 
 export type ListingOffer = {
   catalogId: string;
@@ -1817,42 +1818,104 @@ const SPECIES_LINING = / ?Stock is .+?\(structural\)\. [A-Z][a-z]+ in the title 
  * Otherwise the generic offer stays (Sande or the plain sanded sheet) and the note says it is not the species asked for.
  * The generic offer is never retitled as birch, oak, walnut, or any species it is not.
  */
+type BoundProject = {
+  prompt?: string;
+  typedPrompt?: string;
+  notes?: string[];
+  panels?: { name: string; type?: string; drawerPart?: string }[];
+};
+
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A 1/4" backer. A broader part word does not hang its disclosure on this sheet when a thicker sheet supplies the same word. */
+function isThinSheet(line: BomLine): boolean {
+  return /plywood-1-4/.test(line.catalogId ?? "") || /\b1\/4\b|¼|backer/i.test(line.name);
+}
+
+/** The Buy line's name, plus the checked offer when that title is a different string. */
+function sheetWords(line: BomLine): string {
+  const offer = (line.offers ?? []).find((o) => o.best)?.title ?? line.offers?.[0]?.title ?? "";
+  return offer && offer !== line.name ? `${line.name} (${offer})` : line.name;
+}
+
+function partSheetSentence(role: string, sheet: string, species: string, word: string): string {
+  const are = role.endsWith("s") ? "are" : "is";
+  return `The ${role} ${are} cut from ${sheet}. This plan prices that sheet for the ${role} instead of the ${species} ${word} you asked for.`;
+}
+
+function retitlePartSheet(note: string, role: string, label: string): string {
+  const are = role.endsWith("s") ? "are" : "is";
+  const re = new RegExp(`(The ${escRe(role)} ${are} cut from ).+?(?=\\. This plan prices that sheet for the ${escRe(role)} instead of)`);
+  return note.replace(re, `$1${label}`);
+}
+
+/**
+ * Plywood Buy lines that the cut list actually cuts this role from.
+ * A thin backer is dropped when a thicker sheet also supplies the role,
+ * so "panels" or "top" does not speak on the 1/4" back. A back that is
+ * only on that backer keeps it: that is the sheet Buy prices for the back.
+ */
+function sheetsForRole(project: BoundProject, plan: BuildPlan, role: string): BomLine[] {
+  const families = new Set<string>();
+  for (const panel of project.panels ?? []) {
+    if (roleMatches(role, panel)) families.add(cutListName(panel.name, panel.type));
+  }
+  const wanted = new Set<BomLine>();
+  for (const cut of plan.cutList) {
+    if (!families.has(cut.name) && !cutLabelMatchesRole(role, cut.name)) continue;
+    const line = plan.bom.find((b) => b.name === cut.material && /^plywood-/.test(b.catalogId ?? ""));
+    if (line) wanted.add(line);
+  }
+  const lines = plan.bom.filter((b) => wanted.has(b));
+  const thick = lines.filter((b) => !isThinSheet(b));
+  return thick.length ? thick : lines;
+}
+
 /** Doors, panels and other parts asked in a species plywood: say which sheet those parts are cut from. A shared carcass sheet is not retitled as that species. */
-function disclosePartBoundSpeciesPlywood(prompt: string, plan: BuildPlan): BuildPlan {
+function disclosePartBoundSpeciesPlywood(project: BoundProject, plan: BuildPlan): BuildPlan {
+  const prompt = project.typedPrompt || project.prompt || "";
   const whole = new Set(speciesOfSheetPhrase(prompt).map((s) => s.id));
   const phrases = stockPhrases(prompt).filter(
     (p) => p.species && (p.sheet === "plywood" || p.sheet === "ply") && !speciesPlywoodLiningAsk(prompt, p) && !whole.has(p.species.id),
   );
   if (!phrases.length) return plan;
-  const cutHay = plan.cutList.map((c) => c.name).join("\n");
-  const live = phrases.filter((p) => {
-    const stem = p.role.replace(/ves$/, "f").replace(/s$/, "");
-    return new RegExp(`\\b${p.role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b|\\b${stem}s?\\b`, "i").test(cutHay);
+  let notes = [...(project.notes ?? [])];
+  const extra = new Map<BomLine, string[]>();
+  for (const phrase of phrases) {
+    const lines = sheetsForRole(project, plan, phrase.role);
+    if (!lines.length) continue;
+    const sp = phrase.species!.display.toLowerCase();
+    const word = phrase.sheet === "ply" ? "plywood" : (phrase.sheet ?? "plywood");
+    const label = lines.map((l) => l.name).join(" and ");
+    notes = notes.map((n) => retitlePartSheet(n, phrase.role, label));
+    const said = partSheetSentence(phrase.role, label, sp, word);
+    if (!notes.some((n) => n.includes(said))) notes.push(said);
+    for (const line of lines) {
+      const buy = partSheetSentence(phrase.role, sheetWords(line), sp, word);
+      if ((line.notes ?? "").includes(buy)) continue;
+      const list = extra.get(line) ?? [];
+      if (!list.includes(buy)) list.push(buy);
+      extra.set(line, list);
+    }
+  }
+  const prev = project.notes ?? [];
+  if (notes.length !== prev.length || notes.some((n, i) => n !== prev[i])) project.notes = notes;
+  if (!extra.size) return plan;
+  let changed = false;
+  const bom = plan.bom.map((line) => {
+    const add = extra.get(line);
+    if (!add?.length) return line;
+    changed = true;
+    return { ...line, notes: `${line.notes ?? ""} ${add.join(" ")}`.trim() };
   });
-  if (!live.length) return plan;
-  const structural = plan.bom.filter((l) => /^plywood-/.test(l.catalogId ?? "") && !/backer|thin/i.test(`${l.name} ${l.notes ?? ""}`));
-  const stand = [...structural].sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0];
-  if (!stand) return plan;
-  const extra = live
-    .map((p) => {
-      const sp = p.species!.display.toLowerCase();
-      const word = p.sheet === "ply" ? "plywood" : p.sheet;
-      const offer = (stand.offers ?? []).find((o) => o.best)?.title ?? stand.offers?.[0]?.title ?? "";
-      const bought = offer && offer !== stand.name ? `${stand.name} (${offer})` : stand.name;
-      const are = p.role.endsWith("s") ? "are" : "is";
-      return `The ${p.role} ${are} cut from ${bought}. This plan prices that sheet for the ${p.role} instead of the ${sp} ${word} you asked for.`;
-    })
-    .filter((s) => !(stand.notes ?? "").includes(s))
-    .join(" ");
-  if (!extra) return plan;
-  return { ...plan, bom: plan.bom.map((line) => (line === stand ? { ...line, notes: `${line.notes ?? ""} ${extra}`.trim() } : line)) };
+  return changed ? { ...plan, bom } : plan;
 }
 
-export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?: string }, plan: BuildPlan): BuildPlan {
+export function honestSpeciesPlywoodBuy(project: BoundProject, plan: BuildPlan): BuildPlan {
   const prompt = project.typedPrompt || project.prompt || "";
   // The species typed against the sheet word, not the first species anywhere in the prompt.
   const asked = speciesOfSheetPhrase(prompt);
-  if (!asked.length) return disclosePartBoundSpeciesPlywood(prompt, plan);
+  if (!asked.length) return disclosePartBoundSpeciesPlywood(project, plan);
   const species = asked[0];
   const several = asked.length > 1;
   let cutList = plan.cutList;
@@ -1902,7 +1965,7 @@ export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?
         instructions,
         totals: { ...plan.totals, estCostUsd: Math.round((plan.totals.estCostUsd + changedCost) * 100) / 100 },
       };
-  return disclosePartBoundSpeciesPlywood(prompt, next);
+  return disclosePartBoundSpeciesPlywood(project, next);
 }
 
 /** One Home Depot offer for `count` items from a checked listing (packs rounded up), and its line total. */
