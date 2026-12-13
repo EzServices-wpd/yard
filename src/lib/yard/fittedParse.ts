@@ -29,6 +29,8 @@ import {
   wantsBookHold, wantsPrintHold, wantsShoes, wantsSoundbarHold, type HouseAffordance, type HouseFamily,
   type TableTopShape,
   namesCoatHang,
+  isGarmentRack,
+  isHangingArmoire,
   isFreestandingTallStorage,
 } from "./family";
 import {
@@ -960,7 +962,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
                           ? 12
                         : house?.family === "hung-cabinet"
                           ? 12
-                        : /shelf|rack/.test(lower) && !/\b(?:wardrobe|armoire)\b/.test(lower)
+                        : /shelf|rack/.test(lower) && !/\b(?:wardrobe|armoire)\b/.test(lower) && !isGarmentRack(lower)
                           ? 12
                           : (clothesRodDefaultDepth(lower, program) ?? 16));
     if (trip.d == null) {
@@ -1229,6 +1231,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
     isSlotRack(lower) ||
     isOpenKitchenShelving(lower) ||
     isFilingShelf(lower) ||
+    isGarmentRack(lower) ||
     isPrinterStand(lower) ||
     isKitchenIsland(lower) ||
     isPrepTable(lower) ||
@@ -1484,7 +1487,9 @@ export function parseBrief(prompt: string): FittedSpec | null {
                                                 ? cabinetStem(lower)
                                               : program === "storage" && /\bshel(?:f|ves)\b/.test(lower)
                                                 ? "Shelf unit"
-                                                : names[program];
+                                                : program === "wardrobe"
+                                                  ? hangingStem(lower)
+                                                  : names[program];
 
   if (typeof openingFit !== "undefined" && openingFit && trip.w && trip.h && trip.d) {
     const axisLabeledAll =
@@ -1552,6 +1557,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
       ...(boardSnapNote ? [boardSnapNote] : []),
     ],
   };
+}
+
+/** The wardrobe class is titled for the hanging noun typed: an armoire or a garment rack, never a bare Wardrobe. */
+function hangingStem(lower: string): string {
+  if (/\bwardrobe/.test(lower)) return "Wardrobe";
+  if (isHangingArmoire(lower)) return "Armoire";
+  const rack = lower.match(/\b(garment|clothes|clothing)\s+racks?\b/);
+  return rack ? `${rack[1][0].toUpperCase()}${rack[1].slice(1)} rack` : "Wardrobe";
 }
 
 /** Universal usable clear height between shelves (general storage). */

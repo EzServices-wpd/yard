@@ -718,10 +718,17 @@ export function stripJoinWords(prompt: string): string {
     .trim();
 }
 
+/** "wardrobe with a closet rod": on a hanging build the closet rod is its rod (a part), not the stock it is built from. */
+function stripHangingRod(prompt: string): string {
+  const rod = /\b(with|and|plus)\s+(?:(?:a|an|one|two|\d+)\s+)?closet\s+(?:rods?|poles?)\b/gi;
+  if (!/\b(?:closets?|wardrobes?|armoires?|(?:garment|clothes|clothing)\s+racks?)\b/i.test(prompt.replace(rod, " "))) return prompt;
+  return prompt.replace(rod, "$1 rod");
+}
+
 export function detectMaterial(prompt: string): CatalogItem {
   // Contents are not stock. A from / in / out of clause, or a leading material word, still is.
   // A count grid ("2 x 4 drawers") is not a 2×4.
-  const stockPrompt = stripJoinWords(stripHeldPurpose(withoutCountGrid(prompt)));
+  const stockPrompt = stripJoinWords(stripHeldPurpose(withoutCountGrid(stripHangingRod(prompt))));
   const clauses = bodyStockClauses(stockPrompt);
   for (let i = clauses.length - 1; i >= 0; i--) {
     const item = detectMaterialPhrases(clauses[i].tail);
