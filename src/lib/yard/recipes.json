@@ -5878,7 +5878,8 @@
    "notes": [
     "Flat rectangular hardwood slab used as a food prep surface"
    ],
-   "learned": true
+   "learned": true,
+   "held": "Flagged by the learned-recipe checks: Buy Food-safe mineral oil: no part is cut from it"
   },
   {
    "key": "wall-clock-frame",

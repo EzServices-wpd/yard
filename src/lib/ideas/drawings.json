@@ -946,34 +946,6 @@
   "stock": "plywood-3-4-4x8",
   "model": "/ideas/models/cabinet.a30dbd10.json"
  },
- "wine-cabinet": {
-  "v": "38c761c0",
-  "w": 480,
-  "h": 360,
-  "parts": 11,
-  "bytes": 5203,
-  "dims": {
-   "width": 36,
-   "height": 30,
-   "depth": 16.75
-  },
-  "stock": "plywood-3-4-4x8",
-  "model": "/ideas/models/wine-cabinet.12e37acc.json"
- },
- "file-cabinet": {
-  "v": "aa68ea4f",
-  "w": 480,
-  "h": 360,
-  "parts": 28,
-  "bytes": 9268,
-  "dims": {
-   "width": 36,
-   "height": 30,
-   "depth": 16.75
-  },
-  "stock": "plywood-3-4-4x8",
-  "model": "/ideas/models/file-cabinet.5caa50a9.json"
- },
  "utility-cabinet": {
   "v": "abb17e78",
   "w": 480,
@@ -1184,18 +1156,32 @@
   "stock": "plywood-3-4-4x8",
   "model": "/ideas/models/buffet-cabinet.11b4b4b7.json"
  },
- "cutting-board": {
-  "v": "ebc157c0",
+ "wine-cabinet": {
+  "v": "aef5fdc3",
   "w": 480,
   "h": 360,
-  "parts": 1,
-  "bytes": 2832,
+  "parts": 11,
+  "bytes": 5200,
   "dims": {
-   "width": 18,
-   "height": 0.75,
-   "depth": 12
+   "width": 36,
+   "height": 30,
+   "depth": 16
   },
-  "stock": "lumber-1x4-8",
-  "model": "/ideas/models/cutting-board.a073ee4e.json"
+  "stock": "plywood-3-4-4x8",
+  "model": "/ideas/models/wine-cabinet.12e37acc.json"
+ },
+ "file-cabinet": {
+  "v": "2ca19de0",
+  "w": 480,
+  "h": 360,
+  "parts": 28,
+  "bytes": 9265,
+  "dims": {
+   "width": 36,
+   "height": 30,
+   "depth": 16
+  },
+  "stock": "plywood-3-4-4x8",
+  "model": "/ideas/models/file-cabinet.5caa50a9.json"
  }
 }

@@ -10,7 +10,7 @@ export const GROUPS: { id: string; title: string; line: string; types: string }[
   { id: "landmarks", title: "Landmarks and models", line: "Towers and bridges from sticks and straws.", types: "eiffel-tower lattice-tower brooklyn-bridge bridge lighthouse windmill white-house empire-state-building space-needle covered-bridge barn water-wheel" },
   { id: "weekend", title: "Weekend projects", line: "Out in the yard by Sunday.", types: "birdhouse ladder garden-arch garden-arch-base-molding raised-garden-bed dog-house bike-rack deck-box trellis chicken-coop mailbox-post firewood-unit workbench toolbox bird-feeder outdoor-storage-bench picnic-table sawhorse" },
   { id: "toys", title: "Toys and games", line: "Things to play with.", types: "soccer-goal rocket dollhouse abacus catapult swing-set sailboat dinosaur viking-ship train-engine cardboard-robot toy-chest" },
-  { id: "crafts", title: "Crafts", line: "Small makes for a table and an afternoon.", types: "picture-frame dog wall-mounted-mail-organizer key-holder-wall-mounted guitar-hanger jewelry-box cutting-board" },
+  { id: "crafts", title: "Crafts", line: "Small makes for a table and an afternoon.", types: "picture-frame dog wall-mounted-mail-organizer key-holder-wall-mounted guitar-hanger jewelry-box" },
 ];
 /** Where a type no row names lands on the page (never hidden); the coverage test keeps it empty. */
 export const OTHER = { id: "more", title: "More builds", line: "", types: "" };

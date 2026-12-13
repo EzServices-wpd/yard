@@ -41,7 +41,7 @@ test("All ideas lists every Trusted, unheld, non-generic build type exactly once
   assert.equal(all.length, want.length + curatedOnly.length + unvRows.length + variants.length);
   // 10-25 Trusted types, minus held synonyms the engine now builds (planter box stays off Ideas), plus curated ideas
   // nobody has built, the gate catalog (its dowel bridge is the one stock variant, a row with no drawing), and 5 Unverified-only rows.
-  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [85, 37, 58, 5]);
+  assert.deepEqual([want.length, all.filter((c) => !c.drawing).length, curatedOnly.length, unvRows.length], [85, 37, 57, 5]);
   assert.deepEqual(feedViolations(feed, snap, gradedTypes(base)), []);
 });
 
@@ -103,7 +103,7 @@ test("the page: no flat list; every listed type is one link in its group (card o
   // The labels add up to the catalog: every group’s See all count, including the new illustrated cards.
   const labels = [...html.matchAll(/data-ideas-show-all="See all (\d+)"/g)].reduce((n, m) => n + Number(m[1]), 0);
   assert.equal(labels, all.length);
-  assert.equal(all.length, 149);
+  assert.equal(all.length, 148);
   for (const [, href] of html.matchAll(/<a href="([^"]+)"[^>]*data-idea="/g)) assert.match(href, /^\/workspace\?q=/);
   assert.doesNotMatch(html, /data-idea-no-drawing/, "a card always has its drawing");
   // An undrawn type is a row once See all opens, title, New mark and size kept (the flat list's row).

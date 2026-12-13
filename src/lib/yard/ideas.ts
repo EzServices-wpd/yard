@@ -508,8 +508,8 @@ export const IDEAS: Idea[] = [
     group: "house",
     section: "Store",
     label: "Wine cabinet",
-    size: "36 × 17 × 30",
-    prompt: "wine cabinet",
+    size: "36 × 16 × 30",
+    prompt: "wine cabinet 36 wide 30 tall 16 deep",
     blurb: "A floor cabinet for bottles.",
   },
   {
@@ -517,8 +517,8 @@ export const IDEAS: Idea[] = [
     group: "house",
     section: "Store",
     label: "File cabinet",
-    size: "36 × 17 × 30",
-    prompt: "file cabinet",
+    size: "36 × 16 × 30",
+    prompt: "file cabinet 36 wide 30 tall 16 deep",
     blurb: "Drawers in a floor cabinet for files.",
   },
   {
@@ -655,15 +655,6 @@ export const IDEAS: Idea[] = [
     size: "60 × 18 × 34",
     prompt: "buffet cabinet with sliding doors 60 wide 34 tall 18 deep",
     blurb: "A low cabinet with sliding doors.",
-  },
-  {
-    id: "cutting-board",
-    group: "weekend",
-    section: "Weekend",
-    label: "Cutting board",
-    size: "18 × 12 × 3/4",
-    prompt: "cutting board",
-    blurb: "One hardwood board for the counter.",
   },
 ];
 

@@ -35,7 +35,7 @@ test("every listed build type is in exactly one group; a type no group names fai
   // Every catalog card shows once across the groups (cards plus See all rows).
   const seen = groupCards(all).flatMap((g) => { const v = groupView(g.cards, true, Infinity); return [...v.top, ...v.rows].map((c) => c.slug); });
   assert.deepEqual([seen.length, new Set(seen).size], [all.length, all.length]);
-  assert.equal(all.length, 149);
+  assert.equal(all.length, 148);
 });
 
 test("a type no group names is never hidden: it lands in More builds as a row, its New mark kept", () => {
