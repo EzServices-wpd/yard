@@ -7,22 +7,32 @@ import { IdeasPageView } from "@/components/ideas/IdeasPageView";
 import { IDEAS_CHANGED, listLearnedIdeas, type LearnedIdea } from "@/lib/yard/ideaLibrary";
 import { loadIdeasFeed } from "@/lib/ideas/feedFn";
 import { canonical } from "@/lib/canonical";
+import { ideasItemList } from "@/lib/planSeo";
+
+/** What the ideas page is, in the words people search. The <title>, og:title and twitter:title match. */
+const IDEAS_TITLE = "Woodworking ideas with a 3D model, cut list and Buy list · Yard";
+const IDEAS_DESC = "Build ideas for Yard: shelves, benches, toys and weekend projects, each with a model, cut list and Buy list.";
 
 export const Route = createFileRoute("/ideas")({
   // Same HTML for every visitor: the CDN serves it for an hour and refreshes in the background.
   headers: () => ({ "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400" }),
-  head: () => ({
-    meta: [
-      { title: "Ideas · Yard" },
-      { name: "description", content: "Build ideas for Yard: shelves, benches, toys and weekend projects, each with a model, cut list and Buy list." },
-      { property: "og:title", content: "Ideas · Yard" },
-      { property: "og:description", content: "Build ideas for Yard: shelves, benches, toys and weekend projects, each with a model, cut list and Buy list." },
-      { name: "twitter:title", content: "Ideas · Yard" },
-      { name: "twitter:description", content: "Build ideas for Yard: shelves, benches, toys and weekend projects, each with a model, cut list and Buy list." },
-      ...canonical("/ideas").meta,
-    ],
-    links: canonical("/ideas").links,
-  }),
+  head: ({ loaderData }) => {
+    const c = canonical("/ideas");
+    const cards = loaderData?.feed?.sections?.flatMap((s) => s.cards) ?? [];
+    return {
+      meta: [
+        { title: IDEAS_TITLE },
+        { name: "description", content: IDEAS_DESC },
+        { property: "og:title", content: IDEAS_TITLE },
+        { property: "og:description", content: IDEAS_DESC },
+        { name: "twitter:title", content: IDEAS_TITLE },
+        { name: "twitter:description", content: IDEAS_DESC },
+        ...c.meta,
+      ],
+      links: c.links,
+      scripts: [{ type: "application/ld+json", children: JSON.stringify(ideasItemList(cards)) }],
+    };
+  },
   // Test flags (offline/local/test=1) survive here so every build link from Ideas can carry them on.
   validateSearch: (s: Record<string, unknown>): { q?: string } & TestFlags => ({
     ...(typeof s.q === "string" && s.q.trim() ? { q: s.q.slice(0, 80) } : {}),
