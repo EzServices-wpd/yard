@@ -94,3 +94,50 @@ describe("drawers under upper doors split evenly", () => {
     ["cabinet 36 wide with upper doors and 3 drawers below", 3],
   ] as const) it(q + " stays an even split", () => even(q, n));
 });
+
+describe("hutch upper doors keep real drawers, faces and counts (#668 split-X)", () => {
+  for (const q of ["hutch with upper doors and a drawer", "hutch with upper doors and 2 drawers", "hutch 60 wide with upper doors and 3 drawers", "hutch 60 wide with upper doors and drawers", "hutch 48 wide 84 tall with upper doors and 2 drawers"]) {
+    it(q + " keeps every drawer front a real drawer height", () => {
+      const p = generateFromPrompt(q);
+      assert.ok(fronts(p).length >= 1, q);
+      for (const f of fronts(p)) assert.ok(f.size.height <= 15 + 1e-6, q + " " + f.name + " " + f.size.height);
+    });
+  }
+  it("N drawers on each side under upper doors builds N in each column", () => {
+    const q = "hutch 60 wide with upper doors and 2 drawers on each side below";
+    const p = generateFromPrompt(q);
+    assert.equal(fronts(p).length, 4, q);
+    assert.ok(!(p.notes ?? []).some((n) => /You asked for 2 drawers on each side/.test(n)), q);
+  });
+  for (const q of ["hutch with glass doors on top and wood doors on bottom", "hutch with upper glass doors and lower doors"]) {
+    it(q + " glazes only the upper doors", () => {
+      const p = generateFromPrompt(q);
+      const y = upperFloor(p)!;
+      const panes = p.panels.filter((x) => x.type === "glass_panel");
+      assert.ok(panes.length >= 1, q);
+      for (const g of panes) assert.ok(g.position.y >= y - 0.05, q + " pane at " + g.position.y);
+      assert.ok(doors(p).some((d) => d.position.y + d.size.height <= y + 0.05), q + " wood lower doors");
+    });
+  }
+  it("glass doors on top and bottom glazes both sets", () => {
+    const p = generateFromPrompt("hutch with glass doors on top and bottom");
+    const y = upperFloor(p)!;
+    const panes = p.panels.filter((x) => x.type === "glass_panel");
+    assert.ok(panes.some((g) => g.position.y < y) && panes.some((g) => g.position.y > y));
+  });
+  for (const q of ["hutch 36 wide 54 tall with upper and lower doors", "hutch 36 wide 56 tall with upper and lower doors", "hutch 48 wide 60 tall with upper glass doors and lower doors"]) {
+    it(q + " builds with no door shorter than a real door", () => {
+      const p = generateFromPrompt(q);
+      assert.ok(p.panels.length > 0, q);
+      for (const d of doors(p)) assert.ok(d.size.height >= 10, q + " " + d.name + " " + d.size.height);
+      assert.ok(!(p.notes ?? []).includes("The glass is left out."), q);
+    });
+  }
+  it("2 upper doors and 2 lower doors is answered, not contradicted", () => {
+    const q = "hutch with 2 upper doors and 2 lower doors";
+    const p = build(q);
+    assert.equal(doors(p).length, 4, q);
+    assert.ok(!(p.notes ?? []).some((n) => /You asked for 2 upper doors; this hutch has 4/.test(n)), q);
+  });
+});
+

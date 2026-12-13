@@ -517,6 +517,11 @@ function evenCols(band: { row: boolean; cols?: number }, count: number, box: Sec
   return null;
 }
 
+/** Even columns for an unplaced drawer count in a foot bank (a hutch base under its upper doors), or null for the width split. */
+export function evenBankCols(count: number, box: { width: number; innerW: number; depth: number; yBottom: number; yTop: number; rowIn?: number }): number | null {
+  return evenCols({ row: false }, count, { ...box, count, shares: true });
+}
+
 function bandCount(band: FrontBand, other: FrontBand | undefined, fallback: number): number {
   if (band.count != null) return band.count;
   if (other?.count != null && fallback > other.count) return fallback - other.count;
@@ -669,8 +674,11 @@ export function bandedDrawers(o: {
   const doorsOver = o.doors || doorTop;
   const colsFor = (n: number) => evenCols(bot!, n, span(n, o.yBottom, o.yTop, true)) ?? chooseCols(bot!, n, span(n, o.yBottom, o.yTop, true));
   if (!doorsOver) {
-    const cols = colsFor(asked);
-    const sec = place(asked, o.yBottom, o.yTop, true, cols, true);
+    // "N drawers on each side" under a hutch's upper doors: N in each of two columns at the foot of the base.
+    const each = o.upperDoors && drawerBankSide(o.prompt) === "both" && (o.width - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN + 1e-6 ? perBankDrawerEach(o.prompt) : null;
+    const n = each != null ? each * 2 : asked;
+    const cols = each != null ? 2 : colsFor(asked);
+    const sec = place(n, o.yBottom, o.yTop, true, cols, true);
     return { panels: sec.panels, y0: sec.y0, belowTop: null, aboveBottom: sec.aboveBottom, fills: false, doorsAbove: false };
   }
   // "N drawers on each side" under an upper door band: N in each lower bank, doors across the band above both.
