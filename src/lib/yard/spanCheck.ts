@@ -780,6 +780,10 @@ export function autoSupportSpans(project: YardProject, prompt: string): YardProj
           const piece = longX
             ? { x: at - t / 2, y: base, z: carrier.position.z, w: t, h, d: carrier.size.depth }
             : { x: carrier.position.x, y: base, z: at - t / 2, w: carrier.size.width, h, d: t };
+          // A shelf's front rail hangs under its front edge: the support stops at the rail's back face (I26).
+          const rail = longX && panels.find((q) => /^Front rail\b/.test(q.name) && q.position.z > piece.z + 1 &&
+            overlap(piece.x, piece.x + piece.w, q.position.x, q.position.x + q.size.width) > 0 && overlap(piece.y, piece.y + piece.h, q.position.y, q.position.y + q.size.height) > 0.02);
+          if (rail) piece.d = Math.min(piece.d, rail.position.z - piece.z);
           if (hitsUse(piece.x, piece.y, piece.z, piece.w, piece.h, piece.d, boxes)) break;
           if (drawerNear(panels, piece.x, piece.x + piece.w, piece.y, piece.y + piece.h)) break;
           pushPanel(panels, "divider", `Center support ${added.length + 1}`, piece.x, piece.y, piece.z, piece.w, piece.h, piece.d, plate.materialId);

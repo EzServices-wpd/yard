@@ -1,7 +1,7 @@
 /**
  * buildFitted — FittedSpec → YardProject (main carcase assembly).
  */
-import { doorLeaves, doorRise } from "./hingedLeaf";
+import { doorFaceAsk, doorLeaves, doorRise } from "./hingedLeaf";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { featureBay } from "./heldObjects";
 import { countGrid, frontBands, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, centerDrawerBay, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerHeightNote, drawerRowsThatFit, drawerSection, drawersTooTallToFill, evenBankCols, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote, upperDoorsOverSideBanks } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, centerDrawerBay, centerDrawerCount, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerHeightNote, drawerRowsThatFit, drawerSection, drawersTooTallToFill, evenBankCols, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote, upperDoorsOverSideBanks } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -268,6 +268,9 @@ function fillCountGridFront(
 
 /** The shortest upper section that hangs its own doors; a shorter one keeps the doors on the base. */
 const HUTCH_UPPER_DOOR_MIN_IN = 12;
+
+/** The prompt asks for a clear lower space: no divider may stand in it. */
+const OPEN_LOWER_ASK = /\b(?:knee\s*(?:space|hole|room|clearance)|leg\s*room|legroom|toilet|fridge|refrigerator|dog\s+bed|pet\s+bed|hamper|trash|garbage|recycling|wheelchair|no\s+(?:center|centre|middle)\s+(?:divider|leg|post|support|upright|partition)s?|no\s+(?:divider|partition)s?|without\s+(?:a\s+)?(?:(?:center|centre|middle)\s+)?(?:divider|partition))\b/;
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
   if (spec.walls && (spec.walls.leftAngleDeg > 0.2 || spec.walls.rightAngleDeg > 0.2)) {
@@ -3059,7 +3062,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     let bankTotal = u.drawersPerBank;
     // Typed bays keep their dividers and the layout they had; a bank cannot also cross them.
     // Upper doors over side banks stack vertically. A center drawer bay is doors, drawers, doors.
-    const zonesWanted = doorsBuilt && !upper && !hangSection && !stackedSide && !(bayN >= 2 && /\bbays?\b/.test(frontLower)) && (centerBay || !!bankSide);
+    const zonesWanted = doorsBuilt && !upper && !hangSection && !stackedSide && !(bayN >= 2 && /\bbays?\b/.test(frontLower.replace(/\bdoor\s+bays?\b/g, ""))) && (centerBay || !!bankSide) && !(centerBay && doorFaceAsk(prompt).sliding);
+    // Sliding leaves ride one track across the whole front: a center bank between them would sit behind the doors.
     // Banks beside the doors own their height; a bank under a shared section (doors, typed shelves, a rod) gets the shared stack.
     const bankShared = !zonesWanted && ((doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper));
     const perBank = askedEach != null && bankSide === "both" && !upper && !stackedSide && !centerBay && u.grid?.family !== "drawer";
@@ -3069,6 +3073,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       if (fit < askedEach) sideBankClamp = sideBankHeightNote(perBankDrawerPhrase(frontLower) ?? `${askedEach} ${askedEach === 1 ? "drawer" : "drawers"} on each side`, fit);
     }
     if (centerBay) {
+      // A count typed on the center bank ("2 center drawers") is the bank, not the parse's default of 3.
+      bankTotal = centerDrawerCount(frontLower) ?? bankTotal;
       const fit = drawerRowsThatFit(bankTotal, (H - P) - (bottomY + P), false);
       if (fit < bankTotal) {
         const phrase = frontLower.match(/\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:center|centre|middle)\s+drawers?\b|\b(?:(?:\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?drawers?\s+(?:in|at|on)\s+the\s+(?:middle|center|centre)\b/)?.[0] ?? `${bankTotal} drawers in the middle`;
@@ -3119,7 +3125,9 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       }
       doorsBuilt = false;
       // The door bay keeps its shelves; they stop at the bay dividers.
-    } else if (!centerBay) {
+    } else {
+    // A center bank that could not be laid out keeps its drawers across the width, and the note says why.
+    if (centerBay) stackNote = `You asked for drawers in the middle and doors on each side. ${zonesWanted ? `This ${inchFrac(W)}" width cannot fit a drawer bank between two real doors` : (doorFaceAsk(prompt).sliding ? "Sliding doors ride one track across the whole front, so a drawer bank cannot sit between them" : "This build cannot put a drawer bank between two doors here")}, so the drawers run across the width instead.`;
     const lowerShared = (doorsBuilt && (!upper || hutchLowerDoors)) || (shelvesTyped && !upper) || (hangSection && !upper);
     const yTop = upper ? u.upperStart! : H - P;
     const banded = bandedDrawers({
@@ -3168,8 +3176,6 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     drawerAboveBottom = sec.aboveBottom;
     drawersFillLower = sec.belowTop == null && sec.aboveBottom == null;
     }
-    } else {
-      stackNote = "You asked for drawers in the middle and doors on each side. This width cannot put a drawer bank between two doors.";
     }
   }
 
@@ -3215,7 +3221,20 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       : drawerBelowTop ?? H - P;
   if (u.upperStart && u.upperStart < H - 4) {
     panels.push(panel("bottom", "Upper bottom", x0 + P, u.upperStart, 0, W - P * 2, P, D));
-    if (W >= 36) panels.push(panel("divider", "Upper divider", -P / 2, u.upperStart, 0, P, H - u.upperStart, D));
+    if (W >= 36) {
+      panels.push(panel("divider", "Upper divider", -P / 2, u.upperStart, 0, P, H - u.upperStart, D));
+      const up = u.upperStart;
+      // The upper bottom carries the upper section. Over an open lower section it would be a free span (I7),
+      // so a divider stands under it on the same line (on a drawer bank's top when one sits at the foot),
+      // unless drawers, shelves or a bay wall are already there.
+      const y0 = Math.max(bottomY + P, ...panels.filter((q) => /^Drawer bay top\b/.test(q.name) && q.position.y < up).map((q) => q.position.y + q.size.height));
+      const inTheWay = panels.some((q) => !["upright", "back", "top", "bottom", "kick", "door"].includes(q.type) &&
+        q.position.x < P / 2 && q.position.x + q.size.width > -P / 2 && q.position.y < up - 0.1 && q.position.y + q.size.height > y0 + 0.1);
+      const freeSpan = W - 2 * P > allowSpanIn(P, "shelf") * SPAN_TOL;
+      // An open lower space the prompt asked to keep clear (knee space, a toilet, a fridge, "no middle divider") gets no divider.
+      const keepClear = OPEN_LOWER_ASK.test(prompt.toLowerCase());
+      if (freeSpan && !inTheWay && !keepClear && up - y0 > 2) panels.push(panel("divider", "Lower divider", -P / 2, y0, 0, P, up - y0, D));
+    }
   }
 
   const hang = !!u.rod && (spec.program === "wardrobe" || spec.program === "closet");

@@ -68,8 +68,21 @@ export function centerDrawerBay(text: string): boolean {
   const drawersMiddle =
     /\bdrawers?\s+(?:in|at|on)\s+the\s+(?:middle|center|centre)\b/.test(lower) ||
     /\b(?:middle|center|centre)\s+drawers?\b/.test(lower);
-  const doorsEachSide = /\bdoors?\s+(?:on|to|at)\s+(?:each|either|both)\s+sides?\b/.test(lower);
+  const doorsEachSide =
+    /\bdoors?\s+(?:on|to|at)\s+(?:each|either|both)\s+(?:sides?|ends?)\b/.test(lower) ||
+    /\bdoors?\s+(?:on|to|at)\s+the\s+(?:sides|ends|left\s+and\s+(?:the\s+)?right)\b/.test(lower) ||
+    /\b(?:side|flanking)\s+doors?\b/.test(lower);
   return drawersMiddle && doorsEachSide;
+}
+
+const CENTER_COUNT = /\b(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?:center|centre|middle)\s+drawers?|drawers?\s+(?:in|at|on)\s+the\s+(?:middle|center|centre))\b/;
+
+/** The count typed on the center bank ("2 center drawers", "three drawers in the middle"). Null when none was typed. */
+export function centerDrawerCount(text: string): number | null {
+  const m = text.toLowerCase().match(CENTER_COUNT);
+  if (!m) return null;
+  const n = WORD_N[m[1]] ?? Number(m[1]);
+  return n >= 1 && n <= 12 ? n : null;
 }
 
 /**
@@ -91,6 +104,8 @@ const BANK_MAX = 16;
 const LEAF_MIN = 10.5;
 /** Narrower than this a hinged leaf cannot carry a hinge and a pull. */
 const LEAF_FLOOR = 6;
+/** A door beside a center drawer bank is a real door, not a strip flanking the bank. */
+const CENTER_LEAF_MIN = 9;
 
 /**
  * Place the drawer bank(s) first, then give every remaining inch of the opening to the door bay.
@@ -115,7 +130,8 @@ export function mixedFrontZones(
     if (leftDoors < 1 || rightDoors < 1 || drawerN < 1) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
     const gaps = 2 * P;
     const limit = spanLimit > 0 ? spanLimit : innerW;
-    const doorNeed = doorN * LEAF_FLOOR;
+    // Each leaf stays a real door (9", as the side layout asks); narrower, the caller stacks the drawers and says so.
+    const doorNeed = doorN * CENTER_LEAF_MIN;
     let bank = Math.min(BANK_MAX, Math.max(BANK_MIN, BANK_AIM));
     if (bank > limit) bank = limit;
     if (innerW - bank - gaps < doorNeed) bank = innerW - gaps - doorNeed;
@@ -124,7 +140,7 @@ export function mixedFrontZones(
     const bankR = r8(bank);
     const leftW = r8(((innerW - bankR - gaps) * leftDoors) / doorN);
     const rightLeaf = (innerW - bankR - gaps - leftW) / rightDoors;
-    if (leftW / leftDoors < LEAF_FLOOR - 1e-6 || rightLeaf < LEAF_FLOOR - 1e-6) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
+    if (leftW / leftDoors < CENTER_LEAF_MIN - 1e-6 || rightLeaf < CENTER_LEAF_MIN - 1e-6) return [{ x: innerX, w: innerW, doors: doorN, drawers: drawerN }];
     const parts = [
       { doors: leftDoors, drawers: 0, w: leftW },
       { doors: 0, drawers: drawerN, w: bankR },
