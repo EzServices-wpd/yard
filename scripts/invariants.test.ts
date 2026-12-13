@@ -27,7 +27,8 @@ test("invariant ratchet: no new violation, no stale baseline entry", () => {
 // corpus (366 prompts): a ratchet that may only fall (it must equal the count). The follow-up PR moves them to ids and sets this to 0.
 // 340: beehive box, birdhouse, and sandbox no longer buy "Outdoor furniture glides (nylon, nail-in)". The name matched /nail/.
 // Deck and patio furniture still buys that line, so those rows stay in the count.
-const I46_GENERAL_WORD_TIED_MAX = 340;
+// 362: the illustrated Ideas prompts (credenza, entryway cabinet, buffet, vanity, sideboard, and the other new showcase cards) joined the corpus. Their general fastener lines are still word-tied.
+const I46_GENERAL_WORD_TIED_MAX = 362;
 test("I46 ties: wall fasteners all by id; general fasteners word-tied is counted and never grows", () => {
   let wallById = 0, general = 0;
   const untied: string[] = [];

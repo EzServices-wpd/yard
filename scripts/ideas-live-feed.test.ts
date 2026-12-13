@@ -357,12 +357,18 @@ test("I-draw on the saved live snapshot (main 48460cc, 10-23): every card the fe
   // Log types baked under their type from the prompt each card builds on tap (gen-idea-drawings LOG_TYPES), with the build's stock.
   assert.equal(cards.find(({ c }) => c.buildType === "rocket")?.c.examplePrompt, "rocket 9.875 wide 28 tall 9.875 deep");
   assert.equal(cards.find(({ c }) => c.buildType === "lighthouse")?.c.examplePrompt, "2 foot lighthouse from popsicle sticks");
-  for (const t of ["rocket", "lighthouse", "cat-tree", "viking-ship", "dollhouse"]) {
+  for (const t of ["rocket", "lighthouse", "cat-tree", "dollhouse"]) {
     const c = cards.find(({ c }) => c.buildType === t)?.c;
     assert.ok(c, `${t} card shows`);
     assert.match(c!.drawing!.src, new RegExp(`^/ideas/drawings/${t}\\.[0-9a-f]{8}\\.svg$`), t);
     assert.equal((DRAWINGS as Record<string, { stock?: string }>)[t].stock, generateFromPrompt(c!.examplePrompt).primaryMaterialId, t);
   }
+  // Picture sections cap at SECTION_MAX. Viking ship stays drawn and listed; a count-1 build from 10-17
+  // waits in the catalog once newer illustrated cards fill Popular recently.
+  const viking = cards.find(({ c }) => c.buildType === "viking-ship")?.c ?? liveF.all?.find((c) => c.buildType === "viking-ship");
+  assert.ok(viking?.drawing, "viking-ship card shows");
+  assert.match(viking!.drawing!.src, /^\/ideas\/drawings\/viking-ship\.[0-9a-f]{8}\.svg$/);
+  assert.equal((DRAWINGS as Record<string, { stock?: string }>)["viking-ship"].stock, generateFromPrompt(viking!.examplePrompt).primaryMaterialId, "viking-ship");
   // Row 168: "Corner shelf" shows once (the log's corner-shelf rows count on the drawn Corner shelf card), and no two cards share a title.
   const titles = cards.map(({ c }) => c.title.toLowerCase());
   assert.equal(titles.filter((t) => t === "corner shelf").length, 1);
