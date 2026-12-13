@@ -133,7 +133,7 @@ test("#674: a shelf placed inside the host's bays is the host's shelf, not a sec
     assert.ok(!(p.notes ?? []).some((n) => n.startsWith("Combined:")), q);
     assert.equal(p.overall.width, w, q);
   }
-  for (const q of ["desk, and a wall shelf", "bench and a shoe rack", "coffee table with an open shelf", "picture frame with a shelf"]) {
+  for (const q of ["desk, and a wall shelf", "bench and a bookcase", "coffee table with an open shelf", "picture frame with a shelf"]) {
     assert.ok((generateFromPrompt(q).notes ?? []).some((n) => n.startsWith("Combined:")), `${q}: still two products`);
   }
 });
