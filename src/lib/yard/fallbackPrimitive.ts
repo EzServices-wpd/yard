@@ -136,6 +136,8 @@ export function looksLikeFallback(project: YardProject, noun: string): boolean {
   if (project.craftLifted || /popsicle/.test(project.primaryMaterialId ?? "")) return true;
   // A body with no class (lies along its long axis) is the fallback a known head noun replaces.
   if (project.unmatched) return true;
+  // A sink base the fitted vanity builder owns is the object asked for even when the typed noun is "bathroom cabinet".
+  if (project.fitted?.program === "vanity" && /^vanity\b/i.test(project.name ?? "") && /\b(?:sinks?|basins?|bowls?|vanity|bath(?:room)?s?|powder)\b/.test(lower)) return false;
   const name = (project.name ?? "").toLowerCase().replace(/\s+/g, "");
   // The head noun counts at any length ("queen bed" built as a Platform bed is the bed asked for).
   const all = lower.split(/\s+/);
