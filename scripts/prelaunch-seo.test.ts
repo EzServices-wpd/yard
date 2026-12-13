@@ -135,10 +135,9 @@ test("/ideas title, ItemList, and Read plan links for cards that have a /plans p
   const feed = curatedFeed(RECIPES);
   const cards = feed.sections.flatMap((s) => s.cards);
   const linked = plansForCards(cards);
-  for (const slug of ["bookcase", "linen-closet", "bunk-bed", "corner-bookshelf", "nightstand", "workbench", "shoe-rack", "floating-shelf"]) {
+  for (const slug of ["bookcase", "linen-closet", "bunk-bed", "corner-bookshelf", "nightstand", "workbench", "shoe-rack", "floating-shelf", "toy-chest"]) {
     assert.ok(linked.some((p) => p.slug === slug), slug);
   }
-  assert.ok(!linked.some((p) => p.slug === "toy-chest"));
   const book = cards.find((c) => c.buildType === "bookcase")!;
   assert.equal(planForCard(book)?.slug, "bookcase");
   const pocket = cards.find((c) => c.buildType === "bathroom-pocket-vanity" || c.slug === "pocket");
@@ -155,8 +154,8 @@ test("/ideas title, ItemList, and Read plan links for cards that have a /plans p
   assert.match(html, /data-ideas-plan-pages/);
   assert.match(html, /href="\/plans\/bookcase"/);
   assert.match(html, /href="\/plans\/linen-closet"/);
+  assert.match(html, /href="\/plans\/toy-chest"/);
   assert.match(html, /Read plan/);
-  assert.doesNotMatch(html, /href="\/plans\/toy-chest"/);
   assert.doesNotMatch(html.replace(/<[^>]+>/g, " "), /\$\s?\d|price/i);
   const search = renderToStaticMarkup(createElement(IdeasPageView, { incoming: "bookcase", learned: [], onBuild: () => {}, feed } as never)).replace(/&amp;/g, "&");
   assert.doesNotMatch(search, /href="\/plans\/bookcase"/);
