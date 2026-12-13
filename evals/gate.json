@@ -2,10 +2,10 @@
  "note": "Eval gate (scripts/eval-gate.ts): engine-direct, no xAI. grade: fail = no build, head noun not honored, or a floats/miscount/missing-hardware/outdoor-ply invariant (I1/I3/I9/I13); partial = any other invariant or a typed word not honored; pass = clean. points = 2·pass + partial. Canaries are a hard fail, outside the totals.",
  "totals": {
   "prompts": 511,
-  "pass": 385,
+  "pass": 387,
   "partial": 37,
-  "fail": 89,
-  "points": 807,
+  "fail": 87,
+  "points": 811,
   "maxPoints": 1022,
   "honored": 932,
   "checkable": 981,
@@ -5387,24 +5387,22 @@
    "ids": [
     "g8"
    ],
-   "grade": "fail",
-   "classes": [
-    "T-noun"
-   ],
-   "header": "Storage unit · 36\" W × 24\" D × 72\" H",
+   "grade": "pass",
+   "classes": [],
+   "header": "Armoire · 36\" W × 24\" D × 72\" H",
    "overall": "36W × 24D × 72H",
-   "pieces": 7,
-   "usd": 187.19,
+   "pieces": 8,
+   "usd": 196.19,
    "honor": {
-    "honored": 3,
+    "honored": 4,
     "checkable": 4,
     "demandsFrom": "grok-spec-2026-10-19",
     "items": [
      {
       "demand": "noun \"armoire\"",
       "kind": "noun",
-      "ok": false,
-      "shows": "Storage unit 36\" × 72\" × 24\""
+      "ok": true,
+      "shows": "Armoire 36\" × 24\" × 72\""
      },
      {
       "demand": "size \"36 wide\" W=36",
@@ -6066,15 +6064,12 @@
    "ids": [
     "g76"
    ],
-   "grade": "fail",
-   "classes": [
-    "H-craft",
-    "H-standin"
-   ],
-   "header": "Bedroom Armoire · 41\" W × 21 5/8\" D × 21 11/16\" H (D, H assumed)",
-   "overall": "41W × 21.625D × 21.6875H",
-   "pieces": 80,
-   "usd": 19.96,
+   "grade": "pass",
+   "classes": [],
+   "header": "Armoire 40\" wide · 40\" W × 24 3/4\" D × 84\" H (D, H assumed)",
+   "overall": "40W × 24D × 84H",
+   "pieces": 14,
+   "usd": 292.99,
    "honor": {
     "honored": 3,
     "checkable": 3,
@@ -6084,13 +6079,13 @@
       "demand": "noun \"bedroom armoire\"",
       "kind": "noun",
       "ok": true,
-      "shows": "Bedroom Armoire"
+      "shows": "Armoire 40\" wide"
      },
      {
       "demand": "size \"40 wide\" W=40",
       "kind": "size",
       "ok": true,
-      "shows": "41W×21.6D×21.7H"
+      "shows": "40W×24D×84H"
      },
      {
       "demand": "feature \"with doors\"",
@@ -6100,17 +6095,7 @@
      }
     ]
    },
-   "invariants": [],
-   "honest": [
-    {
-     "cls": "H-standin",
-     "msg": "anatomy-class fallback: \"Bedroom Armoire\" is not the asked-for object"
-    },
-    {
-     "cls": "H-craft",
-     "msg": "craft stock (popsicle-standard) on a load-bearing, outdoor or person-sized ask"
-    }
-   ]
+   "invariants": []
   },
   {
    "prompt": "beehive box",

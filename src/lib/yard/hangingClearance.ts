@@ -10,6 +10,7 @@ import { closetShelfClearIn, MIN_HANG_ROOM_IN, SHELF_CLEAR_FLOOR_IN } from "./sh
 import { SPAN_TOL, spanFindings } from "./spanCheck";
 import { sheetWallT } from "./hollowDrawers";
 import { askedNoun } from "./tooSmall";
+import { isGarmentRack } from "./family";
 import type { Panel, YardProject } from "./types";
 
 /** Clear depth from the back's inner face to the door. A 1/4" back in a 20" box leaves 19.75". */
@@ -47,6 +48,8 @@ export function sideHangFits(interiorIn: number): boolean {
 export function isClothesRodPrompt(lower: string): boolean {
   if (/\blinen\b|\btowel\b/.test(lower) && !/\bwardrobe\b/.test(lower)) return false;
   if (/\bwardrobe\b|\barmoire\b/.test(lower)) return true;
+  // A sized or rod-typed garment / clothes rack is a rod build: too shallow for a hanger is refused, never a rodless box.
+  if (isGarmentRack(lower)) return true;
   // Plurals and "hanging" too: "closet with 2 rods" / "hanging rods" hang clothes (typedRodDemand reads rods? as well).
   // "hanging"/"rails" hang clothes only when they don't name another hung thing ("hanging baskets", "drawer rails").
   const hangWord = /\bhanging\b(?!\s+(?!rods?\b|rails?\b|space\b|clothes\b|section\b|area\b|bar\b|and\b|with\b)[a-z])/.test(lower);

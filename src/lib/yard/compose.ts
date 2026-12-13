@@ -134,6 +134,8 @@ function componentOfHost(core: string): boolean {
 
 function partNotProduct(core: string): boolean {
   if (FEATURE.has(core)) return true;
+  // "closet rod" / "closet pole" is the host's hanging rod (the store's name for the stick), never a Closet product.
+  if (/^closet\s+(?:rods?|poles?)$/.test(core)) return true;
   if (componentOfHost(core)) return true;
   if (/\bknee(?:\s*space)?\b/.test(core) && !/\b(?:desk|bench|vanity|table)\b/.test(core)) return true;
   // "two shelves", "one lower shelf", "four hooks" belong to the host.

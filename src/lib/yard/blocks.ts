@@ -826,10 +826,13 @@ function buildWheels(prompt: string, s: BlockSubject, item: CatalogItem, typed: 
     const bx0 = L / 2 - boilerL;
     let boilerD: number;
     if (lumber) {
-      boilerD = getCatalogItem("closet-rod")?.dims.diameter ?? 1.25;
-      b.put(v3(bx0, deckTop + boilerD / 2, 0), v3(L / 2, deckTop + boilerD / 2, 0), "boiler", { stock: "closet-rod", cut: r16(boilerL) });
-      b.put(v3(L / 2 - boilerL * 0.3, deckTop + boilerD - 0.15, 0), v3(L / 2 - boilerL * 0.3, deckTop + boilerD + L * 0.14, 0), "smokestack", { stock: "closet-rod", cut: r16(L * 0.14 + 0.15) });
-      notes.push("Boiler and smokestack: 1-1/4\" closet rod (or a 1-1/4\" dowel offcut). Plane a flat along the boiler so it sits on the chassis; cup the stack's foot to the boiler with a rasp; glue both.");
+      // A 1 1/4" hardwood dowel (36") when the boiler fits one; a longer boiler needs the 8 ft rod stock.
+      // ponytail: a train over ~65" long keeps the 8 ft closet-rod SKU; split the boiler if that size ever matters.
+      const rodId = boilerL <= 36 ? "dowel-1-1-4-36" : "closet-rod";
+      boilerD = getCatalogItem(rodId)?.dims.diameter ?? 1.25;
+      b.put(v3(bx0, deckTop + boilerD / 2, 0), v3(L / 2, deckTop + boilerD / 2, 0), "boiler", { stock: rodId, cut: r16(boilerL) });
+      b.put(v3(L / 2 - boilerL * 0.3, deckTop + boilerD - 0.15, 0), v3(L / 2 - boilerL * 0.3, deckTop + boilerD + L * 0.14, 0), "smokestack", { stock: rodId, cut: r16(L * 0.14 + 0.15) });
+      notes.push((rodId === "closet-rod" ? "Boiler and smokestack: 1-1/4\" round rod." : "Boiler and smokestack: 1-1/4\" hardwood dowel.") + " Plane a flat along the boiler so it sits on the chassis; cup the stack's foot to the boiler with a rasp; glue both.");
     } else {
       boilerD = width * 0.75;
       b.tube(v3(bx0, deckTop + boilerD / 2, 0), X, boilerD, boilerL, "boiler");

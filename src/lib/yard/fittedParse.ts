@@ -29,6 +29,8 @@ import {
   wantsBookHold, wantsPrintHold, wantsShoes, wantsSoundbarHold, type HouseAffordance, type HouseFamily,
   type TableTopShape,
   namesCoatHang,
+  isGarmentRack,
+  isHangingArmoire,
   isFreestandingTallStorage,
 } from "./family";
 import {
@@ -437,11 +439,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
   // not a 24" coffee height with a 36" deep top.
   // Vanity is casegoods: unlabeled triples are W×D×H (36×21×32 → H32), not middle-as-depth + default 34.
   // Closet/wardrobe/pantry stay opening-oriented; tables keep their own plan-axis rules.
+  // An armoire or a garment rack is freestanding furniture (W×D×H), not an opening, even on the wardrobe class.
+  const hangingFurniture = program === "wardrobe" && !/\b(?:wardrobe|closet)\b/.test(lower) && (isHangingArmoire(lower) || isGarmentRack(lower));
   const furnitureTriple =
-    program !== "closet" &&
-    program !== "wardrobe" &&
-    program !== "pantry" &&
-    program !== "table";
+    hangingFurniture ||
+    (program !== "closet" &&
+      program !== "wardrobe" &&
+      program !== "pantry" &&
+      program !== "table");
   let unlabeledWd = false;
   if (!saidAxis && furnitureTriple && trip.w && trip.h && trip.d) {
     width = trip.w;
@@ -880,7 +885,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
                       ? Math.min(8, Math.max(6, Number.isFinite(depth) ? depth : 8))
                     : /floating/.test(lower) && /shel/.test(lower)
                       ? 3.25
-                    : /shelf/.test(lower) && !/bookcase|bookshelf|\bwardrobe\b|\barmoire\b/.test(lower)
+                    : /shelf/.test(lower) && !/bookcase|bookshelf|\bwardrobe\b|\barmoire\b/.test(lower) && !isGarmentRack(lower)
                       ? 18
                     : isStorageHutch(lower)
                       ? 72
@@ -960,7 +965,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
                           ? 12
                         : house?.family === "hung-cabinet"
                           ? 12
-                        : /shelf|rack/.test(lower) && !/\b(?:wardrobe|armoire)\b/.test(lower)
+                        : /shelf|rack/.test(lower) && !/\b(?:wardrobe|armoire)\b/.test(lower) && !isGarmentRack(lower)
                           ? 12
                           : (clothesRodDefaultDepth(lower, program) ?? 16));
     if (trip.d == null) {
@@ -1229,6 +1234,7 @@ export function parseBrief(prompt: string): FittedSpec | null {
     isSlotRack(lower) ||
     isOpenKitchenShelving(lower) ||
     isFilingShelf(lower) ||
+    isGarmentRack(lower) ||
     isPrinterStand(lower) ||
     isKitchenIsland(lower) ||
     isPrepTable(lower) ||
@@ -1484,7 +1490,9 @@ export function parseBrief(prompt: string): FittedSpec | null {
                                                 ? cabinetStem(lower)
                                               : program === "storage" && /\bshel(?:f|ves)\b/.test(lower)
                                                 ? "Shelf unit"
-                                                : names[program];
+                                                : program === "wardrobe"
+                                                  ? hangingStem(lower)
+                                                  : names[program];
 
   if (typeof openingFit !== "undefined" && openingFit && trip.w && trip.h && trip.d) {
     const axisLabeledAll =
@@ -1552,6 +1560,14 @@ export function parseBrief(prompt: string): FittedSpec | null {
       ...(boardSnapNote ? [boardSnapNote] : []),
     ],
   };
+}
+
+/** The wardrobe class is titled for the hanging noun typed: an armoire or a garment rack, never a bare Wardrobe. */
+function hangingStem(lower: string): string {
+  if (/\bwardrobe/.test(lower)) return "Wardrobe";
+  if (isHangingArmoire(lower)) return "Armoire";
+  const rack = lower.match(/\b(garment|clothes|clothing)\s+racks?\b/);
+  return rack ? `${rack[1][0].toUpperCase()}${rack[1].slice(1)} rack` : "Wardrobe";
 }
 
 /** Universal usable clear height between shelves (general storage). */
