@@ -4,7 +4,7 @@
 import { doorLeaves, doorRise } from "./hingedLeaf";
 import { slidingDoorLayout } from "./slidingDoorCount";
 import { featureBay } from "./heldObjects";
-import { countGrid, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
+import { countGrid, frontBands, layoutDrawerCount, openingGridOf, withoutCountGrid } from "./countGrid";
 import { boxPhrase, inchFrac } from "./inchText";
 import { counterPlies } from "./plyLayers";
 import { boardFace, mattressDeck } from "./fittedParse";
@@ -12,7 +12,7 @@ import { heldCollection } from "./heldObjects";
 import { readHookRows } from "./face";
 import { createId } from "@/lib/utils";
 import { drawerBoxFromOpening } from "./shopPlural";
-import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, centerDrawerBay, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerHeightNote, drawerRowsThatFit, drawerSection, drawersTooTallToFill, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote, upperDoorsOverSideBanks } from "./frontSections";
+import { askedDrawerCount, asksDoors, asksDrawers, BANK_DRAWER_ROW_IN, bandedDrawers, centerDrawerBay, DRAWER_COLUMN_MAX_IN, doorsKept, drawerBankSide, drawerHeightNote, drawerRowsThatFit, drawerSection, drawersTooTallToFill, evenBankCols, mixedFrontZones, perBankDrawerEach, perBankDrawerPhrase, placedDoorOpening, placedDoorShelfYs, seatDrawerBayWalls, sideBankHeightNote, upperDoorsOverSideBanks } from "./frontSections";
 import { slideForDepth } from "./stockLook";
 import type { FittedProgram, FittedSpec, FittedUnit, Panel, PocketWalls, YardProject } from "./types";
 import { buildPocket, clearancesAt, looksLikePocket, parsePocket } from "./pocket";
@@ -265,6 +265,9 @@ function fillCountGridFront(
   }
   return { drawers: built, doors: doorN > 0, slidingNote: doorN === laidDoors.count ? laidDoors.note : null };
 }
+
+/** The shortest upper section that hangs its own doors; a shorter one keeps the doors on the base. */
+const HUTCH_UPPER_DOOR_MIN_IN = 12;
 
 export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, materialId?: string): YardProject {
   if (spec.walls && (spec.walls.leftAngleDeg > 0.2 || spec.walls.rightAngleDeg > 0.2)) {
@@ -2871,6 +2874,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const hasKnee = (spec.program === "vanity" || spec.program === "desk") && (u.kneeW ?? 0) > 8;
   let sideBankClamp: string | null = null;
   let stackNote: string | null = null;
+  let zoneDoorNote: string | null = null;
   // A start at or below the interior floor is a count read as a height ("upper doors and 3 drawers" → 3), not a cabinet.
   if (u.upperStart != null && !(u.upperStart > bottomY + P)) u.upperStart = undefined;
   // Front sections: an ask that names drawers and no doors gets no doors; doors and typed shelves share the carcase
@@ -2886,7 +2890,13 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
   const hangSection = !!u.rod && (spec.program === "wardrobe" || spec.program === "closet");
   const doorsOn = hasKnee || hangSection ? !!u.doors : doorsKept(frontLower, !!u.doors);
   let doorsBuilt = doorsOn && (spec.program !== "media" || mediaWantsDoors);
-  const hutchLowerDoors = isStorageHutch(frontLower) && !!u.upperStart;
+  // A hutch's doors close its base unless the ask places them on top ("upper doors", "doors above drawers"): those hang on
+  // the upper section. "Doors on top and bottom" closes both.
+  const hutchDoorPlaces = isStorageHutch(frontLower) && !!u.upperStart ? (frontBands(frontLower) ?? []).filter((b) => b.kind === "door").map((b) => b.place) : [];
+  // An upper section too short for a real door (a 54"-60" hutch) keeps its doors on the base, as before.
+  const hutchUpperDoors = hutchDoorPlaces.includes("top") && H - u.upperStart! >= HUTCH_UPPER_DOOR_MIN_IN;
+  const hutchBothDoors = hutchUpperDoors && hutchDoorPlaces.includes("bottom");
+  const hutchLowerDoors = isStorageHutch(frontLower) && !!u.upperStart && (!hutchUpperDoors || hutchBothDoors);
   const shelvesTyped = /\b(?:\d+|an?|one|two|three|four|five|six|seven|eight)\s+(?:adjustable\s+|fixed\s+|open\s+)?shel(?:f|ves)\b/.test(frontLower);
   let drawerSectionY0: number | null = null;
   let drawerBelowTop: number | null = null;
@@ -3122,6 +3132,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       yTop,
       fallbackCount: u.drawersPerBank,
       doors: doorsBuilt && (!upper || hutchLowerDoors),
+      upperDoors: hutchUpperDoors && !hutchBothDoors,
     });
     if (banded) {
       bandedFront = true;
@@ -3136,7 +3147,8 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       if (banded.fills && doorsBuilt) doorsBuilt = false;
     } else {
     // A carcase too tall for its drawers alone keeps a drawer bank at its foot and the rest stays an open section.
-    const bank = !lowerShared && !upper && drawersTooTallToFill(u.drawersPerBank, W, yTop - (bottomY + P));
+    // Drawers under a hutch's upper doors are a bank at the foot of the base, not fronts stretched over its whole height.
+    const bank = !lowerShared && (!upper || (hutchUpperDoors && !hutchBothDoors)) && drawersTooTallToFill(u.drawersPerBank, W, yTop - (bottomY + P));
     const sec = drawerSection({
       x0: x0 + P,
       innerW: W - P * 2,
@@ -3148,7 +3160,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
       shares: lowerShared || bank,
       atFoot: bank,
       rowIn: bank ? BANK_DRAWER_ROW_IN : undefined,
-      columns: u.grid?.family === "drawer" ? u.grid.cols : perBank && (W - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN ? 2 : undefined,
+      columns: u.grid?.family === "drawer" ? u.grid.cols : perBank && (W - 3 * P) / 2 <= DRAWER_COLUMN_MAX_IN ? 2 : bank && upper ? evenBankCols(u.drawersPerBank ?? 0, { width: W, innerW: W - P * 2, depth: D, yBottom: bottomY + P, yTop, rowIn: BANK_DRAWER_ROW_IN }) ?? undefined : undefined,
     });
     panels.push(...sec.panels);
     drawerSectionY0 = sec.y0;
@@ -3435,15 +3447,19 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
         : hutchLowerDoors
           ? u.upperStart!
           : H;
-    const doorH = doorTop - doorY;
     const typedDoors = typedDoorCount(prompt);
     // One layout for every count: typed, the count on the door place, one per bay, a pair over a wide box, or a single door.
     // A sliding count that fits the opening is that many leaves, not one leaf per bay.
     const count = countSliding(W, typedDoors ?? doorOnly?.count ?? (bayN >= 2 ? bayN : W > 28 ? 2 : 1));
-    for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
-      const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
-      const rise = doorRise(doorY, doorH);
-      panels.push(panel("door", name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+    // A hutch with doors on top and bottom hangs a second set on its upper section.
+    if (hutchBothDoors) zoneDoorNote = `${count} ${count === 1 ? "door" : "doors"} on the upper section and ${count} on the base.`;
+    const zones: [number, number, string][] = hutchBothDoors ? [[doorY, doorTop, "Lower "], [u.upperStart!, H, "Upper "]] : [[doorY, doorTop, ""]];
+    for (const [y0, y1, tag] of zones) {
+      for (const [i, leaf] of doorLeaves({ x: x0, w: W, count }).entries()) {
+        const name = typedDoors == null && bayN >= 2 ? `Bay ${i + 1} door` : leaf.name;
+        const rise = doorRise(y0, y1 - y0);
+        panels.push(panel("door", tag ? tag + name.charAt(0).toLowerCase() + name.slice(1) : name, leaf.x, rise.y, D - P, leaf.w, rise.h, P));
+      }
     }
   }
 
@@ -3455,6 +3471,7 @@ export function buildFitted(spec: FittedSpec, prompt = "", primitive = false, ma
     `Unit ${u.width}" W × ${u.depth}" D × ${u.height}" H. ¾" plywood. Front reads straight.`,
     ...(sideBankClamp ? [sideBankClamp] : []),
     ...(stackNote ? [stackNote] : []),
+    ...(zoneDoorNote ? [zoneDoorNote] : []),
     hasKnee
       ? deskMediaBehind
         ? `Work surface at ${counterY}". Knee ${u.kneeW}" clear stays open — media shelf behind holds a laptop upright without eating the knee.`
