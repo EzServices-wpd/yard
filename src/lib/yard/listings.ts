@@ -1888,9 +1888,23 @@ function disclosePartBoundSpeciesPlywood(project: BoundProject, plan: BuildPlan)
   const extra = new Map<BomLine, string[]>();
   for (const phrase of phrases) {
     const lines = sheetsForRole(project, plan, phrase.role);
-    if (!lines.length) continue;
     const sp = phrase.species!.display.toLowerCase();
     const word = phrase.sheet === "ply" ? "plywood" : (phrase.sheet ?? "plywood");
+    if (!lines.length) {
+      // No part in this build is that role ("end panels" on a desk, "shelves" in a wardrobe): say the species is not bought, never drop it silently.
+      if (!(project.panels ?? []).some((panel) => roleMatches(phrase.role, panel))) {
+        const none = `${phrase.role.endsWith("s") ? "There are" : "There is"} no ${phrase.role} in this plan, so the ${sp} ${word} you asked for the ${phrase.role} is not bought.`;
+        if (!notes.includes(none)) notes.push(none);
+        // The PDF prints Buy notes, not project notes: the main plywood sheet line carries the same sentence.
+        const main = plan.bom.filter((b) => /^plywood-/.test(b.catalogId ?? "") && !isThinSheet(b)).sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0];
+        if (main && !(main.notes ?? "").includes(none)) {
+          const list = extra.get(main) ?? [];
+          if (!list.includes(none)) list.push(none);
+          extra.set(main, list);
+        }
+      }
+      continue;
+    }
     const label = lines.map((l) => l.name).join(" and ");
     const noun = lines.every((l) => pricedStockNoun(l.name, l.catalogId) === pricedStockNoun(lines[0].name, lines[0].catalogId))
       ? pricedStockNoun(lines[0].name, lines[0].catalogId)

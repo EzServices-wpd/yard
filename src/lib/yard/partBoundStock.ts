@@ -54,6 +54,8 @@ const PART_FIND = new RegExp(String.raw`\b(${PART_WORD})\b`, "gi");
 const AXIS_AFTER = /^\s+(?:height|width|depth|high|tall|wide|deep|long)\b/i;
 const NUM_TOKEN = String.raw`\d+\s*-\s*\d+\/\d+|\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\s*\/\s*\d+`;
 const FORWARD_STOCK = /^\s+(of|from|made\s+of|in)\s+/i;
+/** Parts the build cuts from 2x2 or 2x4 sticks. A bare species on one of these stays the whole-build read. */
+const STICK_ROLE = /^(?:legs?|posts?|stretchers?|stringers?|braces?|stiles?|supports?)$/i;
 /** "no doors", "without a back": the negation sits on the part, so stock after it is not that part's. */
 const PART_NEGATION = /(?:^|[^a-z'])(?:no|without|not|avoid|skip|never(?:\s+use)?|(?:do\s*not|don'?t|dont)(?:\s+(?:use|want|need))?)\s+(?:(?:any|the|a|an)\s+)?$/i;
 
@@ -252,6 +254,8 @@ export function stockPhrases(prompt: string): StockPhrase[] {
     out.push(clean);
   };
   const holdSpecies = (phrase: StockPhrase) => {
+    // A stick part (a leg, a post, a stretcher) is cut from 2x2 and 2x4 stock, not a 1x4 board, so a species glued to it cannot be honored here.
+    if (STICK_ROLE.test(phrase.role)) return;
     const at = phrase.speciesStart;
     if (at == null || speciesPhraseNegated(text, at) || (at > 0 && speciesPhraseNegated(text, at - 1))) return;
     speciesOnly.push(phrase);

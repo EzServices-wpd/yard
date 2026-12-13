@@ -294,3 +294,28 @@ describe("part-bound plywood grammar and buy-note polish", () => {
     assert.equal(kept.project.panels.filter((p) => p.type === "door").length, 0);
   });
 });
+
+describe("part-bound species plywood: no silent drops (critic r1)", () => {
+  it("a species plywood part this build does not have is said out loud, not dropped", () => {
+    for (const [prompt, role, sp] of [
+      ["bookcase 36x12x72 with end panels from walnut plywood", "end panels", "walnut"],
+      ["desk 48x24x30 with aprons in maple plywood", "aprons", "maple"],
+      ["wardrobe 36x22x72 with shelves in birch plywood", "shelves", "birch"],
+    ] as const) {
+      const { notes, plan } = wood(prompt);
+      assert.ok(notes.includes(" no " + role + " in this plan, so the " + sp + " plywood you asked for the " + role + " is not bought"), prompt);
+      assert.ok(plan.bom.some((b) => (b.notes ?? "").includes(" no " + role + " in this plan")), prompt + " (Buy line, printed in the PDF)");
+      assert.equal(cents(plan.totals.estCostUsd), cents(plan.bom.reduce((s, b) => s + (b.estimatedCost ?? 0), 0)), prompt);
+    }
+  });
+
+  it("a species on a leg stays the whole-build read, so the note and the Buy list cannot disagree", () => {
+    for (const prompt of ["coffee table 36x20x16 with walnut legs and plywood top", "dining table 60x30x30 with birch legs and plywood top", "bench 48x16x18 with birch legs and plywood top"]) {
+      const { project, notes, plan } = wood(prompt);
+      const sp = /walnut/.test(prompt) ? "Walnut" : "Birch";
+      assert.match(project.name, new RegExp("^" + sp), prompt);
+      assert.doesNotMatch(notes, /Aprons nest on the/, prompt);
+      assert.ok(plan.bom.some((b) => new RegExp(sp, "i").test(b.name)), prompt);
+    }
+  });
+});
