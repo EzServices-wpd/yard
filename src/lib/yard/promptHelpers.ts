@@ -5,7 +5,7 @@ import { checkParts } from "./partCeiling";
 import { createId } from "@/lib/utils";
 import { getCatalogItem } from "./catalog";
 import { pricedBoardId } from "./pricedStock";
-import { namedLumberDetectPhrases, promptNamesNamedLumber, bodyStockClauses, speciesBesideSheet } from "./namedLumberSpecies";
+import { namedLumberDetectPhrases, promptNamesNamedLumber, bodyStockClauses, dropNegatedSpeciesSheets, speciesBesideSheet } from "./namedLumberSpecies";
 import { stripHeldPurpose } from "./heldObjects";
 import { toPrimitive } from "./geometry";
 import { typedExtents } from "./honesty";
@@ -653,6 +653,8 @@ function speciesSheetCatalogId(text: string): string | null {
 
 function detectMaterialPhrases(text: string): CatalogItem {
   const lower = text.toLowerCase();
+  // "no birch plywood" still says plywood, and it does not say birch.
+  const heard = dropNegatedSpeciesSheets(lower);
   const phrases: [RegExp, string][] = [
     ...weekendCraftStockPhrases(),
     // "pine 2x4" / "oak 1x3" is that stick, not the species default 1×4.
@@ -666,16 +668,18 @@ function detectMaterialPhrases(text: string): CatalogItem {
   }
   // Form word wins over the species default. Species stays on the prompt and narrows
   // inside the sheet (thickness), or the stated substitute when that species has no sheet row.
-  const sheetId = speciesSheetCatalogId(lower);
+  const sheetId = speciesSheetCatalogId(heard);
   if (sheetId) {
     const item = getCatalogItem(sheetId);
     if (item) return item;
   }
-  const rest: [RegExp, string][] = [
-    ...namedLumberDetectPhrases(),
-    ...weekendSizedStockPhrases().filter(([, id]) => !id.startsWith("lumber-")),
-  ];
-  for (const [re, id] of rest) {
+  for (const [re, id] of namedLumberDetectPhrases()) {
+    if (re.test(heard)) {
+      const item = getCatalogItem(id);
+      if (item) return item;
+    }
+  }
+  for (const [re, id] of weekendSizedStockPhrases().filter(([, catalogId]) => !catalogId.startsWith("lumber-"))) {
     if (re.test(lower)) {
       const item = getCatalogItem(id);
       if (item) return item;

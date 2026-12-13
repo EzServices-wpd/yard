@@ -70,7 +70,7 @@ import { buildToyBedFrame } from "./toyBed";
 import type { BuildScale, CatalogItem, JoinMethod, Panel, StructureKind, YardInstance, YardProject } from "./types";
 import { stockScope, stockPhrases } from "./partBoundStock";
 import { detectStructure, detectMaterial, parseSize, toProject, defaultSizeFor, isWireStock, hasExplicitSize, stripLumberStock, hasExplicitStock } from "./promptHelpers";
-import { bodyStockClauses, CATALOG_LUMBER_BIND, namedLumberFromPrompt, promptTypedSheet, speciesBesideSheet } from "./namedLumberSpecies";
+import { bodyStockClauses, CATALOG_LUMBER_BIND, dropNegatedSpeciesSheets, namedLumberFromPrompt, negatedSpeciesWords, promptTypedSheet, speciesBesideSheet } from "./namedLumberSpecies";
 import { pricedBoardId } from "./pricedStock";
 import { attachFunction } from "./function";
 import { wantsSheetBox, buildSheetBox, wantsUnmatchedSheetShell, buildTypedSheetShell, wantsContainerBox } from "./sheetBox";
@@ -635,7 +635,31 @@ let idDepth = 0;
  * parts and steps on every run (nested calls share the outer stream). A generated project id (proj-…) stays fresh
  * per call so the workspace still sees each build as new; a form's own fixed id is kept.
  */
+/**
+ * The title never names a species the prompt rules out ("no birch plywood cabinet" is a plywood cabinet, not a Birch one).
+ * Applied once, on the finished build, so every class that echoes typed words is covered.
+ */
+function withoutNegatedSpeciesInTitle(p: YardProject, prompt: string): YardProject {
+  const words = negatedSpeciesWords(prompt);
+  if (!words.length || !p.name) return p;
+  const kept = namedLumberFromPrompt(prompt)?.display.toLowerCase();
+  let name = p.name;
+  for (const w of words) {
+    if (w === kept) continue;
+    name = name.replace(new RegExp(`\\b${w.replace(/\s+/g, "\\s+")}\\b\\s*`, "i"), "");
+  }
+  name = name.replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+  if (!name || name === p.name) return p;
+  const swap = (n: string) => n.split(p.name).join(name);
+  return { ...p, name, notes: p.notes?.map(swap), fitted: p.fitted ? { ...p.fitted, name } : p.fitted };
+}
+
 export function generateFromPrompt(...args: Parameters<typeof generateRaw>): YardProject {
+  const built = generateFromPromptBuilt(...args);
+  return idDepth === 0 ? withoutNegatedSpeciesInTitle(built, args[0] ?? "") : built;
+}
+
+function generateFromPromptBuilt(...args: Parameters<typeof generateRaw>): YardProject {
   // Selecting the stock the build already uses is not a switch: the same words, the same parts.
   // A real switch keeps that build. Regenerating is kept only when it recuts the same members
   // (or stands the span parts the thinner stock needs). A regeneration that chooses other members
@@ -2955,7 +2979,8 @@ export function withoutHeadPhraseWords(prompt: string, drop: string[]): string {
 export function ignoredTypedWords(project: YardProject, prompt: string): string[] {
   // Row 51: a same-object compound ("rocket ship") reads as its one noun.
   // Row 51: a body or bed size cue ("knee high", "as wide as a king bed", "a full sheet of plywood") is a size, never the object.
-  const phrase = prompt.toLowerCase().replace(/^[a-z]+:\s*/, "").replace(SIZE_CUE, " ").replace(SAME_OBJECT, "$1").replace(STOCK_PHRASE, " ")
+  // A species the prompt rules out ("no birch plywood") is read: it is not a typed word the build left out.
+  const phrase = dropNegatedSpeciesSheets(prompt.toLowerCase()).replace(/^[a-z]+:\s*/, "").replace(SIZE_CUE, " ").replace(SAME_OBJECT, "$1").replace(STOCK_PHRASE, " ")
     .replace(/[a-z]+/g, (w) => SPELLING.reduce((x, [re, to]) => x.replace(re, to), w)).split(/\s+(?:with|for|from|of|out|in|that|to|made|using|on|at|by|x)\s+|\s*\d/)[0];
   // Row 51: the size is part of the signature. A word read as a size ("knee high", "as wide as a queen bed", "a full
   // sheet of plywood") changes the build's overall size, so it is read, not ignored.

@@ -22,6 +22,7 @@ import { affiliateDisclosure, outboundHref, storeOf, type Store } from "./outbou
 import { speciesBoardUsd, speciesOfBoardLabel } from "./speciesPrice";
 import { CEDAR, EXTERIOR_PLY } from "./checkedStock";
 import { speciesOfSheetPhrase, type NamedLumberSpecies } from "./namedLumberSpecies";
+import { speciesPlywoodLiningAsk, stockPhrases } from "./partBoundStock";
 
 export type ListingOffer = {
   catalogId: string;
@@ -1816,11 +1817,42 @@ const SPECIES_LINING = / ?Stock is .+?\(structural\)\. [A-Z][a-z]+ in the title 
  * Otherwise the generic offer stays (Sande or the plain sanded sheet) and the note says it is not the species asked for.
  * The generic offer is never retitled as birch, oak, walnut, or any species it is not.
  */
+/** Doors, panels and other parts asked in a species plywood: say which sheet those parts are cut from. A shared carcass sheet is not retitled as that species. */
+function disclosePartBoundSpeciesPlywood(prompt: string, plan: BuildPlan): BuildPlan {
+  const whole = new Set(speciesOfSheetPhrase(prompt).map((s) => s.id));
+  const phrases = stockPhrases(prompt).filter(
+    (p) => p.species && (p.sheet === "plywood" || p.sheet === "ply") && !speciesPlywoodLiningAsk(prompt, p) && !whole.has(p.species.id),
+  );
+  if (!phrases.length) return plan;
+  const cutHay = plan.cutList.map((c) => c.name).join("\n");
+  const live = phrases.filter((p) => {
+    const stem = p.role.replace(/ves$/, "f").replace(/s$/, "");
+    return new RegExp(`\\b${p.role.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b|\\b${stem}s?\\b`, "i").test(cutHay);
+  });
+  if (!live.length) return plan;
+  const structural = plan.bom.filter((l) => /^plywood-/.test(l.catalogId ?? "") && !/backer|thin/i.test(`${l.name} ${l.notes ?? ""}`));
+  const stand = [...structural].sort((a, b) => (b.estimatedCost ?? 0) - (a.estimatedCost ?? 0))[0];
+  if (!stand) return plan;
+  const extra = live
+    .map((p) => {
+      const sp = p.species!.display.toLowerCase();
+      const word = p.sheet === "ply" ? "plywood" : p.sheet;
+      const offer = (stand.offers ?? []).find((o) => o.best)?.title ?? stand.offers?.[0]?.title ?? "";
+      const bought = offer && offer !== stand.name ? `${stand.name} (${offer})` : stand.name;
+      const are = p.role.endsWith("s") ? "are" : "is";
+      return `The ${p.role} ${are} cut from ${bought}. This plan prices that sheet for the ${p.role} instead of the ${sp} ${word} you asked for.`;
+    })
+    .filter((s) => !(stand.notes ?? "").includes(s))
+    .join(" ");
+  if (!extra) return plan;
+  return { ...plan, bom: plan.bom.map((line) => (line === stand ? { ...line, notes: `${line.notes ?? ""} ${extra}`.trim() } : line)) };
+}
+
 export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?: string }, plan: BuildPlan): BuildPlan {
   const prompt = project.typedPrompt || project.prompt || "";
   // The species typed against the sheet word, not the first species anywhere in the prompt.
   const asked = speciesOfSheetPhrase(prompt);
-  if (!asked.length) return plan;
+  if (!asked.length) return disclosePartBoundSpeciesPlywood(prompt, plan);
   const species = asked[0];
   const several = asked.length > 1;
   let cutList = plan.cutList;
@@ -1861,14 +1893,16 @@ export function honestSpeciesPlywoodBuy(project: { prompt?: string; typedPrompt?
     const said = `This plan prices generic plywood (${pricedAs}) instead of the ${askedWords} plywood you asked for.`;
     return { ...line, notes: `${notes} ${said}`.trim() };
   });
-  if (!touched) return plan;
-  return {
-    ...plan,
-    bom,
-    cutList,
-    instructions,
-    totals: { ...plan.totals, estCostUsd: Math.round((plan.totals.estCostUsd + changedCost) * 100) / 100 },
-  };
+  const next = !touched
+    ? plan
+    : {
+        ...plan,
+        bom,
+        cutList,
+        instructions,
+        totals: { ...plan.totals, estCostUsd: Math.round((plan.totals.estCostUsd + changedCost) * 100) / 100 },
+      };
+  return disclosePartBoundSpeciesPlywood(prompt, next);
 }
 
 /** One Home Depot offer for `count` items from a checked listing (packs rounded up), and its line total. */
