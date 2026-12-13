@@ -207,6 +207,26 @@ export function pairInches(n: number, unit: string, other: string, feet: boolean
 }
 
 /**
+ * The slot order a typed legend names (24x36x18 (W x D x H), 36 x 24 x 48 WxHxD, LxWxH): the
+ * triple's three numbers bind to those axes. Null when no complete legend is typed.
+ */
+export function tripleOrderLegend(lower: string): ("width" | "depth" | "height")[] | null {
+  const word = "(width|wide|length|long|depth|deep|height|high|tall|[lwdh])";
+  const m = lower.match(new RegExp("(?<![\\w.])" + word + "\\s*[x×*]\\s*" + word + "\\s*[x×*]\\s*" + word + "(?![\\w])"));
+  if (!m) return null;
+  const toks = [m[1], m[2], m[3]];
+  const hasL = toks.some((t) => t === "l" || t === "length" || t === "long");
+  const axis = (t: string): "width" | "depth" | "height" => {
+    if (t === "l" || t === "length" || t === "long") return "width";
+    if (t === "w" || t === "width" || t === "wide") return hasL ? "depth" : "width";
+    if (t === "d" || t === "depth" || t === "deep") return "depth";
+    return "height";
+  };
+  const order = toks.map(axis);
+  return new Set(order).size === 3 ? order : null;
+}
+
+/**
  * An unlabeled triple on a freestanding tall carcase. The one number that only
  * makes sense as a standing height (counter height or more, the only one that tall,
  * a foot over the next, with a real depth beside it) becomes the height. A short

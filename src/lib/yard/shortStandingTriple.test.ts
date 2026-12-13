@@ -71,3 +71,18 @@ test("horizontal furniture triples keep width x depth x height", () => {
     assert.deepEqual(wdh(q), want, q);
   }
 });
+
+test("a typed slot legend binds the triple to its axes, never the standing guess", () => {
+  for (const [q, want] of [
+    ["cabinet 24x36x18 (W x D x H)", [24, 36, 18]],
+    ["storage cabinet 30x48x18 WxDxH", [30, 48, 18]],
+    ["hutch 24x36x18 w x d x h", [24, 36, 18]],
+    ["cabinet 24x36x18 (W x H x D)", [24, 18, 36]],
+    ["wardrobe 36x24x48 (W x H x D)", [36, 48, 24]],
+    ["pantry 36x24x48 WxHxD", [36, 48, 24]],
+    ["cabinet 24 x 36 x 18 (LxWxH)", [24, 36, 18]],
+    ["closet 36 x 24 x 48 (width x depth x height)", [36, 24, 48]],
+  ] as const) {
+    assert.deepEqual(wdh(q), want, q);
+  }
+});
