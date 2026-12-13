@@ -1,8 +1,45 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { sheetSizeLabel, type NestSheet } from "@/lib/yard/nesting";
 import { nestLabelLayout } from "@/lib/yard/inchText";
 import { overlaps } from "@/components/workspace/cut-focus";
+
+/** Smallest height, in rendered px, a cut-sheet label may have before it drops to the piece letter. */
+export const MIN_LABEL_PX = 8;
+
+type NestLabel = ReturnType<typeof nestLabelLayout>;
+
+/**
+ * Fit a sheet label to the size it renders at (`scale` = rendered px per sheet inch; null = not measured yet, draw as is).
+ * Full label while its smallest line stays >= MIN_LABEL_PX. Otherwise the size and name lines go and the piece letter
+ * stays, lifted to MIN_LABEL_PX. A piece too small for even the letter returns null: no text, but the piece keeps its tap target.
+ */
+export function fitNestLabel(
+  p: { x: number; y: number; width: number; height: number; label?: string; name?: string },
+  L: NestLabel,
+  scale: number | null,
+): NestLabel | null {
+  if (scale == null || !(scale > 0)) return L;
+  const px = (u: number) => u * scale;
+  const short = Math.min(p.width, p.height);
+  const long = Math.max(p.width, p.height);
+  const strip = short < 6; // nestLabelLayout's one-line strip case
+  if (px(L.fontSize) >= MIN_LABEL_PX) {
+    if (strip) return L;
+    const dims = L.dims && px(Math.min(2.4, L.fontSize * 0.42)) >= MIN_LABEL_PX ? L.dims : null;
+    const name = L.name && dims !== null && px(Math.min(2.2, L.fontSize * 0.38)) >= MIN_LABEL_PX;
+    if (dims === L.dims && name === L.name) return L;
+    return { ...L, dims, name, y: p.y + p.height / 2 + (name ? -L.fontSize * 0.35 : dims ? -L.fontSize * 0.15 : L.fontSize * 0.35) };
+  }
+  if (px(short) < MIN_LABEL_PX || px(long) < MIN_LABEL_PX) return null;
+  const fs = MIN_LABEL_PX / scale;
+  const text = p.label || "?";
+  if (!strip) return { text, dims: null, name: false, fontSize: fs, x: p.x + p.width / 2, y: p.y + p.height / 2 + fs * 0.35, anchor: "middle", rotate: 0 };
+  return p.width >= p.height
+    ? { text, dims: null, name: false, fontSize: fs, x: p.x + 1, y: p.y + p.height / 2 + fs * 0.35, anchor: "start", rotate: 0 }
+    : { text, dims: null, name: false, fontSize: fs, x: p.x + p.width / 2 + fs * 0.35, y: p.y + 1, anchor: "start", rotate: 90 };
+}
 
 /** On-plan sheet: same letters as the cut list, laid on the matching 4×8 or 4×10. */
 /**
@@ -28,6 +65,20 @@ export function NestPlate({
   onPick?: (letter: string) => void;
 }) {
   const sw = sheet.width || 96;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [scale, setScale] = useState<number | null>(null); // rendered px per sheet inch
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const measure = () => setScale((prev) => { const w = el.getBoundingClientRect().width / sw; return w > 0 && (prev == null || Math.abs(prev - w) > 0.02) ? w : prev; });
+    measure();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    ro?.observe(el);
+    const printQ = typeof matchMedia === "undefined" ? null : matchMedia("print");
+    const onPrint = () => (printQ?.matches ? setScale(null) : measure()); // print draws the full labels
+    printQ?.addEventListener("change", onPrint);
+    return () => { ro?.disconnect(); printQ?.removeEventListener("change", onPrint); };
+  }, [sw]);
   const sh = sheet.height || 48;
   const usedPct = Math.round((sheet.utilization ?? 0) * 100);
   const of = sheetCount && sheetCount > 1 ? ` of ${sheetCount}` : "";
@@ -37,6 +88,7 @@ export function NestPlate({
   return (
     <figure className="yard-sheet overflow-hidden rounded-md border border-border bg-paper" data-yard-nest={backer ? `backer-${sheet.index}` : sheet.index}>
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${sw} ${sh}`}
         className="h-auto w-full"
         role={onPick ? "group" : "img"} // an img may not hold the pieces' buttons (nested-interactive)
@@ -56,10 +108,10 @@ export function NestPlate({
         ))}
         {sheet.parts.map((p) => {
           const on = overlaps(p, focus ?? new Set(), active ?? null);
-          const L = nestLabelLayout(p);
+          const L = fitNestLabel(p, nestLabelLayout(p), scale);
           const cx = p.x + p.width / 2;
           const cy = p.y + p.height / 2;
-          const fs = L.fontSize;
+          const fs = L?.fontSize ?? 0;
           return (
             <g
               key={p.id}
@@ -94,6 +146,7 @@ export function NestPlate({
                 className="yard-sheet-hl stroke-mark"
                 style={{ opacity: on ? 1 : 0 }}
               />
+              {L && (<>
               <text
                 x={L.x}
                 y={L.y}
@@ -130,11 +183,12 @@ export function NestPlate({
                   {p.name}
                 </text>
               )}
+              </>)}
             </g>
           );
         })}
       </svg>
-      <figcaption className="border-t border-rule px-3 py-1.5 text-[11px] text-ink-muted">
+      <figcaption className="border-t border-rule px-3 py-1.5 text-[13px] text-ink-muted">
         {label}
       </figcaption>
     </figure>
