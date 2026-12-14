@@ -4,13 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, slatBearingGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, slatBearingGaps, stackedPartGaps } from "../src/lib/yard/aiSpec/check.ts";
 import { askedTitle, boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
-import { gradeAtLeast, gradeBuild } from "../src/lib/yard/aiSpec/grade.ts";
-import { judgeHints, moveOf, moveSection } from "../src/lib/yard/aiSpec/moves.ts";
+import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
+import { judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
 import { normalizeSpec, type PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
+import { buildPlan } from "../src/lib/yard/report.ts";
 import { raiseHarnessCap, recordedAi, sampleRows, summarizeGate } from "./ai-spec-gate.ts";
 import { typedDemands } from "./eval-gate-typed.ts";
 
@@ -633,6 +634,7 @@ describe("building moves", () => {
       return sum + face;
     }, 0);
     assert.equal(acrylic?.quantity, Math.max(1, Math.ceil(area / (12 * 9))));
+    assert.notEqual(acrylic?.quantity, 12);
     const shaped = footprintMisses("L-shaped desk 48 wide", { ...pergola.project, overall: { width: 48, height: 30, depth: 24 } });
     assert.ok(shaped.some((line) => /L-shaped|corner/.test(line)));
   });
@@ -726,5 +728,66 @@ describe("building moves", () => {
     assert.match(PLANNER_SYSTEM, /hive body/);
     assert.match(PLANNER_SYSTEM, /phone stand/i);
     assert.match(PLANNER_SYSTEM, /lemonade/i);
+  });
+
+  it("grades an expected abacus refusal as a pass and will not serve AI over it", async () => {
+    assert.equal(isExpectedRefusal("abacus 3 wide 3 rods"), true);
+    assert.equal(isExpectedRefusal("abacus 4 wide 13 rods"), true);
+    const project = generateFromPrompt("abacus 3 wide 3 rods");
+    const plan = buildPlan(project);
+    assert.equal(gradeBuild("abacus 3 wide 3 rods", project, plan).grade, "pass");
+    let called = false;
+    const hybrid = await planHybrid("abacus 4 wide 13 rods", { complete: async () => { called = true; return "{}"; } });
+    assert.equal(called, false);
+    assert.equal(hybrid.served, "engine");
+    assert.equal(hybrid.reason, "expected refusal");
+    const stacked = stackedPartGaps({ panels: [
+      { name: "Slat 1", position: { x: 0, y: 0, z: 0 }, size: { width: 10, height: 1, depth: 2 } },
+      { name: "Slat 2", position: { x: 0, y: 0, z: 0 }, size: { width: 10, height: 1, depth: 2 } },
+    ] } as never);
+    assert.match(stacked.join(" "), /same place/);
+  });
+
+  it("uses a typed step count and closes the front of a lidded box", () => {
+    assert.equal(typedStepCount("3 step ladder"), 3);
+    assert.equal(typedStepCount("two-step stool"), 2);
+    const steps = builtMove("3 step ladder 24 tall", { width: 18, height: 24, depth: 20 });
+    assert.equal(steps.project.panels.filter((panel) => /tread/i.test(panel.name)).length, 3);
+    const deck = builtMove("deck box", { width: 30, height: 16, depth: 16 });
+    assert.equal(deck.spec.lid, true);
+    assert.equal(deck.spec.carcass.openFront, false);
+    assert.ok(deck.project.panels.some((panel) => panel.name === "Front"));
+    assert.deepEqual(completenessGaps("deck box", deck.project), []);
+    assert.match(JUDGE_SYSTEM, /[Dd]ovetail/);
+    assert.match(JUDGE_SYSTEM, /hive body/i);
+    assert.match(judgeHints("cold frame"), /no floor/i);
+    assert.match(judgeHints("hive body"), /four walls/i);
+    assert.match(judgeHints("banquette"), /back/i);
+    const rises = steps.project.panels.filter((panel) => /tread/i.test(panel.name)).map((panel) => panel.position.y).sort((a, b) => a - b);
+    assert.ok(rises[rises.length - 1] > 16 && rises[rises.length - 1] < 24);
+    const board = builtMove("cornhole board 12 tall", { width: 24, height: 12, depth: 48 });
+    const back = board.project.panels.find((panel) => panel.name === "Back leg 1");
+    assert.ok(back && Math.abs(back.size.height - 12) < 0.5);
+    const wide = specOf({ title: "Piece", template: "custom", size: { width: 72, height: 60, depth: 48 }, stock: "lumber-2x6-8" });
+    const coop = compilePartsSpec(wide, "chicken coop");
+    assert.equal(coop.ok, true, coop.ok ? "" : coop.error);
+    if (!coop.ok) return;
+    const lumberMid = (panel: { size: { width: number; height: number; depth: number }; materialId: string }) =>
+      [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b)[1];
+    assert.equal(coop.project.panels.some((panel) => panel.materialId.startsWith("lumber-") && lumberMid(panel) > 24), false);
+    assert.deepEqual(checkCompiled(coop.spec, coop, "chicken coop").failures, []);
+    const pegged = specOf({ title: "Piece", template: "custom", size: { width: 24, height: 24, depth: 18 }, hooks: 3 });
+    const hooks = compilePartsSpec(pegged, "birdhouse");
+    assert.equal(hooks.ok, true, hooks.ok ? "" : hooks.error);
+    if (!hooks.ok) return;
+    assert.equal(hooks.project.panels.filter((panel) => /peg|hook/i.test(panel.name)).length, 3);
+    assert.deepEqual(checkCompiled(hooks.spec, hooks, "birdhouse").failures, []);
+    const seat = specOf({ title: "Banquette", template: "custom", size: { width: 60, height: 36, depth: 22 } });
+    const banquette = compilePartsSpec(seat, "banquette");
+    assert.equal(banquette.ok, true, banquette.ok ? "" : banquette.error);
+    if (!banquette.ok) return;
+    assert.ok(banquette.project.panels.some((panel) => /\bback\b/i.test(panel.name)));
+    assert.deepEqual(completenessGaps("banquette", banquette.project), []);
+    assert.deepEqual(checkCompiled(banquette.spec, banquette, "banquette").failures, []);
   });
 });

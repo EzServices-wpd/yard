@@ -12,7 +12,7 @@ import { GRADE_RANK, projectGrade, REPORT_ONLY_IDS, type Grade, type GradeRow } 
 import { genericFormMark } from "../formOwnership";
 import { checkBuild } from "../invariants";
 import { headerTitle } from "../pdf";
-import { ignoredTypedWords } from "../promptMain";
+import { generateFromPrompt, ignoredTypedWords } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
 
@@ -25,9 +25,7 @@ const engine = {
   checkBuild,
   buildPlan,
   headerTitle,
-  generateFromPrompt: () => {
-    throw new Error("gradeBuild does not rebuild the prompt");
-  },
+  generateFromPrompt,
   graded: (id: string) => !REPORT_ONLY_IDS.has(id),
   baseline,
   refusals,
@@ -35,8 +33,14 @@ const engine = {
   genericBoxOverAsk,
 };
 
-export function gradeBuild(prompt: string, project: YardProject, plan: BuildPlan, demands: Demands = typedDemands(prompt)): GradeRow {
-  return projectGrade(engine, { prompt, demands, demandsFrom: "corpus" }, project, plan, prompt);
+/** Prompts the official gate scores as an honest refusal. The hybrid must not serve an AI build over them. */
+export function isExpectedRefusal(prompt: string): boolean {
+  return Object.prototype.hasOwnProperty.call(refusals, prompt);
+}
+
+/** Same projectGrade the eval gate uses, including expected-refusal handling. */
+export function gradeBuild(prompt: string, project: YardProject, plan: BuildPlan, demands: Demands = typedDemands(prompt), demandsFrom = "typed-rules"): GradeRow {
+  return projectGrade(engine, { prompt, demands, demandsFrom }, project, plan, prompt);
 }
 
 export function gradeAtLeast(next: Grade, prev: Grade): boolean {

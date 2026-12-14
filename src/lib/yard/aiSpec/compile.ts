@@ -138,7 +138,11 @@ export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
     floor: /cold frame/i.test(prompt) ? false : true,
     lid: lidFor(spec, prompt),
     casters: spec.casters ?? ROLLING.test(prompt),
-    carcass: open && !/\b(?:no|open|without a) back\b/i.test(prompt) ? { ...spec.carcass, back: true } : spec.carcass,
+    carcass: {
+      ...spec.carcass,
+      back: (open && !/\b(?:no|open|without a) back\b/i.test(prompt)) || lidFor(spec, prompt) ? true : spec.carcass.back,
+      openFront: lidFor(spec, prompt) ? false : spec.carcass.openFront,
+    },
   };
 }
 
@@ -252,8 +256,11 @@ function share(size: PartsSpec["size"], x: number, y: number, z: number, w: numb
     clamp(d, size.depth),
   ];
   // Keep the far edge inside the envelope. The recipe gate rejects a part that leaves the box.
+  const axis = [size.width, size.height, size.depth];
   for (let i = 0; i < 3; i++) {
-    if (box[i] + box[i + 3] > 1) box[i + 3] = Math.max(0.005, 1 - box[i]);
+    const minShare = Math.min(0.5, (1 / 8) / Math.max(axis[i], 1 / 8));
+    if (box[i] + box[i + 3] > 1) box[i + 3] = Math.max(minShare, 1 - box[i]);
+    if (box[i + 3] * axis[i] < 1 / 16) box[i + 3] = Math.min(1 - box[i], minShare);
   }
   return box;
 }
@@ -271,10 +278,25 @@ function recipeBase(spec: PartsSpec, parts: RecipePart[], defining: string[], ex
     stock: stock.startsWith("lumber-") ? stock : undefined,
     sheet,
     defining,
-    parts,
+    parts: seatCasters(spec, parts),
     notes: ["Parts spec compiled into a recipe. Lengths come from the spec size and the stock thickness."],
     ...extra,
   };
+}
+
+const CASTERS = ["Caster 1", "Caster 2", "Caster 3", "Caster 4"];
+
+/** A part that sits on the floor has nothing under it once casters lift the build. Seat it on a caster. */
+function seatCasters(spec: PartsSpec, parts: RecipePart[]): RecipePart[] {
+  if (!spec.casters) return parts;
+  return parts.map((part) => (part.on?.length || part.box[1] > 0.02 ? part : { ...part, on: CASTERS }));
+}
+
+/** Wide lumber off the ground is a plywood panel. Lumber on the ground stays lumber and is slatted. */
+function faceStock(stock: string, y: number, w: number, h: number, d: number): string {
+  const mid = [w, h, d].sort((a, b) => a - b)[1];
+  if (stock.startsWith("lumber-") && mid > 24.25 && y >= 0.5) return "plywood-3-4-4x8";
+  return stock;
 }
 
 function uprights(spec: PartsSpec, thickness: number): number {
@@ -291,7 +313,7 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   const { width: W, height: H, depth: D } = size;
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const onLegs = spec.legs.count === 4;
-  const legH = onLegs ? Math.max(4, Math.min(12, H * 0.28)) : 0;
+  const legH = onLegs ? Math.min(Math.max(4, Math.min(12, H * 0.28)), Math.max(T, H - T)) : 0;
   const legStock = spec.stock === OUTDOOR_BOARD ? OUTDOOR_POST : spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x2-8";
   const legFace = stockSection(legStock);
   const y0 = legH;
@@ -306,23 +328,32 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   const topRole = spec.lid ? "lid" : "top";
   const carriers = ["Left side", "Right side"];
   const parts: RecipePart[] = [
-    { role: "side", name: "Left side", kind: "panel", stock: spec.stock, box: s(0, y0, 0, T, bodyH, D), ...(onLegs ? { on: ["Leg 1", "Leg 3"] } : {}) },
-    { role: "side", name: "Right side", kind: "panel", stock: spec.stock, box: s(W - T, y0, 0, T, bodyH, D), ...(onLegs ? { on: ["Leg 2", "Leg 4"] } : {}) },
+    { role: "side", name: "Left side", kind: "panel", stock: faceStock(spec.stock, y0, T, bodyH, D), box: s(0, y0, 0, T, bodyH, D), ...(onLegs ? { on: ["Leg 1", "Leg 3"] } : {}) },
+    { role: "side", name: "Right side", kind: "panel", stock: faceStock(spec.stock, y0, T, bodyH, D), box: s(W - T, y0, 0, T, bodyH, D), ...(onLegs ? { on: ["Leg 2", "Leg 4"] } : {}) },
   ];
-  const pushWide = (role: string, name: string, x: number, y: number, z: number, w: number, h: number, d: number, on: string[]) => {
-    const lumber = spec.stock.startsWith("lumber-");
-    const face = Math.min(stockSection(spec.stock).face, 5.5);
-    const bearSides = on.some((carrier) => /left|right/i.test(carrier));
-    const sliced = bearSides ? d : w;
-    if (!lumber || Math.max(w, d) <= 24) {
-      parts.push({ role, name, kind: "panel", stock: spec.stock, box: s(x, y, z, w, h, d), on });
+  const pushWide = (role: string, name: string, x: number, y: number, z: number, w: number, h: number, d: number, on: string[], stock = spec.stock) => {
+    const use = faceStock(stock, y, w, h, d);
+    const lumber = use.startsWith("lumber-");
+    const face = Math.min(stockSection(use).face, 5.5);
+    const dims = [{ k: "w" as const, v: w }, { k: "h" as const, v: h }, { k: "d" as const, v: d }].sort((a, b) => a.v - b.v);
+    const heightIsThin = h <= w && h <= d;
+    const glueUp = dims[1].v > 24.25 || (heightIsThin && dims[2].v > 24.25 && dims[1].v > face + 0.25);
+    const faces = dims.slice(1);
+    const slice = faces.some((axis) => axis.k === "h") ? faces.find((axis) => axis.k !== "h")! : faces[0];
+    if (!lumber || !glueUp) {
+      parts.push({ role, name, kind: "panel", stock: use, box: s(x, y, z, w, h, d), on });
       return;
     }
-    const n = Math.max(2, Math.round(sliced / face));
-    const slat = sliced / n;
+    const n = Math.max(2, Math.round(slice.v / face));
+    const gap = 0.25;
+    const slat = Math.max(face * 0.5, (slice.v - gap * (n - 1)) / n);
+    const step = slat + gap;
     for (let i = 0; i < n; i++) {
-      const box = bearSides ? s(x, y, z + i * slat, w, h, slat) : s(x + i * slat, y, z, slat, h, d);
-      parts.push({ role: "slat", name: `${name} slat ${i + 1}`, kind: "member", stock: spec.stock, box, on });
+      let ww = w, hh = h, dd = d, xx = x, yy = y, zz = z;
+      if (slice.k === "w") { ww = slat; xx = x + i * step; }
+      if (slice.k === "h") { hh = slat; yy = y + i * step; }
+      if (slice.k === "d") { dd = slat; zz = z + i * step; }
+      parts.push({ role: "slat", name: `${name} slat ${i + 1}`, kind: "panel", stock: use, box: s(xx, yy, zz, ww, hh, dd), on });
     }
   };
   if (hasFloor) pushWide("bottom", "Bottom", T, y0, 0, W - 2 * T, T, D, carriers);
@@ -338,10 +369,14 @@ function carcassRecipe(spec: PartsSpec): Recipe {
     );
   }
   if (back) {
-    parts.push({ role: "back", name: "Back", kind: "panel", stock: spec.stock, box: s(T, y0 + (hasFloor ? T : 0), 0, W - 2 * T, bodyH - (hasFloor ? T : 0) - (hasTop ? T : 0), T), on: ["Left side", "Right side"] });
+    const by = y0 + (hasFloor ? T : 0);
+    const bh = bodyH - (hasFloor ? T : 0) - (hasTop ? T : 0);
+    pushWide("back", "Back", T, by, 0, W - 2 * T, bh, T, ["Left side", "Right side"]);
   }
-  if (spec.openTop && spec.doors === 0) {
-    parts.push({ role: "front", name: "Front", kind: "panel", stock: spec.stock, box: s(T, y0 + (hasFloor ? T : 0), D - T, W - 2 * T, bodyH - (hasFloor ? T : 0), T), on: ["Left side", "Right side"] });
+  if ((spec.openTop || spec.lid) && spec.doors === 0) {
+    const fy = y0 + (hasFloor ? T : 0);
+    const fh = bodyH - (hasFloor ? T : 0) - (spec.lid ? T : 0);
+    pushWide("front", "Front", T, fy, D - T, W - 2 * T, fh, T, ["Left side", "Right side"]);
   }
   if (slatted) {
     const n = spec.slats;
@@ -368,33 +403,39 @@ function carcassRecipe(spec: PartsSpec): Recipe {
       pushWide("shelf", shelves === 1 ? "Shelf" : `Shelf ${i + 1}`, T, y, z0, W - 2 * T, T, innerD, ["Left side", "Right side"]);
     }
   }
-  const verticals = uprights(spec, T);
+  const verticals = Math.max(uprights(spec, T), W > 36 ? 1 : 0);
   const placeUpright = (i: number, n: number, role: string, name: string) => {
     const inner = W - 2 * T;
     const x = T + ((i + 1) * inner) / (n + 1) - T / 2;
+    const under = parts.filter((part) => /bottom|floor/i.test(part.name)).map((part) => part.name);
+    const over = parts.filter((part) => part.name === topName || part.name.startsWith(`${topName} slat`)).map((part) => part.name);
     parts.push({
       role,
       name,
       kind: "panel",
-      stock: spec.stock,
+      stock: faceStock(spec.stock, y0 + T, T, bodyH - 2 * T, innerD),
       box: s(x, y0 + T, z0, T, bodyH - 2 * T, innerD),
-      on: [hasFloor ? "Bottom" : "Left side", hasTop ? topName : "Right side"],
+      on: [ ...(under.length ? under : ["Left side"]), ...(over.length ? over : ["Right side"]) ],
     });
   };
   for (let i = 0; i < spec.dividers; i++) placeUpright(i, verticals, "divider", `Divider ${i + 1}`);
   for (let i = spec.dividers; i < verticals; i++) placeUpright(i, verticals, "support", `Mid support ${i - spec.dividers + 1}`);
   if (spec.doors > 0) {
     const leaf = W / spec.doors;
+    const doorY = y0 + (hasFloor ? T : 0);
+    const doorH = Math.max(T, bodyH - (hasFloor ? T : 0) - (hasTop ? T : 0));
+    const under = parts.filter((part) => /bottom|floor/i.test(part.name)).map((part) => part.name);
+    const over = parts.filter((part) => part.name === topName || part.name.startsWith(`${topName} slat`)).map((part) => part.name);
     for (let i = 0; i < spec.doors; i++) {
-      const on = [hasTop ? topName : "Left side", hasFloor ? "Bottom" : "Right side"];
+      const on = [...(over.length ? over : ["Left side"]), ...(under.length ? under : ["Right side"])];
       if (i === 0) on.push("Left side");
       if (i === spec.doors - 1) on.push("Right side");
       parts.push({
         role: "door",
         name: spec.doors === 1 ? "Door" : `Door ${i + 1}`,
         kind: "cover",
-        stock: spec.stock,
-        box: s(i * leaf, y0, D - T, leaf, bodyH, T),
+        stock: faceStock(spec.stock, doorY, leaf, doorH, T),
+        box: s(i * leaf, doorY, D - T, leaf, doorH, T),
         on,
       });
     }
@@ -416,7 +457,7 @@ function frameRecipe(spec: PartsSpec): Recipe {
     { role: "leg", name: "Leg 2", kind: "member", stock: legStock, box: s(W - leg.thick, 0, 0, leg.thick, H - T, leg.face) },
     { role: "leg", name: "Leg 3", kind: "member", stock: legStock, box: s(0, 0, D - leg.face, leg.thick, H - T, leg.face) },
     { role: "leg", name: "Leg 4", kind: "member", stock: legStock, box: s(W - leg.thick, 0, D - leg.face, leg.thick, H - T, leg.face) },
-    { role: "top", name: "Top", kind: "panel", stock: topStock, box: s(0, H - T, 0, W, T, D), on: ["Leg 1", "Leg 2", "Leg 3", "Leg 4"] },
+    { role: "top", name: "Top", kind: "panel", stock: faceStock(topStock, H - T, W, T, D), box: s(0, H - T, 0, W, T, D), on: ["Leg 1", "Leg 2", "Leg 3", "Leg 4"] },
   ];
   const extras = Math.max(0, supportsForSpan(W, T, 0, "surface"));
   for (let i = 0; i < extras; i++) {
@@ -465,7 +506,8 @@ function wallBoardRecipe(spec: PartsSpec): Recipe {
   return recipeBase(spec, parts, ["board", "peg"], { wall: true });
 }
 
-function isFrame(spec: PartsSpec): boolean {
+function isFrame(spec: PartsSpec, prompt = ""): boolean {
+  if (/\b(?:box(?:es)?|chests?|cabinets?|dressers?|nightstands?|cubbies|cubby|bins?|crates?)\b/i.test(prompt)) return false;
   return spec.legs.count === 4 && spec.shelves === 0 && spec.dividers === 0 && spec.doors === 0 && spec.drawers.count === 0 && spec.hooks === 0 && spec.slats === 0 && !spec.lid;
 }
 
@@ -542,6 +584,56 @@ function withReading(project: YardProject, prompt: string): YardProject {
   return { ...next, spec: buildSpec(next, prompt) };
 }
 
+function thicken(project: YardProject): YardProject {
+  return {
+    ...project,
+    panels: project.panels.map((panel) => {
+      const floor = stockSection(panel.materialId).thick || 0.25;
+      const size = { ...panel.size };
+      for (const key of ["width", "height", "depth"] as const) if (!(size[key] >= 1 / 16)) size[key] = floor;
+      return { ...panel, size };
+    }),
+  };
+}
+
+function withHooks(project: YardProject, count: number): YardProject {
+  const have = project.panels.filter((panel) => /\b(?:peg|hook)\b/i.test(panel.name)).length;
+  if (have >= count) return project;
+  const host = project.panels.find((panel) => /\b(?:back|board|wall)\b/i.test(panel.name)) ?? project.panels[0];
+  const added = [];
+  for (let i = have; i < count; i++) {
+    added.push({
+      id: `${project.id}-peg-${i}`,
+      type: "cleat" as const,
+      name: `Peg ${i + 1}`,
+      materialId: host?.materialId ?? project.primaryMaterialId,
+      position: { x: (host?.position.x ?? 0) + 1 + (i - have) * 3, y: (host?.position.y ?? 0) + 1, z: Math.max(0, (host?.position.z ?? 0) + (host?.size.depth ?? 0) - 0.75) },
+      size: { width: 0.75, height: 3, depth: 0.75 },
+    });
+  }
+  return { ...project, panels: [...project.panels, ...added] };
+}
+
+function withBack(project: YardProject): YardProject {
+  const span = project.panels.reduce((box, panel) => ({
+    x0: Math.min(box.x0, panel.position.x),
+    x1: Math.max(box.x1, panel.position.x + panel.size.width),
+    y1: Math.max(box.y1, panel.position.y + panel.size.height),
+    z0: Math.min(box.z0, panel.position.z),
+  }), { x0: 0, x1: project.overall.width, y1: project.overall.height, z0: 0 });
+  return {
+    ...project,
+    panels: [...project.panels, {
+      id: `${project.id}-back`,
+      type: "back",
+      name: "Back",
+      materialId: project.primaryMaterialId,
+      position: { x: span.x0, y: 0, z: span.z0 },
+      size: { width: Math.max(1, span.x1 - span.x0), height: Math.max(1, span.y1), depth: 0.75 },
+    }],
+  };
+}
+
 function finishProject(project: YardProject, spec: PartsSpec, prompt: string): { project: YardProject; plan: ReturnType<typeof buildPlan> } {
   let next = project;
   if (spec.casters) {
@@ -564,6 +656,9 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
       };
     }
   }
+  next = thicken(next);
+  if (spec.hooks > 0) next = withHooks(next, spec.hooks);
+  if (/\bbanquette\b/i.test(prompt) && !next.panels.some((panel) => /\bback\b/i.test(panel.name))) next = withBack(next);
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = withReading(next, prompt);
@@ -618,7 +713,7 @@ export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled
       const done = finishProject(fitted, spec, userPrompt);
       return { ok: true, via: "fitted", canonical, spec, ...done, recipe: null };
     }
-    const recipe = isWallBoard(spec, userPrompt) ? wallBoardRecipe(spec) : isFrame(spec) ? frameRecipe(spec) : carcassRecipe(spec);
+    const recipe = isWallBoard(spec, userPrompt) ? wallBoardRecipe(spec) : isFrame(spec, userPrompt) ? frameRecipe(spec) : carcassRecipe(spec);
     const built = buildRecipe(recipe, canonical, spec.stock, { ...spec.size });
     const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
     return { ok: true, via: "recipe", canonical, spec, ...done, recipe };

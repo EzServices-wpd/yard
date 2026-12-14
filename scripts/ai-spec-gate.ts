@@ -131,7 +131,7 @@ async function main() {
     try {
       const project = generateFromPrompt(entry.prompt);
       const plan = buildPlan(project);
-      const grade = gradeBuild(entry.prompt, project, plan, entry.demands).grade;
+      const grade = gradeBuild(entry.prompt, project, plan, entry.demands, entry.demandsFrom).grade;
       gradedEngine.set(entry.prompt, grade);
       return grade;
     } catch {
@@ -159,11 +159,11 @@ async function main() {
       return;
     }
     process.env.YARD_AI_SPEC = "1";
-    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent, demands: entry.demands });
+    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent, demands: entry.demands, demandsFrom: entry.demandsFrom });
     if (result.ai) spent += result.ai.costUsd;
     if (result.ai && !result.ai.ok && result.ai.stopped) stopped = true;
     let newGrade: Grade | "error" = "error";
-    try { newGrade = gradeBuild(entry.prompt, result.project, result.plan, entry.demands).grade; } catch { /* keep error */ }
+    try { newGrade = gradeBuild(entry.prompt, result.project, result.plan, entry.demands, entry.demandsFrom).grade; } catch { /* keep error */ }
     const aiRecord = recordedAi(result.ai);
     if (!aiOnly && GRADE_RANK[newGrade as Grade] != null && oldGrade !== "error" && GRADE_RANK[newGrade as Grade] < GRADE_RANK[oldGrade]) {
       /* recorded below as a regression in the summary */

@@ -125,7 +125,7 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
     const legs = project.panels.filter((p) => /\bleg\b/i.test(p.name)).length;
     if (legs < 4) failures.push(`The spec asked for 4 legs. The build has ${legs}.`);
   }
-  if (!moved && spec.hooks > 0) {
+  if (spec.hooks > 0) {
     const pegs = project.panels.filter((p) => /\b(?:peg|hook)\b/i.test(p.name)).length;
     if (pegs !== spec.hooks) failures.push(`The spec asked for ${spec.hooks} hooks. The build has ${pegs}.`);
   }
@@ -137,6 +137,10 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
   failures.push(...footprintMisses(userPrompt, project));
   failures.push(...completenessGaps(userPrompt, project));
   failures.push(...slatBearingGaps(project));
+  failures.push(...stackedPartGaps(project));
+  if (project.panels.some((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1 / 16)) {
+    failures.push("a part has no thickness");
+  }
 
   const wideLumber = project.panels.filter((panel) => {
     if (!panel.materialId.startsWith("lumber-")) return false;
@@ -275,6 +279,25 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
     if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names) || !/\bback\b/i.test(names) || !/\bfront\b/i.test(names)) gaps.push("a hive body needs four walls");
   }
   if (/towel bar|quilt bar/i.test(prompt) && (/\bpost\b/i.test(names) || !/\bbar\b/i.test(names))) gaps.push("a towel bar is bars on a wall, not a floor rack");
+  if (hasLid && !/cold frame/i.test(prompt)) {
+    if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names)) gaps.push("a lidded box needs two side walls");
+    if (!/\bback\b/i.test(names)) gaps.push("a lidded box needs a back wall");
+    if (!/\bfront\b/i.test(names)) gaps.push("a lidded box needs a closed front");
+    if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a lidded box needs a floor");
+  }
+  if (/\bbanquette\b/i.test(prompt) && !/\bback\b/i.test(names)) gaps.push("a banquette needs a back");
+  return gaps;
+}
+
+/** Parts that share one position are a stacked duplicate, not a build. */
+export function stackedPartGaps(project: YardProject): string[] {
+  const at = new Map<string, string[]>();
+  for (const panel of project.panels) {
+    const key = [panel.position.x, panel.position.y, panel.position.z, panel.size.width, panel.size.height, panel.size.depth].map((n) => Math.round(n * 8) / 8).join(",");
+    at.set(key, [...(at.get(key) ?? []), panel.name]);
+  }
+  const gaps: string[] = [];
+  for (const names of at.values()) if (names.length > 1) gaps.push(`${names.length} parts occupy the same place (${names.slice(0, 3).join(", ")})`);
   return gaps;
 }
 
@@ -286,12 +309,12 @@ function overlaps(a: YardProject["panels"][number], b: YardProject["panels"][num
 
 /** Floor and lid slats have to reach both walls that carry them, the same walls the recipe bears them on. */
 export function slatBearingGaps(project: YardProject): string[] {
-  const left = project.panels.find((panel) => /left (?:side|wall)/i.test(panel.name));
-  const right = project.panels.find((panel) => /right (?:side|wall)/i.test(panel.name));
-  if (!left || !right) return [];
+  const left = project.panels.filter((panel) => /left (?:side|wall)/i.test(panel.name));
+  const right = project.panels.filter((panel) => /right (?:side|wall)/i.test(panel.name));
+  if (!left.length || !right.length) return [];
   const gaps: string[] = [];
   for (const slat of project.panels.filter((panel) => /(?:bottom|lid|top|floor) slat/i.test(panel.name))) {
-    if (!overlaps(slat, left) || !overlaps(slat, right)) gaps.push(`${slat.name} does not bridge the side walls`);
+    if (!left.some((wall) => overlaps(slat, wall)) || !right.some((wall) => overlaps(slat, wall))) gaps.push(`${slat.name} does not bridge the side walls`);
   }
   return gaps;
 }

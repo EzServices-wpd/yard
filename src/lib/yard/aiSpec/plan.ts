@@ -12,7 +12,7 @@ import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
 import { checkCompiled, cannotBuild, confidentlyCovered, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, type Compiled } from "./compile";
-import { gradeAtLeast, gradeBuild, type Demands } from "./grade";
+import { gradeAtLeast, gradeBuild, isExpectedRefusal, type Demands } from "./grade";
 import { judgeHints, shapedNoun } from "./moves";
 import { typedDemands } from "../../../../scripts/eval-gate-typed";
 import { JOINERY, normalizeSpec, STOCKS, TEMPLATES, type PartsSpec } from "./schema";
@@ -304,6 +304,8 @@ export const JUDGE_SYSTEM = [
   "You decide whether a cut list is the object the person asked for. Reply with one JSON object: {\"real\":boolean,\"reason\":string}.",
   "A simple honest version of the object counts. It does not have to include every variant.",
   "real is true when the parts are that object and every typed feature is present: casters or rolling, a pair or a set of N, drawer and door counts, the wood species, a vise, a corner, an open top.",
+  "A hive body is four walls with the top and the bottom open, not a stack of frames. A cold frame has no floor and a sloped lid. A banquette has a back.",
+  "Ignore joinery you cannot see in the cut list. Dovetails are not a reason to reject.",
   "real is false when the plan is a closed box standing in for a shaped object (a rocket, launcher, candle holder, napkin holder, or ferris wheel). A slab of 2x4s is not a bunk bed. A solid roof is not a pergola.",
 ].join(" ");
 const JUDGE = JUDGE_SYSTEM;
@@ -364,10 +366,14 @@ export async function planHybrid(prompt: string, opts: {
   judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
   /** Corpus demands from the eval gate. When set, the serve guard grades with these, not a fresh typed-word read. */
   demands?: Demands;
+  demandsFrom?: string;
 } = {}): Promise<HybridResult> {
   const project = generateFromPrompt(prompt);
   const plan = buildPlan(project);
   const empty = { judge: null, grades: { engine: "pass", spec: null } };
+  if (isExpectedRefusal(prompt)) {
+    return { served: "engine", reason: "expected refusal", project, plan, ai: null, ...empty };
+  }
   if (opts.enginePasses) {
     return { served: "engine", reason: "the engine already passes the gate", project, plan, ai: null, ...empty };
   }
@@ -388,8 +394,8 @@ export async function planHybrid(prompt: string, opts: {
   let engineGrade = "fail";
   let specGrade = "fail";
   try {
-    engineGrade = gradeBuild(prompt, project, plan, opts.demands).grade;
-    specGrade = gradeBuild(prompt, ai.compiled.project, ai.compiled.plan, opts.demands).grade;
+    engineGrade = gradeBuild(prompt, project, plan, opts.demands, opts.demandsFrom).grade;
+    specGrade = gradeBuild(prompt, ai.compiled.project, ai.compiled.plan, opts.demands, opts.demandsFrom).grade;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { served: "engine", reason: `the grader threw: ${message.slice(0, 120)}`, project, plan, ai, judge: null, grades: { engine: engineGrade, spec: specGrade } };

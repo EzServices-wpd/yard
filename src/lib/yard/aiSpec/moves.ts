@@ -74,21 +74,27 @@ export function judgeHints(prompt: string): string {
   if (/pergola|arbor/i.test(prompt)) lines.push("A pergola or arbor is posts and rafters or slats, not a solid roof.");
   if (/firewood/i.test(prompt)) lines.push("A firewood rack is an open frame, not a closed box.");
   if (/birdhouse|dog house|coop|playhouse|chicken tractor/i.test(prompt)) lines.push("This needs walls, a floor, a roof, and an entrance opening.");
-  if (/cold frame/i.test(prompt)) lines.push("A cold frame is a low box with a sloped lid, a floor, and four walls.");
+  if (/cold frame/i.test(prompt)) lines.push("A cold frame has no floor and a sloped lid.");
   if (/stair|ladder|step stool/i.test(prompt)) lines.push("This needs stringers and treads or rungs.");
   if (/\bstool\b/i.test(prompt)) lines.push("A stool needs a seat, legs, and stretchers.");
   if (/\bbed\b|\bbunk\b/i.test(prompt)) lines.push("A bed needs rails, slats, and a headboard. A bunk stacks two frames and adds a ladder and a guard.");
   if (/towel bar|quilt bar/i.test(prompt)) lines.push("A towel bar is bars on a wall, not a rack standing on the floor.");
   else if (/towel|quilt/i.test(prompt)) lines.push("A towel or quilt rack is posts and bars, unless the person said it hangs on a wall.");
   if (/cornhole/i.test(prompt)) lines.push("Cornhole is two boards, each with a 6 inch hole.");
-  if (/beehive|bee hive/i.test(prompt)) lines.push("A beehive is open frames, not a closed box.");
+  if (/beehive|bee hive|hive body/i.test(prompt)) lines.push("A hive body is four walls, open on the top and the bottom, not a stack of frames.");
+  if (/banquette/i.test(prompt)) lines.push("A banquette has a back.");
   return lines.join(" ");
 }
 
 function share(size: PartsSpec["size"], x: number, y: number, z: number, w: number, h: number, d: number): RecipePart["box"] {
   const clamp = (n: number, hi: number) => Math.min(Math.max(n / hi, 0), 1);
   const box: RecipePart["box"] = [clamp(x, size.width), clamp(y, size.height), clamp(z, size.depth), clamp(w, size.width), clamp(h, size.height), clamp(d, size.depth)];
-  for (let i = 0; i < 3; i++) if (box[i] + box[i + 3] > 1) box[i + 3] = Math.max(0.005, 1 - box[i]);
+  const axis = [size.width, size.height, size.depth];
+  for (let i = 0; i < 3; i++) {
+    const minShare = Math.min(0.5, (1 / 8) / Math.max(axis[i], 1 / 8));
+    if (box[i] + box[i + 3] > 1) box[i + 3] = Math.max(minShare, 1 - box[i]);
+    if (box[i + 3] * axis[i] < 1 / 16) box[i + 3] = Math.min(1 - box[i], minShare);
+  }
   return box;
 }
 
@@ -114,24 +120,28 @@ const SKIN = "plywood-3-4-4x8";
 
 type Share = (x: number, y: number, z: number, w: number, h: number, d: number) => RecipePart["box"];
 
-/** A lumber panel wider than its board face becomes slats that span onto the walls carrying them. */
+/** A lumber panel whose face is wider than 24 inches becomes slats. A wall is sliced on the horizontal so each board stands on the floor. */
 function boardOrSlats(s: Share, role: string, name: string, x: number, y: number, z: number, w: number, h: number, d: number, stock: string, on: string[]): RecipePart[] {
-  const section = moveSection(stock);
-  const lumber = stock.startsWith("lumber-");
-  const mid = [w, h, d].sort((a, b) => a - b)[1];
-  if (!lumber || mid <= Math.max(section.face, 24) + 0.25) {
-    return [{ role, name, kind: "panel", stock, box: s(x, y, z, w, h, d), ...(on.length ? { on } : {}) }];
-  }
-  const n = Math.max(2, Math.round(d / section.face));
-  const slat = d / n;
-  return Array.from({ length: n }, (_, i) => ({
-    role,
-    name: `${name} slat ${i + 1}`,
-    kind: "member" as const,
-    stock,
-    box: s(x, y, z + i * slat, w, h, slat),
-    ...(on.length ? { on } : {}),
-  }));
+  const one = (): RecipePart => ({ role, name, kind: "panel", stock, box: s(x, y, z, w, h, d), ...(on.length ? { on } : {}) });
+  if (!stock.startsWith("lumber-")) return [one()];
+  const face = Math.min(moveSection(stock).face, 5.5);
+  const dims = [{ k: "w" as const, v: w }, { k: "h" as const, v: h }, { k: "d" as const, v: d }].sort((a, b) => a.v - b.v);
+  const heightIsThin = h <= w && h <= d;
+  const glueUp = dims[1].v > 24.25 || (heightIsThin && dims[2].v > 24.25 && dims[1].v > face + 0.25);
+  if (!glueUp) return [one()];
+  const faces = dims.slice(1);
+  const slice = faces.some((axis) => axis.k === "h") ? faces.find((axis) => axis.k !== "h")! : faces[0];
+  const n = Math.max(2, Math.round(slice.v / face));
+  const gap = 0.25;
+  const slat = Math.max(face * 0.5, (slice.v - gap * (n - 1)) / n);
+  const step = slat + gap;
+  return Array.from({ length: n }, (_, i) => {
+    let ww = w, hh = h, dd = d, xx = x, yy = y, zz = z;
+    if (slice.k === "w") { ww = slat; xx = x + i * step; }
+    if (slice.k === "h") { hh = slat; yy = y + i * step; }
+    if (slice.k === "d") { dd = slat; zz = z + i * step; }
+    return { role, name: `${name} slat ${i + 1}`, kind: "panel" as const, stock, box: s(xx, yy, zz, ww, hh, dd), ...(on.length ? { on } : {}) };
+  });
 }
 
 function gable(spec: PartsSpec, prompt: string): Recipe {
@@ -145,16 +155,18 @@ function gable(spec: PartsSpec, prompt: string): Recipe {
   const jamb = (W - opening) / 2;
   const doorH = Math.max(T * 2, eave * 0.62);
   const parts: RecipePart[] = [
-    ...boardOrSlats(s, "floor", "Floor", 0, 0, 0, W, T, D, skin, ["Left wall", "Right wall"]),
-    { role: "wall", name: "Left wall", kind: "panel", stock: skin, box: s(0, 0, 0, T, eave, D) },
-    { role: "wall", name: "Right wall", kind: "panel", stock: skin, box: s(W - T, 0, 0, T, eave, D) },
-    { role: "wall", name: "Back wall", kind: "panel", stock: skin, box: s(T, 0, 0, W - 2 * T, eave, T) },
+    ...boardOrSlats(s, "floor", "Floor", 0, 0, 0, W, T, D, skin, []),
+    ...boardOrSlats(s, "wall", "Left wall", 0, 0, 0, T, eave, D, skin, []),
+    ...boardOrSlats(s, "wall", "Right wall", W - T, 0, 0, T, eave, D, skin, []),
+    ...boardOrSlats(s, "wall", "Back wall", T, 0, 0, W - 2 * T, eave, T, skin, []),
     { role: "jamb", name: "Left jamb", kind: "panel", stock: skin, box: s(0, 0, D - T, jamb, doorH, T) },
     { role: "jamb", name: "Right jamb", kind: "panel", stock: skin, box: s(W - jamb, 0, D - T, jamb, doorH, T) },
     { role: "header", name: "Door header", kind: "panel", stock: skin, box: s(0, doorH, D - T, W, Math.max(T, eave - doorH), T), on: ["Left jamb", "Right jamb"] },
-    { role: "roof", name: "Left roof", kind: "panel", stock: skin, box: s(0, eave - T, 0, W / 2 + T / 2, T, D), on: ["Left wall"] },
-    { role: "roof", name: "Right roof", kind: "panel", stock: skin, box: s(W / 2 - T / 2, eave - T, 0, W / 2 + T / 2, T, D), on: ["Right wall"] },
   ];
+  parts.push(
+    ...boardOrSlats(s, "roof", "Left roof", 0, eave - T, 0, W / 2 + T / 2, T, D, SKIN, parts.filter((part) => part.name.startsWith("Left wall")).map((part) => part.name)),
+    ...boardOrSlats(s, "roof", "Right roof", W / 2 - T / 2, eave - T, 0, W / 2 + T / 2, T, D, SKIN, parts.filter((part) => part.name.startsWith("Right wall")).map((part) => part.name)),
+  );
   if (/\b(?:mesh|hardware cloth|chicken wire|wire cloth)\b/i.test(prompt)) {
     parts.push({ role: "mesh", name: "Mesh", kind: "panel", stock: skin, box: s(jamb, T, D - T, opening, Math.max(T, doorH - T), T), on: ["Left jamb", "Right jamb"] });
   }
@@ -177,13 +189,25 @@ function coldFrame(spec: PartsSpec): Recipe {
   return shell({ ...spec, stock: SKIN, title: "Cold frame" }, parts, ["wall", "lid"], { moving: [{ part: "Lid", motion: "hinge" }] });
 }
 
-function stairs(spec: PartsSpec): Recipe {
+const STEP_WORD: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+
+/** "3 step" or "two-step" is the tread count. The rise then comes from the typed height. */
+export function typedStepCount(prompt: string): number | null {
+  if (/\btwo[-\s]?step\b/i.test(prompt)) return 2;
+  const match = prompt.match(/\b(\d+|two|three|four|five|six|seven|eight)\s*-?\s*steps?\b/i);
+  if (!match) return null;
+  const n = /^\d+$/.test(match[1]) ? Number(match[1]) : STEP_WORD[match[1].toLowerCase()];
+  return n >= 2 && n <= 16 ? n : null;
+}
+
+function stairs(spec: PartsSpec, prompt = ""): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
   const board = moveSection("lumber-2x12-8");
   const hanger = moveSection("lumber-2x4-8");
   const treadT = moveSection(SKIN).thick;
-  const n = Math.max(2, Math.ceil(Math.max(H - treadT, 1) / 7.75));
+  const typedSteps = typedStepCount(prompt);
+  const n = typedSteps ?? Math.max(2, Math.ceil(Math.max(H - treadT, 1) / 7.75));
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const runLen = Math.min(D, board.length);
   const parts: RecipePart[] = [
@@ -272,7 +296,7 @@ function pergola(spec: PartsSpec): Recipe {
   return shell(spec, parts, ["post", "beam", "rafter"]);
 }
 
-function bed(spec: PartsSpec, bunk: boolean): Recipe {
+function bed(spec: PartsSpec, bunk: boolean, prompt = ""): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
   const post = moveSection("lumber-4x4-8");
@@ -309,6 +333,20 @@ function bed(spec: PartsSpec, bunk: boolean): Recipe {
       { role: "tread", name: "Ladder tread 2", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick * 2, y * 0.66, D - post.face, rail.thick * 2, rail.thick, rail.face), on: ["Ladder stringer", "Post 4"] },
     );
   }
+  if (!bunk && /\bdrawers?\b/i.test(prompt)) {
+    const n = Math.max(1, Math.min(6, (prompt.match(/\b(\d+)\s+drawers?\b/i) ? Number(prompt.match(/\b(\d+)\s+drawers?\b/i)![1]) : 2)));
+    const row = Math.min(6, (H * 0.45) / n);
+    for (let i = 0; i < n; i++) {
+      parts.push({
+        role: "drawer",
+        name: `Drawer ${i + 1}`,
+        kind: "panel",
+        stock: SKIN,
+        box: s(post.thick, row * i, D - post.face - moveSection(SKIN).thick, W - 2 * post.thick, Math.max(row - 0.25, moveSection(SKIN).thick), moveSection(SKIN).thick),
+        on: ["Post 2", "Post 4"],
+      });
+    }
+  }
   return shell(spec, parts, ["rail", "slat", "headboard"]);
 }
 
@@ -317,13 +355,14 @@ function cornhole(spec: PartsSpec): Recipe {
   const { width: W, height: H, depth: D } = size;
   const T = 0.75;
   const leg = 1.5;
-  const front = Math.max(H * 0.35, T * 3);
+  const backH = H;
+  const front = Math.min(Math.max(backH * 0.35, T * 2), Math.max(T * 2, backH - T));
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const parts: RecipePart[] = [
     { role: "leg", name: "Front leg 1", kind: "panel", stock: "lumber-2x2-8", box: s(0, 0, 0, leg, front, leg) },
     { role: "leg", name: "Front leg 2", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg, 0, 0, leg, front, leg) },
-    { role: "leg", name: "Back leg 1", kind: "panel", stock: "lumber-2x2-8", box: s(0, 0, D - leg, leg, H - T, leg) },
-    { role: "leg", name: "Back leg 2", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg, 0, D - leg, leg, H - T, leg) },
+    { role: "leg", name: "Back leg 1", kind: "panel", stock: "lumber-2x2-8", box: s(0, 0, D - leg, leg, backH, leg) },
+    { role: "leg", name: "Back leg 2", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg, 0, D - leg, leg, backH, leg) },
     { role: "deck", name: "Deck", kind: "panel", stock: "plywood-3-4-4x8", box: s(0, front, 0, W, T, D), on: ["Front leg 1", "Front leg 2", "Back leg 1", "Back leg 2"], holes: { count: 1, dia: 6 } },
   ];
   return shell(spec, parts, ["deck", "leg"], { notes: ["The deck sits on short front legs and tall back legs, so it slopes up toward the back."] });
@@ -486,11 +525,11 @@ export function moveRecipe(spec: PartsSpec, prompt: string): Recipe | null {
   switch (moveOf(prompt)) {
     case "gable": return gable(spec, prompt);
     case "cold-frame": return coldFrame(spec);
-    case "stairs": return stairs(spec);
+    case "stairs": return stairs(spec, prompt);
     case "ladder": return ladder(spec);
     case "stool": return stool(spec);
     case "pergola": return pergola(spec);
-    case "bed": return bed(spec, false);
+    case "bed": return bed(spec, false, prompt);
     case "bunk": return bed(spec, true);
     case "cornhole": return cornhole(spec);
     case "a-frame": return aFrame(spec);
