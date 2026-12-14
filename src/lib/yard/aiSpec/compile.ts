@@ -15,6 +15,7 @@ import { withCasters } from "../typedModifiers";
 import type { HouseAffordance, HouseFamily } from "../family";
 import { buildFitted } from "../fittedBuild";
 import { namedLumberFromPrompt } from "../namedLumberSpecies";
+import { speciesOfBoardLabel } from "../speciesPrice";
 import { isOutdoorPrompt } from "../outdoor";
 import { detectMaterial } from "../promptHelpers";
 import { buildRecipe } from "../recipeBuild";
@@ -241,7 +242,7 @@ export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
 
 const TITLE_LEAD = /^(?:a|an|the|my|our|your|to|for|please|make|build|thing|something|x)$/i;
 const TITLE_VERB = /^(?:raise|hold|store|hang|lift|support)$/i;
-const TITLE_STOP = /^(?:under|over|above|below|near|beside|with|from|into|onto|by|in|on|at|of|and|x)$/i;
+const TITLE_STOP = /^(?:under|over|above|below|near|beside|with|from|into|onto|by|in|on|at|of|and|x|wide|tall|deep|long|high|inch|inches|ft|feet)$/i;
 const GENERIC_TITLE = /^(?:piece|thing|custom|item|object|build|x|part|project)$/i;
 
 /** The object the person named, one or two words, not the leftover words of the sentence. */
@@ -250,8 +251,8 @@ export function askedTitle(prompt: string): string {
   const kept: string[] = [];
   let started = false;
   for (const word of words) {
-    if (!started && (TITLE_LEAD.test(word) || TITLE_VERB.test(word))) continue;
-    if (TITLE_STOP.test(word)) break;
+    if (TITLE_LEAD.test(word) || TITLE_VERB.test(word) || /^(?:somewhere|here|there)$/i.test(word)) continue;
+    if (TITLE_STOP.test(word)) { if (started) break; else continue; }
     started = true;
     if (/^lid$/i.test(word) && kept.length) break;
     kept.push(word);
@@ -424,7 +425,8 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   const slatted = spec.slats > 0;
   const back = spec.carcass.back && !slatted;
   const z0 = back || slatted ? T : 0;
-  const innerD = Math.max(T, (spec.doors > 0 || spec.lid ? D - T : D) - z0);
+  const frontT = spec.doors > 0 || spec.lid || spec.openTop ? T : 0;
+  const innerD = Math.max(T, D - z0 - frontT);
   const hasTop = !spec.openTop || spec.lid;
   const hasFloor = spec.floor !== false;
   const topName = spec.lid ? "Lid" : "Top";
@@ -483,19 +485,31 @@ function carcassRecipe(spec: PartsSpec): Recipe {
       });
     }
   }
+  const verticals = Math.max(uprights(spec, T), W > 36 ? 1 : 0);
+  const uprightCount = Math.max(verticals, spec.dividers);
+  const uprightX = Array.from({ length: uprightCount }, (_, i) => T + ((i + 1) * (W - 2 * T)) / (uprightCount + 1) - T / 2);
+  const shelfSpans: [number, number][] = [];
+  let spanFrom = T;
+  for (const x of uprightX) {
+    if (x > spanFrom + 0.4) shelfSpans.push([spanFrom, x]);
+    spanFrom = x + T;
+  }
+  if (W - T > spanFrom + 0.4) shelfSpans.push([spanFrom, W - T]);
+  if (!shelfSpans.length) shelfSpans.push([T, Math.max(T + 1, W - T)]);
   const shelves = spec.shelves;
   if (shelves > 0 && innerD > T && bodyH > shelves * (T + 2)) {
     const inner = bodyH - 2 * T;
     const gap = (inner - shelves * T) / (shelves + 1);
     for (let i = 0; i < shelves; i++) {
       const y = y0 + T + gap * (i + 1) + T * i;
-      pushWide("shelf", shelves === 1 ? "Shelf" : `Shelf ${i + 1}`, T, y, z0, W - 2 * T, T, innerD, ["Left side", "Right side"]);
+      shelfSpans.forEach(([x0, x1], span) => {
+        const name = shelves === 1 && shelfSpans.length === 1 ? "Shelf" : `Shelf ${i * shelfSpans.length + span + 1}`;
+        pushWide("shelf", name, x0, y, z0, Math.max(T, x1 - x0), T, innerD, ["Left side", "Right side"]);
+      });
     }
   }
-  const verticals = Math.max(uprights(spec, T), W > 36 ? 1 : 0);
-  const placeUpright = (i: number, n: number, role: string, name: string) => {
-    const inner = W - 2 * T;
-    const x = T + ((i + 1) * inner) / (n + 1) - T / 2;
+  const placeUpright = (i: number, role: string, name: string) => {
+    const x = uprightX[i];
     const under = parts.filter((part) => /bottom|floor/i.test(part.name)).map((part) => part.name);
     const over = parts.filter((part) => part.name === topName || part.name.startsWith(`${topName} slat`)).map((part) => part.name);
     parts.push({
@@ -507,10 +521,11 @@ function carcassRecipe(spec: PartsSpec): Recipe {
       on: [ ...(under.length ? under : ["Left side"]), ...(over.length ? over : ["Right side"]) ],
     });
   };
-  for (let i = 0; i < spec.dividers; i++) placeUpright(i, verticals, "divider", `Divider ${i + 1}`);
-  for (let i = spec.dividers; i < verticals; i++) placeUpright(i, verticals, "support", `Mid support ${i - spec.dividers + 1}`);
+  for (let i = 0; i < spec.dividers; i++) placeUpright(i, "divider", `Divider ${i + 1}`);
+  for (let i = spec.dividers; i < verticals; i++) placeUpright(i, "support", `Mid support ${i - spec.dividers + 1}`);
   if (spec.doors > 0) {
-    const leaf = W / spec.doors;
+    const opening = Math.max(T, W - 2 * T);
+    const leaf = opening / spec.doors;
     const doorY = y0 + (hasFloor ? T : 0);
     const doorH = Math.max(T, bodyH - (hasFloor ? T : 0) - (hasTop ? T : 0));
     const under = parts.filter((part) => /bottom|floor/i.test(part.name)).map((part) => part.name);
@@ -524,7 +539,7 @@ function carcassRecipe(spec: PartsSpec): Recipe {
         name: spec.doors === 1 ? "Door" : `Door ${i + 1}`,
         kind: "cover",
         stock: faceStock(spec.stock, doorY, leaf, doorH, T),
-        box: s(i * leaf, doorY, D - T, leaf, doorH, T),
+        box: s(T + i * leaf, doorY, D - T, leaf, doorH, T),
         on,
       });
     }
@@ -578,7 +593,7 @@ function wallBoardRecipe(spec: PartsSpec): Recipe {
   const railY = Math.min(H * 0.45, H - railH - 1);
   const parts: RecipePart[] = [
     { role: "board", name: "Board", kind: "panel", stock: spec.stock, box: s(0, 0, 0, W, H, T) },
-    { role: "rail", name: "Rail", kind: "panel", stock: spec.stock, box: s(0, railY, T - 0.01, W, railH, Math.min(0.75, pegD)), on: ["Board"] },
+    { role: "rail", name: "Rail", kind: "panel", stock: spec.stock, box: s(0, railY, T, W, railH, Math.min(0.75, Math.max(0.5, D - T))), on: ["Board"] },
   ];
   const n = Math.max(1, spec.hooks);
   for (let i = 0; i < n; i++) {
@@ -712,8 +727,8 @@ function withHooks(project: YardProject, count: number, prompt: string): YardPro
   const host = hosts.sort((a, b) => across(b) - across(a))[0] ?? project.panels[0];
   if (!host) return project;
   const y = Math.min(host.position.y + Math.max(0, host.size.height - 3.5), Math.max(host.position.y, project.overall.height - 3.5));
-  const railZ = Math.max(0, host.position.z - railT);
-  const pegZ = Math.max(0, railZ - pegLen);
+  const railZ = host.position.z + host.size.depth;
+  const pegZ = railZ + railT;
   const added: YardProject["panels"] = [{
     id: `${project.id}-peg-rail`,
     type: "rail" as const,
@@ -833,8 +848,61 @@ function withBack(project: YardProject): YardProject {
   };
 }
 
+/** Interior parts that start inside a back, front, or side are moved to that face. */
+function offsetFromFaces(project: YardProject): YardProject {
+  const panels = project.panels.map((panel) => ({ ...panel, position: { ...panel.position }, size: { ...panel.size } }));
+  const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
+  const pull = (part: YardProject["panels"][number], host: YardProject["panels"][number], axis: "x" | "y" | "z", key: "width" | "height" | "depth") => {
+    const p0 = part.position[axis];
+    const p1 = p0 + part.size[key];
+    const h0 = host.position[axis];
+    const h1 = h0 + host.size[key];
+    if (p0 >= h0 - 0.02 && p0 < h1 - 0.1 && p1 > h1 + 0.1) {
+      const size = p1 - h1;
+      if (size < 0.5) return;
+      part.position = { ...part.position, [axis]: h1 };
+      part.size = { ...part.size, [key]: size };
+    } else if (p1 <= h1 + 0.02 && p1 > h0 + 0.1 && p0 < h0 - 0.1) {
+      const size = h0 - p0;
+      if (size < 0.5) return;
+      part.size = { ...part.size, [key]: size };
+    }
+  };
+  for (const part of panels) {
+    if (/\b(?:side|leg|post|wall|beam|peg|hook|rung)\b/i.test(part.name)) continue;
+    for (const host of panels) {
+      if (host === part) continue;
+      const ox = overlap(part.position.x, part.position.x + part.size.width, host.position.x, host.position.x + host.size.width);
+      const oy = overlap(part.position.y, part.position.y + part.size.height, host.position.y, host.position.y + host.size.height);
+      const oz = overlap(part.position.z, part.position.z + part.size.depth, host.position.z, host.position.z + host.size.depth);
+      if (!(ox > 0.1 && oy > 0.1 && oz > 0.1)) continue;
+      if (/\b(?:back|front)\b/i.test(host.name) && !/\b(?:apron|leg|post)\b/i.test(host.name)) pull(part, host, "z", "depth");
+      if (/\b(?:left|right)\b/i.test(host.name) && /\b(?:side|wall|jamb)\b/i.test(host.name) && /\b(?:door|shelf|divider|top|bottom)\b/i.test(part.name)) pull(part, host, "x", "width");
+    }
+  }
+  return { ...project, panels };
+}
+
+/** A board modeled as thick-by-thick gets its real face back. A 1x2 is 3/4 by 1-1/2, not a square stick. */
+function restoreBoardFace(project: YardProject): YardProject {
+  return {
+    ...project,
+    panels: project.panels.map((panel) => {
+      if (!panel.materialId.startsWith("lumber-")) return panel;
+      const section = stockSection(panel.materialId);
+      if (section.face - section.thick <= 0.3) return panel;
+      const keys = ["width", "height", "depth"] as const;
+      const ranked = [...keys].sort((a, b) => panel.size[a] - panel.size[b]);
+      const thin = ranked[0];
+      const mid = ranked[1];
+      if (Math.abs(panel.size[thin] - section.thick) > 0.2 || Math.abs(panel.size[mid] - section.thick) > 0.2) return panel;
+      return { ...panel, size: { ...panel.size, [mid]: section.face } };
+    }),
+  };
+}
+
 function finishProject(project: YardProject, spec: PartsSpec, prompt: string): { project: YardProject; plan: ReturnType<typeof buildPlan> } {
-  let next = project;
+  let next = restoreBoardFace(offsetFromFaces(project));
   next = seatPlinth(next);
   next = enforcePegLength(next);
   if (spec.casters) {
@@ -1067,7 +1135,7 @@ function alignBuyToCuts(plan: BuildPlan): BuildPlan {
     if (!item || !ids.includes(id)) return cut;
     const retarget = id === "acrylic-sheet" && plan.bom.some((line) => line.catalogId === "polycarbonate-sheet-48x96") ? "polycarbonate-sheet-48x96" : id;
     const named = getCatalogItem(retarget);
-    return { ...cut, id: cut.id.replace(id, retarget), material: named?.name ?? cut.material };
+    return { ...cut, id: cut.id.replace(id, retarget), material: speciesOfBoardLabel(cut.material) ? cut.material : (named?.name ?? cut.material) };
   });
   return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
 }
@@ -1087,11 +1155,34 @@ function pieceFitsSheet(w: number, h: number, L: number, W: number): boolean {
   return pieceOrients(w, h).some(([a, b]) => a <= L + 1e-6 && b <= W + 1e-6);
 }
 
-/** Shelf packer. Kerf sits between cuts, and a part may rotate. Returns the bin id of each piece. */
+type OrderedPiece = PackPiece & { index: number };
+type FreeRect = { x: number; y: number; w: number; h: number };
+
+/** Shelf and guillotine, both sheet rotations and both splits. The first success is a fit; the caller keeps the cheapest fit. */
 function packOnto(pieces: PackPiece[], bins: PackBin[]): string[] | null {
+  const indexed = pieces.map((piece, index) => ({ ...piece, index }));
+  const orders = [
+    [...indexed].sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h),
+    [...indexed].sort((a, b) => b.w * b.h - a.w * a.h),
+    [...indexed].sort((a, b) => Math.min(b.w, b.h) - Math.min(a.w, a.h) || b.w * b.h - a.w * a.h),
+  ];
+  const layouts = [bins, bins.map((bin) => ({ ...bin, L: bin.W, W: bin.L }))];
+  for (const layout of layouts) {
+    for (const order of orders) {
+      const shelf = packShelves(order, layout);
+      if (shelf) return shelf;
+      const across = packGuillotine(order, layout, "across");
+      if (across) return across;
+      const down = packGuillotine(order, layout, "down");
+      if (down) return down;
+    }
+  }
+  return null;
+}
+
+function packShelves(order: OrderedPiece[], bins: PackBin[]): string[] | null {
   const state = bins.map((bin) => ({ ...bin, shelves: [] as { h: number; x: number }[], y: 0 }));
-  const order = pieces.map((piece, index) => ({ ...piece, index })).sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h);
-  const landed = new Array<string>(pieces.length);
+  const landed = new Array<string>(order.length);
   const place = (bin: (typeof state)[number], w: number, h: number) => {
     const options = pieceOrients(w, h).filter(([a, b]) => a <= bin.L + 1e-6 && b <= bin.W + 1e-6);
     if (!options.length) return false;
@@ -1121,6 +1212,46 @@ function packOnto(pieces: PackPiece[], bins: PackBin[]): string[] | null {
     for (const bin of state) {
       if (!place(bin, piece.w, piece.h)) continue;
       landed[piece.index] = bin.id;
+      placed = true;
+      break;
+    }
+    if (!placed) return null;
+  }
+  return landed;
+}
+
+function packGuillotine(order: OrderedPiece[], bins: PackBin[], split: "across" | "down"): string[] | null {
+  const free = bins.map((bin) => [{ x: 0, y: 0, w: bin.L, h: bin.W }] as FreeRect[]);
+  const landed = new Array<string>(order.length);
+  const place = (rects: FreeRect[], w: number, h: number) => {
+    let best: { i: number; a: number; b: number; waste: number } | null = null;
+    for (let i = 0; i < rects.length; i++) {
+      const rect = rects[i];
+      for (const [a, b] of pieceOrients(w, h)) {
+        if (a > rect.w + 1e-6 || b > rect.h + 1e-6) continue;
+        const waste = rect.w * rect.h - a * b;
+        if (!best || waste < best.waste) best = { i, a, b, waste };
+      }
+    }
+    if (!best) return false;
+    const rect = rects[best.i];
+    rects.splice(best.i, 1);
+    const right = rect.w - best.a - KERF;
+    const above = rect.h - best.b - KERF;
+    if (split === "across") {
+      if (right > 0.2) rects.push({ x: rect.x + best.a + KERF, y: rect.y, w: right, h: best.b });
+      if (above > 0.2) rects.push({ x: rect.x, y: rect.y + best.b + KERF, w: rect.w, h: above });
+    } else {
+      if (right > 0.2) rects.push({ x: rect.x + best.a + KERF, y: rect.y, w: right, h: rect.h });
+      if (above > 0.2) rects.push({ x: rect.x, y: rect.y + best.b + KERF, w: best.a, h: above });
+    }
+    return true;
+  };
+  for (const piece of order) {
+    let placed = false;
+    for (let i = 0; i < bins.length; i++) {
+      if (!place(free[i], piece.w, piece.h)) continue;
+      landed[piece.index] = bins[i].id;
       placed = true;
       break;
     }
@@ -1234,7 +1365,10 @@ export function mergePricedBuy(bom: BuildPlan["bom"]): BuildPlan["bom"] {
     if (!item || item.unitCostUsd == null) return line;
     const quantity = Math.max(1, line.quantity);
     const unit = item.formFactor === "sheet" ? (quantity === 1 ? "sheet" : "sheets") : item.formFactor === "board" ? (quantity === 1 ? "board" : "boards") : line.unit;
-    return { ...line, name: item.name, quantity, unit, estimatedCost: Math.round(item.unitCostUsd * quantity * 100) / 100 };
+    const species = speciesOfBoardLabel(line.name);
+    const size = item.name.match(/(\d+\s*[×x]\s*\d+)/)?.[1]?.replace(/x/gi, "×");
+    const name = species && size ? `${species.display} ${size}` : line.name && speciesOfBoardLabel(line.name) ? line.name : item.name;
+    return { ...line, name, quantity, unit, estimatedCost: Math.round(item.unitCostUsd * quantity * 100) / 100 };
   });
 }
 
@@ -1316,7 +1450,7 @@ export function coverCuts(plan: BuildPlan): BuildPlan {
       const next: BuildPlan["cutList"] = [];
       for (const [id, qty] of counts) {
         const item = getCatalogItem(id);
-        next.push({ ...cut, quantity: qty, id: cut.id.replace(prev, id), material: item?.name ?? cut.material });
+        next.push({ ...cut, quantity: qty, id: cut.id.replace(prev, id), material: speciesOfBoardLabel(cut.material) ? cut.material : (item?.name ?? cut.material) });
       }
       replace.set(index, next);
     }
@@ -1521,8 +1655,8 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     if (!bom.some((line) => /anchor/i.test(line.name))) bom = [...bom, { name: "Post anchor", quantity: posts, unit: "each", estimatedCost: 4 * posts, searchQuery: "post base anchor" }];
   }
   if (wantsSuspended(prompt, mount) || /\bswings?\b/i.test(prompt)) {
-    if (!bom.some((line) => /chain|rope|hook/i.test(line.name))) bom = [...bom, { name: "Hanging chain", quantity: 2, unit: "each", estimatedCost: 18, searchQuery: "hanging chain" }];
-    if (/\bswings?\b/i.test(prompt) && !bom.some((line) => /eye/i.test(line.name))) bom = [...bom, { name: "Eye bolt", quantity: 4, unit: "each", estimatedCost: 8, searchQuery: "eye bolt" }];
+    if (!bom.some((line) => /chain|rope/i.test(line.name))) bom = [...bom, { name: "Hanging chain", quantity: 2, unit: "each", estimatedCost: 18, searchQuery: "hanging chain" }];
+    if (!bom.some((line) => /eye|hook|screw eye/i.test(line.name))) bom = [...bom, { name: "Eye bolt", quantity: 4, unit: "each", estimatedCost: 8, searchQuery: "eye bolt" }];
   }
   if (project.panels.some((panel) => /caster/i.test(panel.name)) && !bom.some((line) => /caster/i.test(line.name))) {
     bom = [...bom, { name: "Caster", quantity: 4, unit: "each", estimatedCost: 24, searchQuery: "caster" }];
@@ -1554,7 +1688,7 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
   if (doors.length) addStep("Hang the doors", "Screw the hinges to each door and the case, and fit a pull on the door.", /hinge/i);
   if (hasLid) addStep("Hinge the lid", "Screw the hinges along the lid and fit the stay so the lid cannot slam.", /\bstay\b/i);
   if (drawers.length) addStep("Set the drawers on the slides", "Screw a slide or runner for each drawer, then set the drawer on it.", /slide|runner/i);
-  if (wantsSuspended(prompt, mount)) addStep("Hang it", "Hang the piece from the chain, rope, or hook.", /chain|rope|hook/i);
+  if (wantsSuspended(prompt, mount)) addStep("Hang it", "Screw the eye bolts in, then hang the piece from the chain or rope.", /eye/i);
   if (wantsWallMount(prompt, mount)) {
     if (!bom.some((line) => /cleat/i.test(line.name))) bom = [...bom, { name: "French cleat", quantity: 1, unit: "each", estimatedCost: 8, searchQuery: "french cleat" }];
     if (!bom.some((line) => /anchor/i.test(line.name))) bom = [...bom, { name: "Wall anchor", quantity: 4, unit: "each", estimatedCost: 6, searchQuery: "wall anchor" }];
@@ -1568,20 +1702,99 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     const bags = binCount(prompt) ?? Math.max(1, project.panels.filter((panel) => /bin frame/i.test(panel.name)).length);
     if (!bom.some((line) => /bag|bin/i.test(line.name))) bom = [...bom, { name: "Canvas laundry bag", quantity: bags, unit: "each", estimatedCost: 8 * bags, searchQuery: "canvas laundry bag" }];
   }
-  const buyText = bom.map((line) => `${line.name} ${line.catalogId ?? ""}`).join(" ");
   const species = namedLumberFromPrompt(prompt);
   const notes = [...(project.notes ?? [])];
-  if (species && !new RegExp(species.id, "i").test(buyText)) notes.push(`Asked for ${species.display}. The Buy is the stock listed, not ${species.display.toLowerCase()}.`);
   project = {
     ...project,
-    notes: notes.filter((note) => {
-      if (/^Asked for /i.test(note)) return true;
-      const words = note.match(/\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/gi) ?? [];
-      return words.every((word) => buyListsStock(bom, word));
-    }),
+    name: wholeName(project.name, prompt),
+    notes: notes.filter((note) => noteQuotesPrompt(note, prompt)),
   };
-  const aligned = alignBuyToCuts({ ...plan, bom, instructions, totals: { ...plan.totals, estCostUsd: price(bom) } });
-  return { project, plan: coverCuts(aligned) };
+  const aligned = alignBuyToCuts({ ...plan, bom: dedupePulls(bom, doors.length, drawers.length), instructions, totals: { ...plan.totals, estCostUsd: price(bom) } });
+  const planOut = syncSummary(dropUnusedStock(stampSpecies(coverCuts(aligned), prompt)));
+  const speciesWord = /\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/i;
+  let keptNotes = (project.notes ?? []).filter((note) => {
+    if (/^Asked for /i.test(note)) return true;
+    const words = note.match(new RegExp(speciesWord.source, "gi")) ?? [];
+    return words.every((word) => buyListsStock(planOut.bom, word));
+  });
+  if (species && !buyListsStock(planOut.bom, species.display) && !buyListsStock(planOut.bom, species.id)) {
+    keptNotes = [...keptNotes, `Asked for ${species.display}. The Buy is the stock listed, not ${species.display.toLowerCase()}.`];
+  }
+  return { project: { ...project, notes: keptNotes }, plan: planOut };
+}
+
+/** One pull or knob row for the doors, and one for the drawers. */
+export function dedupePulls(bom: BuildPlan["bom"], doors: number, drawers: number): BuildPlan["bom"] {
+  const pull = (name: string) => /\b(?:pull|knob|handle)\b/i.test(name);
+  const pulls = bom.filter((line) => pull(line.name));
+  if (pulls.length <= 1) return bom;
+  const rest = bom.filter((line) => !pull(line.name));
+  const sets = [
+    doors > 0 ? { name: "Door pull", quantity: doors } : null,
+    drawers > 0 ? { name: "Drawer knob", quantity: drawers } : null,
+  ].filter((row): row is { name: string; quantity: number } => !!row);
+  const rows = sets.length ? sets : [{ name: pulls[0].name, quantity: pulls[0].quantity }];
+  return [...rest, ...rows.map((row) => ({ name: row.name, quantity: row.quantity, unit: "each", estimatedCost: 4 * row.quantity, searchQuery: row.name.toLowerCase() }))];
+}
+
+/** A stock row no cut uses is not a Buy line. Hardware stays. */
+export function dropUnusedStock(plan: BuildPlan): BuildPlan {
+  const used = new Set(plan.cutList.map((cut) => cut.id.split("|")[0]));
+  const bom = plan.bom.filter((line) => {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    if (!item || (item.formFactor !== "sheet" && item.formFactor !== "board")) return true;
+    return !!line.catalogId && used.has(line.catalogId);
+  });
+  return { ...plan, bom };
+}
+
+/** The Check card's ~$ line is the Buy total, after every later price change. */
+export function syncSummary(plan: BuildPlan): BuildPlan {
+  const sum = price(plan.bom);
+  const shown = sum >= 100 ? sum.toFixed(0) : sum.toFixed(2);
+  const summary = /~\$[\d,]+(?:\.\d+)?/.test(plan.feasibility?.summary ?? "")
+    ? plan.feasibility.summary.replace(/~\$[\d,]+(?:\.\d+)?/, `~$${shown}`)
+    : plan.feasibility?.summary ?? "";
+  return { ...plan, feasibility: { ...(plan.feasibility ?? { status: "ok", issues: [] }), summary }, totals: { ...plan.totals, estCostUsd: sum } };
+}
+
+/** A note that says the person typed a stock must quote words that are actually in the prompt. */
+export function noteQuotesPrompt(note: string, prompt: string): boolean {
+  const claims = [
+    ...note.matchAll(/\binstead of (?:the )?([^.,]+?) you typed\b/gi),
+    ...note.matchAll(/\byou typed ([^.,]+)/gi),
+    ...note.matchAll(/[“"]([^”"]+)[”"]/g),
+  ];
+  return claims.every((claim) => {
+    const words = claim[1].replace(/^(?:a|an|the)\s+/i, "").trim().toLowerCase();
+    return words.length < 2 || prompt.toLowerCase().includes(words);
+  });
+}
+
+const NAME_TRAIL = /^(?:to|for|of|and|or|with|from|a|an|the|somewhere|something|wide|tall|deep|long|high)$/i;
+
+/** Drop a dangling preposition so the name is a noun, not "Somewhere To". */
+export function wholeName(name: string, prompt: string): string {
+  const clean = (value: string) => value.trim().split(/\s+/).filter((word) => word && !NAME_TRAIL.test(word));
+  const words = clean(name);
+  const chosen = words.length ? words : clean(askedTitle(prompt));
+  if (!chosen.length) return name;
+  return chosen.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
+}
+
+/** A species the catalog stocks keeps its name on the Buy. A plain 2×6 is not cedar. */
+function stampSpecies(plan: BuildPlan, prompt: string): BuildPlan {
+  const species = namedLumberFromPrompt(prompt);
+  if (!species) return plan;
+  const bom = plan.bom.map((line) => {
+    if (speciesOfBoardLabel(line.name)) return line;
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    if (!item || item.category !== "lumber") return line;
+    const size = item.name.match(/(\d+\s*[×x]\s*\d+)/)?.[1]?.replace(/x/gi, "×");
+    if (!size) return line;
+    return { ...line, name: `${species.display} ${size}` };
+  });
+  return { ...plan, bom, totals: { ...plan.totals, estCostUsd: price(bom) } };
 }
 
 /** Hanging planter, basket, or swing: chain, rope, or a hook. Not a wall cleat. */

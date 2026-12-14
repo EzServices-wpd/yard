@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { accessCover, catalogPriceGap, checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, movingHardwareGaps, objectGaps, partCollisionGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyListsStock, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, mergePricedBuy, nestBoardCount, nestSheetCount, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsSuspended, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
+import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyListsStock, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, dedupePulls, dropUnusedStock, legsMeet, mergePricedBuy, nestBoardCount, nestSheetCount, noteQuotesPrompt, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, syncSummary, wantsSuspended, wantsWallMount, wholeName } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, STRICT_JUDGE_SYSTEM, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -518,7 +518,7 @@ describe("building moves", () => {
     assert.equal(bunk.ok, true, bunk.ok ? "" : bunk.error);
     if (!bunk.ok) return;
     assert.ok(checkCompiled(bunk.spec, bunk, "bunk bed").failures.some((line) => /decline to the engine: bunk bed/.test(line)));
-    const rack = declinedMove("firewood rack", { width: 48, height: 48, depth: 16 }, /tip warning/);
+    const rack = builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
     const rackNames = rack.project.panels.map((panel) => panel.name).join(" ");
     assert.match(rackNames, /Post/);
     assert.match(rackNames, /rail/i);
@@ -548,6 +548,10 @@ describe("building moves", () => {
   });
 
   it("names the build after the ask and tells the judge a simple version counts", () => {
+    assert.equal(askedTitle("somewhere to hang coats"), "Coats");
+    assert.equal(wholeName("Somewhere To", "somewhere to hang coats"), "Coats");
+    assert.equal(noteQuotesPrompt("Used a 2x4 instead of the 2x6 you typed.", "2x4 bench"), false);
+    assert.equal(noteQuotesPrompt("Used a 2x4 instead of the 2x6 you typed.", "a 2x4 bench instead of the 2x6"), true);
     assert.equal(askedTitle("shoe rack by the door"), "Shoe Rack");
     assert.equal(askedTitle("X Bench Under"), "Bench");
     assert.equal(askedTitle("Thing Raise Laptop"), "Laptop");
@@ -569,6 +573,8 @@ describe("building moves", () => {
     assert.match(PLANNER_SYSTEM, /dog house/);
     assert.match(judgeMustHaves("rolling chest with a vise"), /rolling/);
     assert.match(judgeMustHaves("rolling chest with a vise"), /vise/);
+    assert.match(judgeMustHaves("blanket chest with dovetails"), /dovetail/);
+    assert.match(judgeMustHaves("kids play kitchen"), /cooktop/);
   });
 
   it("raises the harness cap, grades with given demands, and records an unserved AI build", () => {
@@ -614,7 +620,7 @@ describe("building moves", () => {
     const stairs = compilePartsSpec(stairSpec, "deck stairs");
     assert.equal(stairs.ok, true);
     if (stairs.ok) assert.ok(checkCompiled(stairSpec, stairs, "deck stairs").failures.some((line) => /decline to the engine: stairs/.test(line)));
-    const rack = declinedMove("firewood rack", { width: 48, height: 48, depth: 16 }, /tip warning/);
+    const rack = builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
     assert.ok(rack.project.panels.some((panel) => /base rail/i.test(panel.name)));
     const board = declinedMove("cornhole board", { width: 24, height: 18, depth: 48 }, /cornhole is not an honest class/);
     const decks = board.project.panels.filter((panel) => /deck/i.test(panel.name));
@@ -958,7 +964,7 @@ describe("building moves", () => {
       const built = builtMove(prompt, size);
       assert.deepEqual(checkCompiled(built.spec, built, prompt).failures, [], prompt);
     }
-    declinedMove("firewood rack", { width: 48, height: 48, depth: 16 }, /tip warning/);
+    builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
   });
 
   it("picks the sheet by thickness, drills a bird hole, and declines what cannot be honest", () => {
@@ -1054,12 +1060,23 @@ describe("building moves", () => {
       instructions: [],
       totals: { estCostUsd: 24, pieces: 5 },
     } as never;
-    assert.match(buyShortfall(tight) ?? "", /short|omits/);
+    assert.equal(buyShortfall(tight), null);
     const nested = coverCuts(tight);
     assert.equal(buyShortfall(nested), null);
     const panels = nested.bom.filter((line) => line.catalogId === "plywood-3-4-2x4");
     assert.equal(panels.length, 1);
-    assert.ok((panels[0]?.quantity ?? 0) >= 2);
+    assert.equal(panels[0]?.quantity, 1);
+    const nook: [number, number][] = [[72, 12], [72, 12], ...Array.from({ length: 9 }, () => [28.5, 11.25] as [number, number])];
+    assert.equal(nestSheetCount(nook, 96, 48), 2);
+    assert.equal(nestSheetCount(nook, 120, 48), 1);
+    const nookBuy = coverCuts({
+      bom: [{ name: "sheet", catalogId: "plywood-3-4-4x8", quantity: 2, estimatedCost: 110 }],
+      cutList: nook.map(([lengthIn, widthIn], index) => ({ id: "plywood-3-4-4x8|p", name: `Shelf ${index}`, lengthIn, widthIn, thicknessIn: 0.75, quantity: 1, material: "panel" })),
+      instructions: [],
+      totals: { estCostUsd: 110, pieces: nook.length },
+    } as never);
+    assert.equal(nookBuy.bom.find((line) => line.catalogId === "plywood-3-4-4x10")?.quantity, 1);
+    assert.equal(nookBuy.bom.some((line) => line.catalogId === "plywood-3-4-4x8"), false);
     const doubled = [
       { name: '23/32" BC exterior plywood 2×4', catalogId: "plywood-exterior-3-4-2x4", quantity: 1, estimatedCost: 26 },
       { name: '23/32" BC exterior plywood 2×4', catalogId: "plywood-exterior-3-4-2x4", quantity: 1, estimatedCost: 3.95 },
@@ -1119,8 +1136,9 @@ describe("building moves", () => {
     assert.equal(wantsWallMount("outdoor wall planter box"), true);
     const hanging = builtMove("hanging planter", { width: 12, height: 8, depth: 12 });
     assert.equal(hanging.plan.bom.some((line) => /cleat/i.test(line.name)), false);
-    assert.ok(hanging.plan.bom.some((line) => /chain|rope|hook/i.test(line.name)));
-    assert.ok(hanging.plan.instructions.some((step) => /chain|rope|hook/i.test(`${step.title} ${step.description}`)));
+    assert.ok(hanging.plan.bom.some((line) => /chain|rope/i.test(line.name)));
+    assert.ok(hanging.plan.bom.some((line) => /eye|hook|screw eye/i.test(line.name)));
+    assert.ok(hanging.plan.instructions.some((step) => /chain|rope/i.test(`${step.title} ${step.description}`) && /eye|hook/i.test(`${step.title} ${step.description}`)));
     const deck = builtMove("deck box", { width: 30, height: 16, depth: 16 });
     assert.ok(deck.plan.bom.some((line) => /hinge/i.test(line.name)) && deck.plan.bom.some((line) => /stay/i.test(line.name)));
     const hive = builtMove("hive body", { width: 20, height: 10, depth: 16 });
@@ -1141,6 +1159,47 @@ describe("building moves", () => {
     assert.ok(partCollisionGaps({ panels: [shelf, divider], overall: { width: 12, height: 8, depth: 8 } } as never).some((line) => /passes through/.test(line)));
     const bare = movingHardwareGaps({ panels: [{ name: "Door", position: { x: 0, y: 0, z: 0 }, size: { width: 12, height: 16, depth: 0.75 } }] } as never, { bom: [], instructions: [] } as never);
     assert.ok(bare.some((line) => /Door needs hinges/.test(line)));
+  });
+
+  it("keeps the summary on the Buy total and the nest on one sheet when the parts fit", () => {
+    const bread = builtMove("bread box", { width: 16, height: 10, depth: 10 });
+    const sum = bread.plan.bom.reduce((total, line) => total + (line.estimatedCost ?? 0), 0);
+    const shown = bread.plan.feasibility.summary.match(/~\$([\d,.]+)/);
+    assert.ok(shown);
+    assert.ok(Math.abs(Number(shown[1].replace(/,/g, "")) - sum) < 0.51, bread.plan.feasibility.summary);
+    assert.equal(bread.plan.bom.filter((line) => line.catalogId === "plywood-3-4-2x4").reduce((total, line) => total + line.quantity, 0), 1);
+    assert.equal(nestSheetCount([[20, 10], [20, 10], [20, 10], [20, 10]], 48, 24), 1);
+    const priced = syncSummary({ ...bread.plan, feasibility: { ...bread.plan.feasibility, summary: "4 pieces · ~$178" }, totals: { ...bread.plan.totals, estCostUsd: 178 } });
+    const again = priced.bom.reduce((total, line) => total + (line.estimatedCost ?? 0), 0);
+    const card = priced.feasibility.summary.match(/~\$([\d,.]+)/);
+    assert.ok(card && Math.abs(Number(card[1].replace(/,/g, "")) - again) < 0.51);
+    const spare = dropUnusedStock({
+      ...bread.plan,
+      bom: [...bread.plan.bom, { name: "2x4 stud", catalogId: "lumber-2x4-8", quantity: 1, estimatedCost: 5.5 }],
+    });
+    assert.equal(spare.bom.some((line) => line.catalogId === "lumber-2x4-8"), false);
+    assert.ok(spare.bom.some((line) => /screw|glue|hinge/i.test(line.name)));
+    const benchSpec = specOf({ title: "Bench", template: "custom", size: { width: 48, height: 18, depth: 14 }, stock: "lumber-2x4-8" });
+    const bench = compilePartsSpec(benchSpec, "2x4 bench under $1");
+    assert.equal(bench.ok, true);
+    if (bench.ok) assert.ok(checkCompiled(benchSpec, bench, "2x4 bench under $1").failures.some((line) => /budget/.test(line)));
+    const speciesMiss = craftGaps("cedar sandbox", { name: "Sandbox", panels: [], notes: [], overall: { width: 48, height: 12, depth: 48 } } as never, {
+      bom: [{ name: "2x6", catalogId: "lumber-2x6-8", quantity: 4, estimatedCost: 40 }],
+      cutList: [{ id: "lumber-2x6-8|side", name: "Side", lengthIn: 48, widthIn: 5.5, thicknessIn: 1.5, quantity: 4, material: "Cedar 2×6" }],
+      instructions: [],
+      totals: { estCostUsd: 40 },
+      feasibility: { summary: "~$40", status: "ok", issues: [] },
+    } as never);
+    assert.ok(speciesMiss.some((line) => /decline to the engine/.test(line) && /Cedar/.test(line)));
+    assert.ok(craftGaps("blanket chest", { name: "Somewhere To", panels: [], notes: [], overall: { width: 30, height: 16, depth: 16 } } as never, { bom: [], cutList: [], instructions: [], totals: { estCostUsd: 10 }, feasibility: { summary: "", status: "ok", issues: [] } } as never).some((line) => /complete noun/.test(line)));
+    const pulls = dedupePulls([
+      { name: "Door pull", quantity: 2, estimatedCost: 8 },
+      { name: "Cabinet knob", quantity: 2, estimatedCost: 6 },
+      { name: "Wood glue", quantity: 1, estimatedCost: 5 },
+    ], 2, 3);
+    assert.deepEqual(pulls.filter((line) => /pull|knob/i.test(line.name)).map((line) => `${line.name} ${line.quantity}`), ["Door pull 2", "Drawer knob 3"]);
+    assert.ok(pulls.some((line) => line.name === "Wood glue"));
+    assert.ok(craftGaps("blanket chest with dovetails", { name: "Chest", panels: [], notes: [], overall: { width: 30, height: 16, depth: 16 }, shopJoin: "screw" } as never, { bom: [], cutList: [], instructions: [], totals: { estCostUsd: 10 }, feasibility: { summary: "", status: "ok", issues: [] } } as never).some((line) => /dovetail/.test(line)));
   });
 
   it("keeps the flag off path identical to the engine and skips the model when the engine passes", async () => {

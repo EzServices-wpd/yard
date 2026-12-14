@@ -382,7 +382,15 @@ export function judgeMustHaves(prompt: string): string {
     ...demands.material.map((row) => row.value),
     ...demands.counts.map((row) => `${row.n} ${row.thing}`),
   ];
-  return bits.length ? `Must have: ${bits.join(", ")}.` : "";
+  const named = [
+    /\bdovetails?\b/i.test(prompt) ? "dovetails" : "",
+    /\bdrawers?\b/i.test(prompt) ? "drawers" : "",
+    /play\s*kitchen/i.test(prompt) ? "a cooktop, a sink, and knobs" : "",
+    /\bwith a lid\b|\blidded\b|\bhinged lid\b/i.test(prompt) ? "a lid" : "",
+    /\bon casters\b|\bcasters?\b/i.test(prompt) ? "casters" : "",
+  ].filter(Boolean);
+  const must = [...bits, ...named];
+  return must.length ? `Must have, and reject the build if any is missing: ${must.join(", ")}.` : "";
 }
 
 export function judgeSummary(project: YardProject, plan: BuildPlan, prompt = ""): string {
@@ -414,7 +422,7 @@ export function judgeSummary(project: YardProject, plan: BuildPlan, prompt = "")
 export async function strictJudgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
   const reply = await xaiComplete([
     { role: "system", content: STRICT_JUDGE_SYSTEM },
-    { role: "user", content: [prompt, summary].filter(Boolean).join("\n") },
+    { role: "user", content: [prompt, judgeMustHaves(prompt), summary].filter(Boolean).join("\n") },
   ]);
   if (!reply.ok) return { real: false, reason: reply.error };
   const parsed = parseModelJson(reply.text) as { real?: boolean; reason?: string } | null;

@@ -5,6 +5,7 @@
  * and not sent back: changing the spec cannot fix them.
  */
 import { getCatalogItem } from "../catalog";
+import { speciesOfBoardLabel } from "../speciesPrice";
 import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { BuildPlan, Panel, YardProject } from "../types";
@@ -393,7 +394,7 @@ export function accessCover(prompt: string, project: YardProject): string | null
 export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
   const gaps: string[] = [];
   for (const panel of project.panels) {
-    if (!panel.materialId.startsWith("lumber-") && !panel.materialId.startsWith("plywood-")) continue;
+    if (!panel.materialId?.startsWith("lumber-") && !panel.materialId?.startsWith("plywood-")) continue;
     if (/\b(?:peg|hook) \d+\b/i.test(panel.name) || /\b(?:foot|glide|caster|anchor|jamb|header|sill)\b/i.test(panel.name)) continue;
     const section = stockSection(panel.materialId);
     const dims = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
@@ -494,6 +495,33 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
     if (interior) gaps.push(`${interior.name} is an interior screw on an outdoor build`);
   }
   gaps.push(...movingHardwareGaps(project, plan));
+  gaps.push(...askedFeatureGaps(prompt, project, plan));
+  for (const cut of plan.cutList) {
+    const id = cut.id.split("|")[0];
+    const item = getCatalogItem(id);
+    if (!item || (item.formFactor !== "sheet" && item.formFactor !== "board")) continue;
+    const species = speciesOfBoardLabel(cut.material);
+    const stocked = plan.bom.some((line) => line.catalogId === id);
+    const named = !species || buyListsStock(plan.bom, species.display) || buyListsStock(plan.bom, species.id);
+    if (!stocked || !named) {
+      gaps.push(`decline to the engine: ${cut.name} is cut from ${cut.material || item.name} and the Buy does not stock it`);
+      break;
+    }
+  }
+  const shown = plan.feasibility?.summary?.match(/~\$([\d,.]+)/);
+  if (shown) {
+    const sum = plan.bom.reduce((total, line) => total + (line.estimatedCost ?? 0), 0);
+    if (Math.abs(Number(shown[1].replace(/,/g, "")) - sum) > 0.51) gaps.push("decline to the engine: the summary price is not the Buy total");
+  }
+  const budget = prompt.match(/\b(?:under|below|less than)\s*\$\s*(\d+(?:\.\d+)?)/i);
+  if (budget && plan.totals.estCostUsd > Number(budget[1]) + 0.01) {
+    gaps.push(`decline to the engine: the Buy is over the $${budget[1]} budget`);
+  }
+  const nameWords = (project.name ?? "").trim().split(/\s+/).filter(Boolean);
+  const dangling = /^(?:to|for|of|and|or|somewhere|something|wide|tall|deep)$/i;
+  if (nameWords.length && (dangling.test(nameWords[nameWords.length - 1] ?? "") || nameWords.every((word) => dangling.test(word)))) {
+    gaps.push("decline to the engine: the name is not a complete noun");
+  }
   if (/birdhouse|bird house/i.test(prompt)) {
     const hole = project.panels.some((panel) => panel.polygon?.holes?.some((item) => item.r * 2 > 1.2 && item.r * 2 < 1.6));
     const framed = project.panels.some((panel) => /\b(?:jamb|header)\b/i.test(panel.name));
@@ -547,9 +575,9 @@ export function hardwareServeGaps(prompt: string, plan: BuildPlan, mount = ""): 
   const steps = plan.instructions.map((step) => `${step.title} ${step.description}`).join("\n");
   const gaps: string[] = [];
   if (wantsSuspended(prompt, mount)) {
-    const bought = /\b(?:chain|rope|hook)\b/i.test(buy);
-    const used = /\b(?:chain|rope|hook)\b/i.test(steps);
-    if (!bought || !used) gaps.push("decline to the engine: a hanging build needs chain, rope, or a hook in the Buy and in a step");
+    const line = /\b(?:chain|rope)\b/i.test(buy) && /\b(?:eye(?:\s*bolt)?|hook|screw\s*eye)\b/i.test(buy);
+    const step = /\b(?:chain|rope)\b/i.test(steps) && /\b(?:eye(?:\s*bolt)?|hook|screw\s*eye)\b/i.test(steps);
+    if (!line || !step) gaps.push("decline to the engine: a hanging build needs chain or rope and an eye bolt, hook, or screw eye");
   } else if (wantsWallMount(prompt, mount)) {
     const bought = /\bcleats?\b/i.test(buy) && /\banchors?\b/i.test(buy);
     const used = /\bcleats?\b/i.test(steps) && /\banchors?\b/i.test(steps);
@@ -705,43 +733,46 @@ export function movingHardwareGaps(project: YardProject, plan: BuildPlan): strin
   return gaps;
 }
 
-const PASS_THROUGH = 0.15;
+const OVERLAP_LIMIT = 0.1;
 
-/** One part runs through another when it extends past both faces, not when two boards only meet. */
+/** Overlap deeper than a tenth of an inch fails. A peg, rung, or tenon in a hole is a joint. */
 export function partCollisionGaps(project: YardProject): string[] {
-  const solid = project.panels.filter((panel) => !/\b(?:peg|hook|caster|glide|foot|mesh|cleat|chain|rope)\b/i.test(panel.name));
+  const joint = /\b(?:peg|hook|rung|tenon|dowel)\b/i;
+  const solid = project.panels.filter((panel) => !joint.test(panel.name) && !/\b(?:caster|glide|mesh)\b/i.test(panel.name));
   const gaps: string[] = [];
-  const crosses = (a0: number, a1: number, b0: number, b1: number) => a0 < b0 - PASS_THROUGH && a1 > b1 + PASS_THROUGH;
   for (let i = 0; i < solid.length; i++) {
     for (let j = i + 1; j < solid.length; j++) {
       const a = solid[i];
       const b = solid[j];
-      const ax0 = a.position.x;
-      const ax1 = ax0 + a.size.width;
-      const ay0 = a.position.y;
-      const ay1 = ay0 + a.size.height;
-      const az0 = a.position.z;
-      const az1 = az0 + a.size.depth;
-      const bx0 = b.position.x;
-      const bx1 = bx0 + b.size.width;
-      const by0 = b.position.y;
-      const by1 = by0 + b.size.height;
-      const bz0 = b.position.z;
-      const bz1 = bz0 + b.size.depth;
-      const ox = Math.min(ax1, bx1) - Math.max(ax0, bx0);
-      const oy = Math.min(ay1, by1) - Math.max(ay0, by0);
-      const oz = Math.min(az1, bz1) - Math.max(az0, bz0);
-      if (!(ox > PASS_THROUGH && oy > PASS_THROUGH && oz > PASS_THROUGH)) continue;
-      const aCrossesB = crosses(ax0, ax1, bx0, bx1) || crosses(ay0, ay1, by0, by1) || crosses(az0, az1, bz0, bz1);
-      const bCrossesA = crosses(bx0, bx1, ax0, ax1) || crosses(by0, by1, ay0, ay1) || crosses(bz0, bz1, az0, az1);
-      if (!aCrossesB || !bCrossesA) continue;
-      const bearer = /\b(?:rail|support|stretcher|beam|joist|stringer|brace|ledger)\b/i;
-      const span = /\b(?:slat|rafter|tread|deck|seat)\b/i;
-      if ((bearer.test(a.name) && span.test(b.name)) || (bearer.test(b.name) && span.test(a.name))) continue;
-      gaps.push(`${a.name} passes through ${b.name}`);
-      if (gaps.length >= 4) return gaps;
+      const ox = Math.min(a.position.x + a.size.width, b.position.x + b.size.width) - Math.max(a.position.x, b.position.x);
+      const oy = Math.min(a.position.y + a.size.height, b.position.y + b.size.height) - Math.max(a.position.y, b.position.y);
+      const oz = Math.min(a.position.z + a.size.depth, b.position.z + b.size.depth) - Math.max(a.position.z, b.position.z);
+      const splice = /run \d+/i.test(a.name) && /run \d+/i.test(b.name) && a.name.replace(/run \d+/i, "") === b.name.replace(/run \d+/i, "");
+      if (splice) continue;
+      if (ox > OVERLAP_LIMIT && oy > OVERLAP_LIMIT && oz > OVERLAP_LIMIT) {
+        gaps.push(`${a.name} passes through ${b.name}`);
+        if (gaps.length >= 4) return gaps;
+      }
     }
   }
+  return gaps;
+}
+
+/** Features the person named. A missing one is not an optional extra. */
+export function askedFeatureGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
+  const text = [
+    project.shopJoin ?? "",
+    ...(project.notes ?? []),
+    ...project.panels.map((panel) => panel.name),
+    ...plan.bom.map((line) => line.name),
+    ...plan.instructions.map((step) => `${step.title} ${step.description}`),
+  ].join("\n");
+  const gaps: string[] = [];
+  if (/\bdovetails?\b/i.test(prompt) && !/dovetail/i.test(text)) gaps.push("the ask names dovetails and the build has none");
+  if (/\bdrawers?\b/i.test(prompt) && !/\bdrawer/i.test(text)) gaps.push("the ask names drawers and the build has none");
+  if (/play\s*kitchen/i.test(prompt) && !(/\bcooktop\b|\bstove\b/i.test(text) && /\bsink\b/i.test(text) && /\bknob/i.test(text))) gaps.push("a play kitchen needs a cooktop, a sink, and knobs");
+  if (/\bwith a lid\b|\blidded\b|\bhinged lid\b/i.test(prompt) && !/\blid\b/i.test(text)) gaps.push("the ask names a lid and the build has none");
+  if (/\bon casters\b|\bcasters?\b/i.test(prompt) && !/\bcaster/i.test(text)) gaps.push("the ask names casters and the build has none");
   return gaps;
 }
 
