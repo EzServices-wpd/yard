@@ -2026,6 +2026,7 @@ function smallestSheetStock(plan: BuildPlan): BuildPlan {
     const smaller = Object.values(CATALOG_BY_ID).filter(
       (s) =>
         s.formFactor === "sheet" &&
+        !s.aiSpecOnly &&
         s.id !== item.id &&
         s.category === item.category &&
         s.dims.thickness === item.dims.thickness &&

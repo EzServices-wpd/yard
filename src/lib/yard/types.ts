@@ -61,6 +61,11 @@ export type CatalogItem = {
   unitsPerPack?: number;
   unitCostUsd?: number;
   aliases?: string[];
+  /**
+   * Stock the parts-spec planner may buy. The engine's sheet picker and catalog
+   * search skip it, so a flag-off build never selects it.
+   */
+  aiSpecOnly?: boolean;
   tags?: string[];
   preferredJoins?: JoinMethod[];
   canCut?: boolean;
