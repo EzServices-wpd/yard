@@ -6,14 +6,22 @@
  */
 import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
-import type { Panel } from "../types";
-import type { Compiled } from "./compile";
+import type { Panel, YardProject } from "../types";
+import { stockFromPrompt, type Compiled } from "./compile";
 import type { PartsSpec } from "./schema";
 
-/** Invariants a spec change can actually answer. */
-const BLOCKING = new Set(["I1", "I7", "I13", "I37"]);
+/**
+ * Invariants a spec change can answer. I37 is a wording note (a zero or a
+ * decimal the hunter flags). It is recorded and does not block or repair.
+ */
+const BLOCKING = new Set(["I1", "I7", "I13"]);
 
-const CANNOT: { re: RegExp; say: string }[] = [
+export function isBlockingInvariant(id: string): boolean {
+  return BLOCKING.has(id);
+}
+
+/** Shapes these moves do not cover. They are not check failures and not repair prompts. */
+export const UNBUILDABLE: { re: RegExp; say: string }[] = [
   { re: /\b(?:folding|fold-down|fold down|murphy)\b/i, say: "a folding or murphy mechanism" },
   { re: /\b(?:rough opening|double[- ]hung|andersen)\b/i, say: "a window rough opening" },
   { re: /\b(?:popsicle|craft sticks?)\b/i, say: "a craft-stick model" },
@@ -100,11 +108,18 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     const legs = project.panels.filter((p) => /\bleg\b/i.test(p.name)).length;
     if (legs < 4) failures.push(`The spec asked for 4 legs. The build has ${legs}.`);
   }
-
-  for (const rule of CANNOT) {
-    if (rule.re.test(userPrompt)) {
-      failures.push(`This ask needs ${rule.say}. These moves cannot build it. Set decline to true and name the closest box, table, or frame.`);
-    }
+  if (spec.hooks > 0) {
+    const pegs = project.panels.filter((p) => /\b(?:peg|hook)\b/i.test(p.name)).length;
+    if (pegs !== spec.hooks) failures.push(`The spec asked for ${spec.hooks} hooks. The build has ${pegs}.`);
+  }
+  if (spec.slats > 0) {
+    const slats = project.panels.filter((p) => /\bslat\b/i.test(p.name)).length;
+    if (slats !== spec.slats) failures.push(`The spec asked for ${spec.slats} slats. The build has ${slats}.`);
+  }
+  if (spec.lid && !project.panels.some((p) => /\blid\b/i.test(p.name))) failures.push("The spec asked for a hinged lid. The build has none.");
+  const typed = stockFromPrompt(userPrompt);
+  if (typed && project.primaryMaterialId !== typed && !project.panels.some((p) => p.materialId === typed)) {
+    failures.push(`The typed stock is ${typed}. The build does not cut any part from it.`);
   }
 
   const cuts = plan.cutList;
@@ -141,6 +156,19 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     buySane,
     sizeOk,
   };
+}
+
+/** A passing spec still falls back when the ask is a shape or stock these moves did not cover. */
+export function confidentlyCovered(spec: PartsSpec, check: SpecCheck, prompt: string, project: YardProject): boolean {
+  if (check.failures.length) return false;
+  if (UNBUILDABLE.some((rule) => rule.re.test(prompt))) return false;
+  if (/\bbed\b/i.test(prompt) && spec.template === "table") return false;
+  if (/\bbutcher\b/i.test(prompt) && spec.template !== "table") return false;
+  if (/\b(?:coat|hook|peg)\b/i.test(prompt) && spec.hooks < 1) return false;
+  if (/\b(?:hinged lid|with a lid)\b/i.test(prompt) && !spec.lid) return false;
+  const typed = stockFromPrompt(prompt);
+  if (typed && project.primaryMaterialId !== typed && !project.panels.some((p) => p.materialId === typed)) return false;
+  return true;
 }
 
 /** What to tell the person when the spec still fails after the repair budget. */

@@ -9,6 +9,7 @@
       "specValid": true,
       "via": "fitted",
       "checksPass": true,
+      "covered": true,
       "failures": [],
       "partsSane": true,
       "buySane": true,
@@ -53,27 +54,22 @@
     {
       "source": "recorded-mock",
       "ask": "garage shelving 48 wide 72 tall 18 deep",
-      "note": "Recorded spec with no divider. The span gate (I7) should reject a 48 inch shelf. Not a model reply.",
+      "note": "Recorded spec with no divider. The compiler adds a mid support when the span needs one. Not a model reply.",
       "specValid": true,
       "via": "fitted",
-      "checksPass": false,
-      "failures": [
-        "I7: Top spans 47\" (limit 33\")",
-        "I7: Shelf 1 spans 47\" (limit 33\")",
-        "I7: Shelf 2 spans 47\" (limit 33\")",
-        "I7: Shelf 3 spans 47\" (limit 33\")",
-        "I7: Shelf 4 spans 47\" (limit 33\")"
-      ],
+      "checksPass": true,
+      "covered": true,
+      "failures": [],
       "partsSane": true,
       "buySane": true,
       "name": "Garage shelving 48\" × 18\" × 72\"",
-      "pieces": 9,
-      "cutLines": 5,
+      "pieces": 14,
+      "cutLines": 6,
       "buyLines": [
         {
           "name": "3/4\" Plywood 4×8",
-          "quantity": 2,
-          "estimatedCost": 76.86
+          "quantity": 3,
+          "estimatedCost": 115.28999999999999
         },
         {
           "name": "1/4\" plywood 4x8 (backer)",
@@ -82,8 +78,8 @@
         },
         {
           "name": "#8 x 1-1/4\" wood screws",
-          "quantity": 1,
-          "estimatedCost": 8.47
+          "quantity": 2,
+          "estimatedCost": 16.94
         },
         {
           "name": "3/16\" shelf pins",
@@ -101,8 +97,8 @@
           "estimatedCost": 9.98
         }
       ],
-      "usd": 131.76,
-      "steps": 8
+      "usd": 178.66,
+      "steps": 9
     },
     {
       "source": "recorded-mock",
@@ -111,6 +107,7 @@
       "specValid": true,
       "via": "fitted",
       "checksPass": true,
+      "covered": true,
       "failures": [],
       "partsSane": true,
       "buySane": true,
@@ -157,16 +154,15 @@
       "ask": "8 foot folding table",
       "note": "Recorded spec that ignores folding. The check should reject it. Not a model reply.",
       "specValid": true,
-      "via": "fitted",
-      "checksPass": false,
-      "failures": [
-        "This ask needs a folding or murphy mechanism. These moves cannot build it. Set decline to true and name the closest box, table, or frame."
-      ],
+      "via": "recipe",
+      "checksPass": true,
+      "covered": false,
+      "failures": [],
       "partsSane": true,
       "buySane": true,
       "name": "Folding table",
-      "pieces": 9,
-      "cutLines": 4,
+      "pieces": 11,
+      "cutLines": 5,
       "buyLines": [
         {
           "name": "3/4\" Plywood 4×8",
@@ -175,22 +171,17 @@
         },
         {
           "name": "2×2 (8 ft)",
-          "quantity": 2,
-          "estimatedCost": 9
+          "quantity": 6,
+          "estimatedCost": 27
         },
         {
           "name": "#8 x 1-1/4\" wood screws",
           "quantity": 2,
           "estimatedCost": 16.94
-        },
-        {
-          "name": "Wood glue",
-          "quantity": 1,
-          "estimatedCost": 4.98
         }
       ],
-      "usd": 69.35,
-      "steps": 6
+      "usd": 82.37,
+      "steps": 12
     }
   ]
 }

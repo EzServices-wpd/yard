@@ -1,7 +1,10 @@
 {
   "experiment": "ai-spec",
   "label": "OLD ENGINE ONLY",
-  "warning": "The new path did not run. neu is null on every row. Do not treat mock-dry-run.json as these results.",
+  "mode": "spec",
+  "spendCapUsd": 9,
+  "spentUsd": 0,
+  "warning": "No model call was made. Do not treat mock-dry-run.json as model results.",
   "model": "grok-4.5",
   "provider": "xAI via xaiFetch",
   "pricePerMillionUsd": {
@@ -12,7 +15,7 @@
   },
   "llm": {
     "status": "stopped",
-    "error": "XAI_API_KEY is not set. xaiFetch returns \"AI is not available in this environment\". No request was sent."
+    "error": "No xAI key is set. The capped helper reports that AI is not available in this environment. No request was sent."
   },
   "defaultPathChanged": false,
   "failSet": [

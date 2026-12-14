@@ -4,10 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled } from "../src/lib/yard/aiSpec/check.ts";
-import { compilePartsSpec } from "../src/lib/yard/aiSpec/compile.ts";
-import { planWithAi, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
+import { checkCompiled, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
+import { compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { planHybrid, planWithAi, repairTurn, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
 import { normalizeSpec, type PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
+import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
 
 const bookcase = {
   title: "Bookcase",
@@ -79,6 +80,168 @@ describe("ai spec compiler", () => {
     const spec = specOf({ ...box, size: { width: 20, height: 8, depth: 12 }, shelves: 6, doors: 0 });
     const built = compilePartsSpec(spec, "tiny box");
     assert.equal(built.ok, false);
+  });
+});
+
+describe("recorded specs for the new moves", () => {
+  it("treats false, 0, and null as none on optional features", () => {
+    const parsed = normalizeSpec({
+      title: "Desk",
+      template: "desk",
+      size: { width: "60", height: 29, depth: 30 },
+      kneeIn: false,
+      drawers: { count: 3, banks: 0 },
+      shelves: false,
+      dividers: null,
+      supports: false,
+      legs: false,
+      hooks: null,
+      slats: 0,
+      lid: 0,
+      carcass: { back: false, openFront: null },
+    });
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+    assert.equal(parsed.spec.kneeIn, undefined);
+    assert.equal(parsed.spec.drawers.count, 3);
+    assert.equal(parsed.spec.drawers.banks, 1);
+    assert.equal(parsed.spec.shelves, 0);
+    assert.equal(parsed.spec.dividers, 0);
+    assert.equal(parsed.spec.supports, 0);
+    assert.equal(parsed.spec.legs.count, 0);
+    assert.equal(parsed.spec.hooks, 0);
+    assert.equal(parsed.spec.lid, false);
+    assert.equal(parsed.spec.carcass.back, false);
+    assert.equal(parsed.spec.carcass.openFront, true);
+    assert.equal(parsed.spec.size.width, 60);
+  });
+
+  it("reads 2x4, 1x10 pine, and 1/2 plywood from the prompt", () => {
+    assert.equal(stockFromPrompt("coffee table made from 2x4s"), "lumber-2x4-8");
+    assert.equal(stockFromPrompt("bookshelf 36 wide 72 tall out of 1x10 pine"), "lumber-1x10-8");
+    assert.equal(stockFromPrompt("cabinet 30 wide from 1/2 inch plywood"), "plywood-1-2-4x8");
+    assert.equal(stockFromPrompt("bookcase 36 wide 12 deep 72 tall"), null);
+    assert.equal(stockFromPrompt("bookshelf 36x12x72"), null);
+  });
+
+  it("puts a mid support under a wide shelf so the span check passes", () => {
+    const spec = specOf({ title: "Garage shelving", template: "storage", size: { width: 60, height: 72, depth: 18 }, shelves: 4 });
+    const built = compilePartsSpec(spec, "garage shelving 60 wide 72 tall 18 deep");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.ok(built.project.panels.some((p) => /divider|support/i.test(p.name)));
+    const check = checkCompiled(spec, built, "garage shelving 60 wide 72 tall 18 deep");
+    assert.equal(check.failures.some((line) => line.startsWith("I7")), false);
+  });
+
+  it("stands a box on four legs", () => {
+    const spec = specOf({ title: "Chest", template: "custom", size: { width: 36, height: 24, depth: 16 }, legs: { count: 4, apron: false } });
+    const built = compilePartsSpec(spec, "chest 36 wide 16 deep 24 tall on legs");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.ok(built.project.panels.filter((p) => /\bleg\b/i.test(p.name)).length >= 4);
+    const check = checkCompiled(spec, built, "chest 36 wide 16 deep 24 tall on legs");
+    assert.deepEqual(check.failures, []);
+  });
+
+  it("hangs pegs on a wall board", () => {
+    const spec = specOf({ title: "Peg rail", template: "custom", size: { width: 36, height: 6, depth: 4 }, hooks: 4 });
+    const built = compilePartsSpec(spec, "peg rail 36 wide");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.project.panels.filter((p) => /\bpeg\b/i.test(p.name)).length, 4);
+    assert.ok(built.project.panels.some((p) => p.name === "Rail"));
+    const check = checkCompiled(spec, built, "peg rail 36 wide");
+    assert.deepEqual(check.failures, []);
+  });
+
+  it("builds a slatted back instead of a solid sheet", () => {
+    const spec = specOf({ title: "Slat screen", template: "custom", size: { width: 48, height: 72, depth: 4 }, slats: 5, carcass: { back: false } });
+    const built = compilePartsSpec(spec, "room screen 48 wide 72 tall");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.project.panels.filter((p) => /\bslat\b/i.test(p.name)).length, 5);
+    assert.equal(built.project.panels.some((p) => p.name === "Back"), false);
+  });
+
+  it("hinges a lid on a box", () => {
+    const spec = specOf({ title: "Blanket chest", template: "custom", size: { width: 36, height: 18, depth: 16 }, lid: true });
+    const built = compilePartsSpec(spec, "blanket chest 36 wide 16 deep 18 tall with a hinged lid");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.ok(built.project.panels.some((p) => /\blid\b/i.test(p.name)));
+    const check = checkCompiled(spec, built, "blanket chest 36 wide 16 deep 18 tall");
+    assert.deepEqual(check.failures, []);
+  });
+
+  it("cuts an outdoor box from framing lumber, not interior plywood", () => {
+    const spec = specOf({ title: "Planter", template: "custom", size: { width: 36, height: 18, depth: 16 }, stock: "plywood-3-4-4x8" });
+    const built = compilePartsSpec(spec, "outdoor planter box 36 wide 16 deep 18 tall");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.project.panels.some((p) => p.materialId.startsWith("plywood-") && p.position.y < 0.5), false);
+    assert.ok(built.project.panels.some((p) => p.materialId === "lumber-2x6-8"));
+  });
+
+  it("keeps a typed 2x4 and a typed 1/2 inch plywood", () => {
+    const table = specOf({ title: "Coffee table", template: "table", size: { width: 48, height: 18, depth: 24 }, legs: { count: 4, apron: true } });
+    const built = compilePartsSpec(table, "coffee table made from 2x4s");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.ok(built.project.panels.some((p) => p.materialId === "lumber-2x4-8"));
+    const half = specOf({ title: "Cabinet", template: "custom", size: { width: 24, height: 30, depth: 12 }, shelves: 1 });
+    const ply = compilePartsSpec(half, "cabinet 24 wide from 1/2 inch plywood");
+    assert.equal(ply.ok, true);
+    if (!ply.ok) return;
+    assert.ok(ply.project.panels.some((p) => p.materialId === "plywood-1-2-4x8"));
+    const thin = ply.project.panels.filter((p) => p.materialId === "plywood-1-2-4x8").map((p) => Math.min(p.size.width, p.size.height, p.size.depth));
+    assert.ok(thin.some((t) => Math.abs(t - 0.5) < 0.08));
+  });
+
+  it("does not treat I37 as a blocking failure", () => {
+    assert.equal(isBlockingInvariant("I37"), false);
+    assert.equal(isBlockingInvariant("I7"), true);
+  });
+});
+
+describe("hybrid fallback", () => {
+  it("serves the engine and does not call the model when the gate already passes", async () => {
+    let calls = 0;
+    const out = await planHybrid("bookcase 36 wide 12 deep 72 tall with 4 shelves", {
+      enginePasses: true,
+      complete: async () => {
+        calls += 1;
+        return { ok: true, text: "{}" };
+      },
+    });
+    assert.equal(calls, 0);
+    assert.equal(out.served, "engine");
+    assert.equal(out.project.name, generateFromPrompt("bookcase 36 wide 12 deep 72 tall with 4 shelves").name);
+  });
+
+  it("falls back to the engine when a recorded spec declines", async () => {
+    const out = await planHybrid("phone stand", {
+      enginePasses: false,
+      complete: async () => ({
+        ok: true,
+        text: JSON.stringify({ ...bookcase, title: "Phone stand", template: "custom", decline: true, closest: "a shelf", because: "too small" }),
+        usage: { prompt_tokens: 20, completion_tokens: 20 },
+      }),
+    });
+    assert.equal(out.served, "engine");
+    assert.equal(out.reason, "the spec declined");
+    assert.equal(out.project.name, generateFromPrompt("phone stand").name);
+  });
+
+  it("asks for a repair with the previous spec and does not invite a decline", () => {
+    const text = repairTurn("desk 60 wide", JSON.stringify({ title: "Desk", template: "desk", size: { width: 50, height: 29, depth: 30 } }), [
+      'Overall width is 50". The spec asked for 60".',
+    ]);
+    assert.match(text, /Previous spec/);
+    assert.match(text, /"width":50/);
+    assert.match(text, /60/);
+    assert.match(text, /Do not decline/);
+    assert.doesNotMatch(text, /set decline/i);
   });
 });
 

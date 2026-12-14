@@ -7,7 +7,10 @@
  */
 import { xaiFetch } from "@/lib/ai/xai.server";
 import { parseModelJson } from "../parseJson";
-import { checkCompiled, cannotBuild, type SpecCheck } from "./check";
+import { generateFromPrompt } from "../promptMain";
+import { buildPlan } from "../report";
+import type { BuildPlan, YardProject } from "../types";
+import { checkCompiled, cannotBuild, confidentlyCovered, type SpecCheck } from "./check";
 import { compilePartsSpec, type Compiled } from "./compile";
 import { JOINERY, normalizeSpec, STOCKS, TEMPLATES, type PartsSpec } from "./schema";
 
@@ -65,11 +68,24 @@ const SYSTEM = [
   "Templates: " + TEMPLATES.join(", ") + ".",
   "bookcase, cabinet, wall-cabinet, closet, wardrobe, desk, vanity, media and storage are carcasses. table and bench are a top on legs. custom is a box you describe with the same fields, or a 4-leg frame when legs.count is 4 and shelves, dividers, doors and drawers are all 0.",
   "Stock ids: " + STOCKS.join(", ") + ". Joinery: " + JOINERY.join(", ") + ".",
-  "Fields: title, template, size {width, height, depth} in inches, stock, joinery, carcass {back, openFront}, shelves (0-12), dividers (0-8), drawers {count, banks}, doors (0-6), legs {count: 0 or 4, apron}, kneeIn (desk only), decline, closest, because.",
-  "Honor numbers the person typed: width, depth, height, shelf count, drawer count, door count, and stock (3/4 plywood is plywood-3-4-4x8, 2x4 is lumber-2x4-8). When they type no size, use a typical real size.",
-  "If the ask needs a mechanism or a shape these moves cannot make (folding, murphy, a window rough opening, a craft-stick model, a landmark, a machine, a tilting top), set decline true, closest to the nearest box table or frame, and because to one sentence. Do not return a box that pretends to be that thing.",
+  "Fields: title, template, size {width, height, depth} in inches, stock, joinery, carcass {back, openFront}, shelves (0-12), dividers (0-8), supports (extra uprights under a wide top), drawers {count, banks}, doors (0-6), legs {count: 0 or 4, apron}, hooks (pegs on a wall board), slats (boards instead of a solid back), lid (hinged top), kneeIn (desk only, a number above 8, or omit it), decline, closest, because.",
+  "Use 0 or omit a feature you do not want. Do not send false for a count.",
+  "Honor the stock the person named: 2x4 is lumber-2x4-8, 1x10 pine is lumber-1x10-8, 1/2 plywood is plywood-1-2-4x8, 3/4 plywood is plywood-3-4-4x8. Outdoors use lumber-2x6-8 or lumber-4x4-8, never interior plywood.",
+  "A top or shelf wider than about 36 inches needs supports: 1. A coat rack, peg rail, or key holder is a wall board with hooks. A chest lid sets lid true. Legs under a box set legs.count to 4.",
+  "On the first reply only: if the ask needs a fold, a tilt, a window opening, a craft-stick model, or a landmark, set decline true. On a repair, fix the spec. Do not decline.",
   "Reply with one JSON object only. No markdown.",
 ].join("\n");
+
+/** The repair turn. It repeats the previous spec and the failures, and it does not ask the model to decline. */
+export function repairTurn(prompt: string, previous: string, failures: string[]): string {
+  return [
+    prompt,
+    "The last spec failed these checks. Return one corrected JSON spec that fixes every line.",
+    "Do not decline. Do not drop a size, count, or stock the person typed.",
+    previous ? `Previous spec:\n${previous}` : "",
+    failures.map((line) => `- ${line}`).join("\n"),
+  ].filter(Boolean).join("\n");
+}
 
 export function addUsage(a: TokenUsage, b: TokenUsage | undefined): TokenUsage {
   if (!b) return a;
@@ -103,16 +119,12 @@ export async function xaiComplete(messages: { role: "system" | "user"; content: 
   return { ok: true, text: payload.choices?.[0]?.message?.content ?? "", usage: payload.usage };
 }
 
-function userTurn(prompt: string, failures: string[]): string {
-  if (!failures.length) return prompt;
-  return `${prompt}\nThe last spec failed these checks. Return a corrected JSON spec. If the moves cannot satisfy them, set decline to true and name the closest template.\n${failures.map((f) => `- ${f}`).join("\n")}`;
-}
-
 /**
  * One prompt. Up to 3 repairs after the first spec. A decline, or a spec that
- * still fails, returns an honest "can't build" line and no project.
+ * still fails, returns an honest "can't build" line and no project. The hybrid
+ * then serves today's engine.
  */
-export async function planWithAi(prompt: string, opts: { complete?: Completer } = {}): Promise<PlanResult> {
+export async function planWithAi(prompt: string, opts: { complete?: Completer; budgetUsd?: number; spentUsd?: number } = {}): Promise<PlanResult> {
   const started = Date.now();
   const complete = opts.complete;
   if (!complete && process.env.YARD_AI_SPEC !== "1") {
@@ -133,12 +145,28 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer } 
   let usage: TokenUsage = {};
   let failures: string[] = [];
   let spec: PartsSpec | null = null;
+  let previous = "";
   let calls = 0;
+  const cap = opts.budgetUsd;
 
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
+    if (cap != null && (opts.spentUsd ?? 0) + costUsd(usage) >= cap) {
+      return {
+        ok: false,
+        stopped: true,
+        message: "Spend guard reached. No further model call was made.",
+        spec,
+        repairs: Math.max(0, calls - 1),
+        failures,
+        usage,
+        costUsd: costUsd(usage),
+        latencyMs: Date.now() - started,
+        calls,
+      };
+    }
     const messages = [
       { role: "system" as const, content: SYSTEM },
-      { role: "user" as const, content: userTurn(prompt, failures) },
+      { role: "user" as const, content: failures.length ? repairTurn(prompt, previous, failures) : prompt },
     ];
     const reply = await ask(messages);
     calls += 1;
@@ -160,6 +188,7 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer } 
       };
     }
     usage = addUsage(usage, reply.usage);
+    previous = reply.text;
     const parsed = normalizeSpec(parseModelJson(reply.text) ?? reply.text);
     if (!parsed.ok) {
       failures = parsed.errors;
@@ -186,13 +215,26 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer } 
       continue;
     }
     const check = checkCompiled(spec, compiled, prompt);
-    if (!check.failures.length) {
+    if (!check.failures.length && confidentlyCovered(spec, check, prompt, compiled.project)) {
       return {
         ok: true,
         spec,
         compiled,
         check,
         repairs: Math.max(0, calls - 1),
+        usage,
+        costUsd: costUsd(usage),
+        latencyMs: Date.now() - started,
+        calls,
+      };
+    }
+    if (!check.failures.length) {
+      return {
+        ok: false,
+        message: cannotBuild(spec, prompt, ["these moves do not cover this request"]),
+        spec,
+        repairs: Math.max(0, calls - 1),
+        failures: ["these moves do not cover this request"],
         usage,
         costUsd: costUsd(usage),
         latencyMs: Date.now() - started,
@@ -214,4 +256,28 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer } 
     latencyMs: Date.now() - started,
     calls,
   };
+}
+
+export type HybridResult = {
+  served: "engine" | "spec";
+  reason: string;
+  project: YardProject;
+  plan: BuildPlan;
+  ai: PlanResult | null;
+};
+
+/**
+ * Serve the spec only when it passes and the request is covered.
+ * When the engine already passes the gate, serve that build and do not call the model.
+ * A decline, a failed repair, or an uncovered ask falls back to today's engine.
+ */
+export async function planHybrid(prompt: string, opts: { complete?: Completer; enginePasses?: boolean; budgetUsd?: number; spentUsd?: number } = {}): Promise<HybridResult> {
+  const project = generateFromPrompt(prompt);
+  const plan = buildPlan(project);
+  if (opts.enginePasses) {
+    return { served: "engine", reason: "the engine already passes the gate", project, plan, ai: null };
+  }
+  const ai = await planWithAi(prompt, opts);
+  if (ai.ok) return { served: "spec", reason: "the spec passed the checks", project: ai.compiled.project, plan: ai.compiled.plan, ai };
+  return { served: "engine", reason: ai.declined ? "the spec declined" : ai.stopped ? "the model call stopped" : "the spec did not pass", project, plan, ai };
 }

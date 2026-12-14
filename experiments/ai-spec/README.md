@@ -8,7 +8,9 @@ The engine already has two plans, and this prototype compiles into them.
 - **Recipe** (`buildRecipe`, `validateRecipe`) is the learned-recipe plan: parts as shares of the overall box. `custom` is compiled here. A box is sides, top, bottom, an optional back, shelves, dividers, and doors. A frame is four legs, a top, and aprons. Shares are computed from the overall size and the stock thickness. The model does not emit a length.
 - **YardSpec** in `spec.ts` is a reading of a finished build, not an input plan, so it is not the compile target.
 
-Checks that go back to the model: schema errors, `validateRecipe`, overall size, shelf/divider/door/drawer/leg counts, empty cut list or Buy, zero cuts, and invariants I1, I7, I13, I37. Step-writer misses (I3, I6) are recorded and not sent back. Three repairs. After that, "can't build that, closest is X", and no project.
+Checks that go back to the model: schema errors, `validateRecipe`, overall size, shelf/divider/door/drawer/leg counts, empty cut list or Buy, zero cuts, and invariants I1, I7, and I13. I37 and other notes do not block or trigger a repair. Step-writer misses (I3, I6) are recorded and not sent back. A repair includes the previous spec and does not ask the model to decline. Three repairs. `--hybrid` then serves `generateFromPrompt` on a decline, a failed check, or an uncovered ask. If the engine already passes the gate, the hybrid serves that build and does not call the model.
+
+Moves added in round 2: a mid-support under a wide top or shelf, legs under a box, hooks and a rail on a wall board, slatted backs, a hinged lid, and outdoor framing lumber instead of interior plywood. Typed 2x4, 1x10, and 1/2 inch plywood are read from the prompt. False, 0, and null on an optional feature mean none.
 
 Files: `src/lib/yard/aiSpec/{schema,compile,check,plan}.ts`, `scripts/ai-spec-bakeoff.ts`, `scripts/ai-spec.test.ts`. Nothing in the live prompt path imports them.
 
@@ -23,14 +25,16 @@ An LLM writes a small parts spec. Yard's existing engine checks it, places the p
 
 The model picks the template, the size, the stock, the joinery, and the counts. It does not emit part lengths.
 
-Failures from `validateRecipe`, the honesty size check, and invariants I1, I7, I13, and I37 go back to the model. It gets three repairs. If it still fails, the result is "can't build that, closest is X" and no project.
+Failures from `validateRecipe`, the honesty size check, and invariants I1, I7, and I13 go back to the model. I37 does not. It gets three repairs. `--hybrid` falls back to today's engine instead of returning a decline.
 
 ## Run
 
 ```bash
-YARD_AI_SPEC=1 npx tsx scripts/ai-spec-bakeoff.ts
+YARD_AI_SPEC=1 npx tsx scripts/ai-spec-bakeoff.ts --hybrid
 ```
 
-Needs `XAI_API_KEY`. The call goes through `xaiFetch` in `src/lib/ai/xai.server.ts` (model `grok-4.5`, JSON object). A missing key, or HTTP 401 or 402, stops the bakeoff. No mock numbers are written into `results.json` as if they were model output.
+The run stops at $9 of model spend. `results.json` stores each row's spec, parts, and Buy list. `RESULTS.md` is computed from those rows.
+
+Needs the xAI key. The call goes through `xaiFetch` in `src/lib/ai/xai.server.ts` (model `grok-4.5`, JSON object). A missing key, or HTTP 401 or 402, stops the model calls. No mock numbers are written into `results.json` as if they were model output.
 
 `scripts/ai-spec.test.ts` runs the compiler and the repair loop on recorded JSON. That file is the dry run. It does not call xAI.

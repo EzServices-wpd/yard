@@ -1,24 +1,25 @@
 # Parts-spec bakeoff
 
-The model path did not run. XAI_API_KEY is not set. xaiFetch returns "AI is not available in this environment". No request was sent.
+The model path did not run. No xAI key is set. The capped helper reports that AI is not available in this environment. No request was sent.
 
 Old-engine columns are real (`generateFromPrompt` on this commit, grade from evals/gate.json when the prompt is in the gate).
 New-path columns are empty when the model did not run. Recorded-spec engine output is in mock-dry-run.json and is labeled MOCK.
 
+Mode: spec-only.
 Fail set: 50 of 50 still fail or are the wrong object on this commit.
 Holdout: 20 of 20 still pass the gate.
-Canaries: 7 of 7 still build (live name, not the price freeze).
-New path: not run. No median latency and no cost, because no model call was made.
+Canaries: 7 of 7 still build.
+Model calls: 0. Median latency and cost were not measured.
 
 Recorded specs in mock-dry-run.json, engine output real, model not involved:
 - checks passed: bookcase 36 wide 12 deep 72 tall with 4 shelves
-- checks failed: garage shelving 48 wide 72 tall 18 deep (I7: Top spans 47" (limit 33"))
+- checks passed: garage shelving 48 wide 72 tall 18 deep
 - checks passed: garage shelving 48 wide 72 tall 18 deep with 1 divider
-- checks failed: 8 foot folding table (This ask needs a folding or murphy mechanism. These moves cannot build it. Set decline to true and name the closest box, table, or frame.)
+- checks passed, not covered so hybrid falls back: 8 foot folding table
 
 ## Fail set
 
-| Prompt | Old engine | New path |
+| Prompt | Old engine | Served |
 | --- | --- | --- |
 | 8 foot folding table | fail · table/table · I3: cut list has 9 pieces, model 13 | not run |
 | Andersen 100 Series 36 by 48 double hung window, frame the rough opening | fail · opening · I3: cut list has 14 pieces, model 15; I6: step 10 "Foam, then interio… | not run |
@@ -73,7 +74,7 @@ Recorded specs in mock-dry-run.json, engine output real, model not involved:
 
 ## Canaries
 
-| Prompt | Old engine | New path |
+| Prompt | Old engine | Served |
 | --- | --- | --- |
 | linen closet 31.5 wide 78 tall 16 deep | canary-pass · floor-carcase/closet · Linen 31 1/2" × 16" × 78" | not run |
 | bathroom pocket vanity (original trapezoid, POCKET_DREAM) | canary-pass · floor-carcase · Bathroom pocket vanity | not run |
@@ -85,7 +86,7 @@ Recorded specs in mock-dry-run.json, engine output real, model not involved:
 
 ## Holdout (gate pass)
 
-| Prompt | Old engine | New path |
+| Prompt | Old engine | Served |
 | --- | --- | --- |
 | 3 drawer dresser | pass · floor-carcase/storage · pass | not run |
 | 4 foot bookshelf | pass · floor-carcase/bookcase · pass | not run |

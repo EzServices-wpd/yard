@@ -7,14 +7,21 @@
  * recorded specs. That file is labeled MOCK. It is not a model result.
  *
  *   npx tsx scripts/ai-spec-bakeoff.ts
+ *   npx tsx scripts/ai-spec-bakeoff.ts --hybrid
+ *
+ * --hybrid serves the spec only when it passes. A decline, a failed check, or a
+ * prompt the gate already passes is served by generateFromPrompt.
+ * The run stops once model spend reaches $9.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasXaiKey } from "../src/lib/ai/xai.server.ts";
-import { checkCompiled } from "../src/lib/yard/aiSpec/check.ts";
+import { checkCompiled, confidentlyCovered } from "../src/lib/yard/aiSpec/check.ts";
 import { compilePartsSpec } from "../src/lib/yard/aiSpec/compile.ts";
-import { planWithAi, PRICE } from "../src/lib/yard/aiSpec/plan.ts";
+import { planHybrid, planWithAi, PRICE } from "../src/lib/yard/aiSpec/plan.ts";
+import type { PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
+import type { BuildPlan } from "../src/lib/yard/types.ts";
 import { normalizeSpec } from "../src/lib/yard/aiSpec/schema.ts";
 import { detectHouseFamily } from "../src/lib/yard/family.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
@@ -125,69 +132,115 @@ for (const row of canaries.canaries) {
   canaryRows.push({ id: row.id, prompt: row.prompt, old: oldEngine(row.prompt, "canary"), neu: null });
 }
 
+const hybrid = process.argv.includes("--hybrid");
+const SPEND_CAP_USD = 9;
 const key = hasXaiKey();
 let stopped: { status?: number; error: string } | null = key ? null : { error: "No xAI key is set. The capped helper reports that AI is not available in this environment. No request was sent." };
+let spentUsd = 0;
 
-if (key) {
-  process.env.YARD_AI_SPEC = "1";
-  process.env.YARD_DAILY_AI_CAP = process.env.YARD_DAILY_AI_CAP ?? "500";
-  const runNew = async (prompt: string) => {
-    const result = await planWithAi(prompt);
+function partsOf(project: YardProject) {
+  return project.panels.map((panel) => ({
+    name: panel.name,
+    type: panel.type,
+    materialId: panel.materialId,
+    w: Math.round(panel.size.width * 8) / 8,
+    h: Math.round(panel.size.height * 8) / 8,
+    d: Math.round(panel.size.depth * 8) / 8,
+  }));
+}
+
+function buyOf(plan: BuildPlan) {
+  return plan.bom.map((line) => ({ name: line.name, quantity: line.quantity, estimatedCost: line.estimatedCost ?? null }));
+}
+
+function specOf(spec: PartsSpec | null | undefined) {
+  return spec ?? null;
+}
+
+if (key || hybrid) {
+  if (key) {
+    process.env.YARD_AI_SPEC = "1";
+    process.env.YARD_DAILY_AI_CAP = process.env.YARD_DAILY_AI_CAP ?? "500";
+  }
+  const runNew = async (prompt: string, enginePasses: boolean) => {
+    if (spentUsd >= SPEND_CAP_USD) {
+      stopped = { error: `Spend guard: model cost reached $${SPEND_CAP_USD.toFixed(2)}. No further model call was made.` };
+      return null;
+    }
+    if (hybrid) {
+      const result = await planHybrid(prompt, { enginePasses, budgetUsd: SPEND_CAP_USD, spentUsd });
+      const ai = result.ai;
+      if (ai) spentUsd += ai.costUsd;
+      if (ai && !ai.ok && ai.stopped) stopped = { status: ai.status, error: ai.error ?? ai.message };
+      return {
+        served: result.served,
+        reason: result.reason,
+        spec: specOf(ai && ai.spec),
+        checksPass: result.served === "spec",
+        declined: !!ai && !ai.ok && !!ai.declined,
+        repairs: ai?.repairs ?? 0,
+        calls: ai?.calls ?? 0,
+        latencyMs: ai?.latencyMs ?? 0,
+        costUsd: ai?.costUsd ?? 0,
+        promptTokens: ai?.usage.prompt_tokens ?? 0,
+        completionTokens: ai?.usage.completion_tokens ?? 0,
+        failures: ai && !ai.ok ? ai.failures : [],
+        name: result.project.name,
+        pieces: result.project.panels.length + (result.project.instances?.length ?? 0),
+        parts: partsOf(result.project),
+        buy: buyOf(result.plan),
+        usd: result.plan.totals.estCostUsd,
+      };
+    }
+    const result = await planWithAi(prompt, { budgetUsd: SPEND_CAP_USD, spentUsd });
+    spentUsd += result.costUsd;
     if (!result.ok && result.stopped) {
       stopped = { status: result.status, error: result.error ?? result.message };
       return null;
     }
-    if (!result.ok) {
-      return {
-        specValid: !!result.spec,
-        declined: !!result.declined,
-        repairs: result.repairs,
-        checksPass: false,
-        partsSane: false,
-        buySane: false,
-        message: result.message,
-        failures: result.failures,
-        latencyMs: result.latencyMs,
-        calls: result.calls,
-        promptTokens: result.usage.prompt_tokens ?? 0,
-        completionTokens: result.usage.completion_tokens ?? 0,
-        costUsd: result.costUsd,
-      };
-    }
+    const project = result.ok ? result.compiled.project : null;
+    const plan = result.ok ? result.compiled.plan : null;
     return {
-      specValid: true,
-      declined: false,
+      served: result.ok ? "spec" : "none",
+      reason: result.ok ? "the spec passed the checks" : result.message,
+      spec: specOf(result.spec),
+      checksPass: result.ok,
+      declined: !result.ok && !!result.declined,
       repairs: result.repairs,
-      checksPass: true,
-      partsSane: result.check.partsSane,
-      buySane: result.check.buySane,
-      via: result.compiled.via,
-      template: result.spec.template,
-      name: result.compiled.project.name,
-      pieces: result.compiled.project.panels.length,
-      cutLines: result.compiled.plan.cutList.length,
-      buyLines: result.compiled.plan.bom.length,
-      usd: result.compiled.plan.totals.estCostUsd,
-      latencyMs: result.latencyMs,
       calls: result.calls,
+      latencyMs: result.latencyMs,
+      costUsd: result.costUsd,
       promptTokens: result.usage.prompt_tokens ?? 0,
       completionTokens: result.usage.completion_tokens ?? 0,
-      costUsd: result.costUsd,
-      notes: result.check.notes.slice(0, 4),
+      failures: result.ok ? [] : result.failures,
+      name: project?.name ?? null,
+      pieces: project ? project.panels.length : 0,
+      parts: project && plan ? partsOf(project) : [],
+      buy: plan ? buyOf(plan) : [],
+      usd: plan?.totals.estCostUsd ?? null,
     };
   };
-  for (const row of [...failRows, ...holdRows, ...canaryRows]) {
-    if (stopped) break;
-    process.stderr.write(`  new ${row.prompt.slice(0, 60)}\n`);
-    row.neu = await runNew(row.prompt);
+  const queue = [
+    ...failRows.map((row) => ({ row, enginePasses: row.old.grade === "pass" })),
+    ...holdRows.map((row) => ({ row, enginePasses: row.old.grade === "pass" })),
+    ...canaryRows.map((row) => ({ row, enginePasses: true })),
+  ];
+  for (const item of queue) {
+    const blockModel = !key || spentUsd >= SPEND_CAP_USD || !!stopped;
+    if (!hybrid && blockModel) break;
+    process.stderr.write(`  ${hybrid ? "hybrid" : "new"} ${item.row.prompt.slice(0, 60)}\n`);
+    item.row.neu = await runNew(item.row.prompt, item.enginePasses || blockModel);
   }
 }
 
 const results = {
   experiment: "ai-spec",
-  label: stopped ? "OLD ENGINE ONLY" : "LIVE MODEL",
-  warning: stopped
-    ? "The new path did not run. neu is null on every row. Do not treat mock-dry-run.json as these results."
+  label: hybrid ? "HYBRID" : stopped ? "OLD ENGINE ONLY" : "LIVE MODEL",
+  mode: hybrid ? "hybrid" : "spec",
+  spendCapUsd: SPEND_CAP_USD,
+  spentUsd,
+  warning: !key
+    ? "No model call was made. Do not treat mock-dry-run.json as model results."
     : null,
   model: "grok-4.5",
   provider: "xAI via xaiFetch",
@@ -209,7 +262,7 @@ const recorded = [
   },
   {
     ask: "garage shelving 48 wide 72 tall 18 deep",
-    note: "Recorded spec with no divider. The span gate (I7) should reject a 48 inch shelf. Not a model reply.",
+    note: "Recorded spec with no divider. The compiler adds a mid support when the span needs one. Not a model reply.",
     raw: { title: "Garage shelving", template: "storage", size: { width: 48, height: 72, depth: 18 }, shelves: 4, stock: "plywood-3-4-4x8", joinery: "screw" },
   },
   {
@@ -237,6 +290,7 @@ const mockCases = recorded.map((row) => {
     specValid: true,
     via: built.via,
     checksPass: check.failures.length === 0,
+    covered: check.failures.length === 0 && confidentlyCovered(parsed.spec, check, row.ask, built.project),
     failures: check.failures,
     partsSane: check.partsSane,
     buySane: check.buySane,
@@ -272,27 +326,52 @@ function oldCell(row: OldRow): string {
   return `${row.grade} · ${row.family}${row.program ? `/${row.program}` : ""} · ${clip(row.reason || row.name, 70)}`;
 }
 
+function neuCell(neu: Scored["neu"]): string {
+  if (!neu) return "not run";
+  const row = neu as { served?: string; checksPass?: boolean; reason?: string; name?: string; repairs?: number };
+  return [row.served ?? "spec", row.checksPass ? "checks pass" : "checks fail", row.repairs ? `${row.repairs} repairs` : "", row.name, row.reason].filter(Boolean).join(" · ");
+}
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 function table(rows: Scored[]): string {
-  const lines = ["| Prompt | Old engine | New path |", "| --- | --- | --- |"];
+  const lines = ["| Prompt | Old engine | Served |", "| --- | --- | --- |"];
   for (const row of rows) {
-    const neu = row.neu ? JSON.stringify(row.neu) : "not run";
-    lines.push(`| ${row.prompt.replace(/\|/g, "/")} | ${oldCell(row.old).replace(/\|/g, "/")} | ${neu} |`);
+    lines.push(`| ${row.prompt.replace(/\|/g, "/")} | ${oldCell(row.old).replace(/\|/g, "/")} | ${neuCell(row.neu).replace(/\|/g, "/")} |`);
   }
   return lines.join("\n");
 }
 
+const allRows = [...failRows, ...holdRows, ...canaryRows];
 const failingToday = failRows.filter((row) => row.old.grade === "fail" || row.old.grade === "partial").length;
 const holdPass = holdRows.filter((row) => row.old.grade === "pass").length;
 const canaryPass = canaryRows.filter((row) => row.old.grade === "canary-pass").length;
+const called = allRows.filter((row) => Number((row.neu as { calls?: number } | null)?.calls) > 0);
+const latencies = called.map((row) => Number((row.neu as { latencyMs?: number }).latencyMs) || 0);
+const costs = called.map((row) => Number((row.neu as { costUsd?: number }).costUsd) || 0);
+const servedSpec = allRows.filter((row) => (row.neu as { served?: string } | null)?.served === "spec").length;
+const servedEngine = allRows.filter((row) => (row.neu as { served?: string } | null)?.served === "engine").length;
+const holdEngine = holdRows.filter((row) => (row.neu as { served?: string } | null)?.served === "engine").length;
+const canaryEngine = canaryRows.filter((row) => (row.neu as { served?: string } | null)?.served === "engine").length;
+const totalCost = costs.reduce((sum, n) => sum + n, 0);
+const modelLine = called.length === 0
+  ? "Model calls: 0. Median latency and cost were not measured."
+  : `Model calls: ${called.length}. Served spec: ${servedSpec}. Served engine: ${servedEngine}. Median latency ${Math.round(median(latencies) ?? 0)} ms. Total cost $${totalCost.toFixed(4)}. Median cost per called prompt $${(median(costs) ?? 0).toFixed(4)}. Spend cap $${SPEND_CAP_USD}.`;
 const md = [
   ...header,
+  `Mode: ${hybrid ? "hybrid" : "spec-only"}.`,
   `Fail set: ${failingToday} of ${failRows.length} still fail or are the wrong object on this commit.`,
-  `Holdout: ${holdPass} of ${holdRows.length} still pass the gate.`,
-  `Canaries: ${canaryPass} of ${canaryRows.length} still build (live name, not the price freeze).`,
-  "New path: not run. No median latency and no cost, because no model call was made.",
+  `Holdout: ${holdPass} of ${holdRows.length} still pass the gate.${hybrid ? ` Hybrid served the engine for ${holdEngine} of ${holdRows.length}.` : ""}`,
+  `Canaries: ${canaryPass} of ${canaryRows.length} still build.${hybrid ? ` Hybrid served the engine for ${canaryEngine} of ${canaryRows.length}.` : ""}`,
+  modelLine,
   "",
   "Recorded specs in mock-dry-run.json, engine output real, model not involved:",
-  ...mockCases.map((row) => `- ${row.checksPass ? "checks passed" : "checks failed"}: ${row.ask}${row.failures?.length ? ` (${row.failures[0]})` : ""}`),
+  ...mockCases.map((row) => `- ${row.checksPass ? "checks passed" : "checks failed"}${row.covered === false ? ", not covered so hybrid falls back" : ""}: ${row.ask}${row.failures?.length ? ` (${row.failures[0]})` : ""}`),
   "",
   "## Fail set",
   "",

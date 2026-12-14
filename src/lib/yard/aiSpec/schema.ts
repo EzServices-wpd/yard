@@ -2,8 +2,8 @@
  * Parts spec for the experimental planner (experiments/ai-spec).
  *
  * The model only picks a family template and counts. It does not emit part
- * dimensions. `compile.ts` turns this into a FittedSpec or a Recipe, which the
- * existing builders already consume.
+ * dimensions. False, 0, and null on an optional feature mean "none" and are
+ * dropped or zeroed before the schema is checked.
  *
  * Nothing in the live prompt path imports this module.
  */
@@ -61,6 +61,8 @@ export const PartsSpecSchema = z.object({
     .optional(),
   shelves: z.number().int().min(0).max(12).optional(),
   dividers: z.number().int().min(0).max(8).optional(),
+  /** Extra uprights under a wide top or shelf, besides dividers. */
+  supports: z.number().int().min(0).max(4).optional(),
   drawers: z
     .object({
       count: z.number().int().min(0).max(12),
@@ -74,18 +76,22 @@ export const PartsSpecSchema = z.object({
       apron: z.boolean().optional(),
     })
     .optional(),
-  /** Inches of open knee on a desk. */
+  /** Pegs or hooks on a wall board. */
+  hooks: z.number().int().min(0).max(12).optional(),
+  /** Vertical slats in place of a solid back. */
+  slats: z.number().int().min(0).max(16).optional(),
+  /** Hinged top instead of a fixed top. */
+  lid: z.boolean().optional(),
+  /** Inches of open knee on a desk. Absent unless it is a number above 8. */
   kneeIn: z.number().gt(8).max(48).optional(),
   /**
-   * The moves cannot build this ask. No project is returned.
+   * The moves cannot build this ask. The hybrid serves today's engine instead.
    * `closest` is the nearest template, in plain words.
    */
   decline: z.boolean().optional(),
   closest: z.string().trim().max(80).optional(),
   because: z.string().trim().max(400).optional(),
 });
-
-export type PartsSpecInput = z.infer<typeof PartsSpecSchema>;
 
 export type PartsSpec = {
   title: string;
@@ -96,14 +102,104 @@ export type PartsSpec = {
   carcass: { back: boolean; openFront: boolean };
   shelves: number;
   dividers: number;
+  supports: number;
   drawers: { count: number; banks: number };
   doors: number;
   legs: { count: 0 | 4; apron: boolean };
+  hooks: number;
+  slats: number;
+  lid: boolean;
   kneeIn?: number;
   decline: boolean;
   closest?: string;
   because?: string;
 };
+
+const NONE = new Set(["none", "no", "false", "null", ""]);
+
+/** Null, 0, or the words none/no. False is a real answer for a yes/no field. */
+function absent(v: unknown): boolean {
+  if (v == null || v === 0) return true;
+  return typeof v === "string" && NONE.has(v.trim().toLowerCase());
+}
+
+/** Absent, or false, where the feature is optional and false means "don't use it". */
+function isNone(v: unknown): boolean {
+  return v === false || absent(v);
+}
+
+function asNumber(v: unknown): unknown {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return v;
+}
+
+function asBool(v: unknown): unknown {
+  if (typeof v === "boolean") return v;
+  if (v === 1 || v === "true") return true;
+  if (isNone(v)) return false;
+  return v;
+}
+
+/** Drop false, 0, and null where they mean "this feature is absent". Counts of zero stay zero. */
+export function loosenSpec(raw: unknown): unknown {
+  const unwrapped = unwrap(raw);
+  if (!unwrapped || typeof unwrapped !== "object" || Array.isArray(unwrapped)) return unwrapped;
+  const src = unwrapped as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...src };
+
+  if (out.size && typeof out.size === "object" && !Array.isArray(out.size)) {
+    const size = { ...(out.size as Record<string, unknown>) };
+    for (const axis of ["width", "height", "depth"]) size[axis] = asNumber(size[axis]);
+    out.size = size;
+  }
+
+  for (const key of ["shelves", "dividers", "supports", "doors", "hooks", "slats"] as const) {
+    if (isNone(out[key])) out[key] = 0;
+    else out[key] = asNumber(out[key]);
+  }
+
+  if (isNone(out.kneeIn) || Number(out.kneeIn) <= 8) delete out.kneeIn;
+  else out.kneeIn = asNumber(out.kneeIn);
+
+  if (isNone(out.lid)) out.lid = false;
+  else out.lid = asBool(out.lid);
+
+  if (isNone(out.decline)) out.decline = false;
+  else out.decline = asBool(out.decline);
+
+  if (isNone(out.stock)) delete out.stock;
+  if (isNone(out.joinery)) delete out.joinery;
+  if (isNone(out.carcass)) delete out.carcass;
+  else if (out.carcass && typeof out.carcass === "object") {
+    const carcass = { ...(out.carcass as Record<string, unknown>) };
+    if ("back" in carcass) carcass.back = absent(carcass.back) ? true : asBool(carcass.back);
+    if ("openFront" in carcass) carcass.openFront = absent(carcass.openFront) ? true : asBool(carcass.openFront);
+    out.carcass = carcass;
+  }
+
+  if (isNone(out.drawers)) delete out.drawers;
+  else if (out.drawers && typeof out.drawers === "object") {
+    const drawers = { ...(out.drawers as Record<string, unknown>) };
+    if (isNone(drawers.count)) drawers.count = 0;
+    else drawers.count = asNumber(drawers.count);
+    if (isNone(drawers.banks) || Number(drawers.banks) < 1) delete drawers.banks;
+    else drawers.banks = asNumber(drawers.banks);
+    out.drawers = drawers;
+  }
+
+  if (isNone(out.legs)) delete out.legs;
+  else if (out.legs && typeof out.legs === "object") {
+    const legs = { ...(out.legs as Record<string, unknown>) };
+    const count = isNone(legs.count) ? 0 : Number(asNumber(legs.count));
+    legs.count = count >= 4 ? 4 : 0;
+    if (isNone(legs.apron)) legs.apron = false;
+    else legs.apron = asBool(legs.apron);
+    out.legs = legs;
+  }
+
+  return out;
+}
 
 function unwrap(raw: unknown): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
@@ -121,25 +217,25 @@ export function specErrors(error: z.ZodError): string[] {
 }
 
 export function normalizeSpec(raw: unknown): { ok: true; spec: PartsSpec } | { ok: false; errors: string[] } {
-  const parsed = PartsSpecSchema.safeParse(unwrap(raw));
+  const parsed = PartsSpecSchema.safeParse(loosenSpec(raw));
   if (!parsed.success) return { ok: false, errors: specErrors(parsed.error) };
   const s = parsed.data;
   const spec: PartsSpec = {
     title: s.title,
     template: s.template,
-    size: {
-      width: s.size.width,
-      height: s.size.height,
-      depth: s.size.depth,
-    },
+    size: { width: s.size.width, height: s.size.height, depth: s.size.depth },
     stock: s.stock ?? "plywood-3-4-4x8",
     joinery: s.joinery ?? "screw",
     carcass: { back: s.carcass?.back !== false, openFront: s.carcass?.openFront !== false },
     shelves: s.shelves ?? 0,
     dividers: s.dividers ?? 0,
+    supports: s.supports ?? 0,
     drawers: { count: s.drawers?.count ?? 0, banks: s.drawers?.banks ?? 1 },
     doors: s.doors ?? 0,
     legs: { count: s.legs?.count === 4 ? 4 : 0, apron: !!s.legs?.apron },
+    hooks: s.hooks ?? 0,
+    slats: s.slats ?? 0,
+    lid: !!s.lid,
     ...(s.kneeIn != null ? { kneeIn: s.kneeIn } : {}),
     decline: !!s.decline,
     ...(s.closest ? { closest: s.closest } : {}),
