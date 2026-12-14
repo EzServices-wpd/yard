@@ -513,15 +513,31 @@ export async function planHybrid(prompt: string, opts: {
     return { served: "engine", reason: `spec grade ${specGrade} is below the engine's ${engineGrade}`, project, plan, ai, judge: null, grades };
   }
   const summary = judgeSummary(ai.compiled.project, ai.compiled.plan, prompt);
-  const verdict = await (opts.judge ?? judgeBuild)(prompt, summary);
+  let verdict: JudgeVerdict;
+  try {
+    verdict = await (opts.judge ?? judgeBuild)(prompt, summary);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { served: "engine", reason: message.slice(0, 200) || "the judge failed", project, plan, ai, judge: null, grades };
+  }
   if (verdict.usage) ai.usage = { ...ai.usage, ...verdict.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (verdict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (verdict.usage.completion_tokens ?? 0) };
   if (verdict.usage) ai.costUsd += (verdict.usage.prompt_tokens ?? 0) * PRICE.input + (verdict.usage.completion_tokens ?? 0) * PRICE.output;
-  if (!verdict.real && concreteDefect(verdict.reason)) return { served: "engine", reason: verdict.reason, project, plan, ai, judge: verdict, grades };
+  if (!verdict.real || /\b(?:timeout|timed out|aborted|abort)\b/i.test(verdict.reason)) {
+    return { served: "engine", reason: verdict.reason || "the judge rejected the build", project, plan, ai, judge: verdict, grades };
+  }
   if (!hasDefinedStructure(prompt)) {
-    const strict = await (opts.strictJudge ?? strictJudgeBuild)(prompt, summary);
+    let strict: JudgeVerdict;
+    try {
+      strict = await (opts.strictJudge ?? strictJudgeBuild)(prompt, summary);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { served: "engine", reason: message.slice(0, 200) || "the judge failed", project, plan, ai, judge: verdict, grades };
+    }
     if (strict.usage) ai.usage = { ...ai.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (strict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (strict.usage.completion_tokens ?? 0) };
     if (strict.usage) ai.costUsd += (strict.usage.prompt_tokens ?? 0) * PRICE.input + (strict.usage.completion_tokens ?? 0) * PRICE.output;
-    if (!strict.real && concreteDefect(strict.reason)) return { served: "engine", reason: strict.reason, project, plan, ai, judge: verdict, grades };
+    if ((!strict.real && concreteDefect(strict.reason)) || /\b(?:timeout|timed out|aborted|abort)\b/i.test(strict.reason)) {
+      return { served: "engine", reason: strict.reason || "the judge rejected the build", project, plan, ai, judge: verdict, grades };
+    }
   }
   return { served: "spec", reason: "the spec graded at least as high and the judge accepted it", project: ai.compiled.project, plan: ai.compiled.plan, ai, judge: verdict, grades };
 }

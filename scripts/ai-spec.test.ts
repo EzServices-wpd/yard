@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { accessCover, catalogPriceGap, checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, mergePricedBuy, nestBoardCount, nestSheetCount, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
+import { accessCover, catalogPriceGap, checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, movingHardwareGaps, objectGaps, partCollisionGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyListsStock, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, mergePricedBuy, nestBoardCount, nestSheetCount, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsSuspended, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, STRICT_JUDGE_SYSTEM, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -1024,7 +1024,7 @@ describe("building moves", () => {
     const cartPlan = { bom: [{ name: "Caster", catalogId: "caster", quantity: 4 }], cutList: [], instructions: [{ title: "Bolt the casters on", description: "Mount each caster under the box." }] } as never;
     assert.ok(structuralGaps("bar cart on casters", stub, cartPlan).some((line) => /stub leg/.test(line)));
     const hung = hardwareServeGaps("wall mounted shelf", { bom: [], cutList: [], instructions: [] } as never);
-    assert.ok(hung.some((line) => /hanging or wall-mounted/.test(line)));
+    assert.ok(hung.some((line) => /wall-mounted/.test(line)));
     assert.equal(concreteDefect("Top"), false);
     assert.equal(concreteDefect("Board"), false);
     assert.equal(concreteDefect("The Top is a 2x2, not a seat"), true);
@@ -1094,6 +1094,53 @@ describe("building moves", () => {
     });
     assert.equal(unknown.served, "engine");
     assert.match(unknown.reason, /pegs are the wrong part/);
+    const specJson = JSON.stringify({ title: "Bread box", template: "custom", size: { width: 16, height: 10, depth: 10 }, stock: "plywood-3-4-4x8" });
+    const oneWord = await planHybrid("bread box", {
+      complete: async () => ({ ok: true, text: specJson, usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+      judge: async () => ({ real: false, reason: "Top" }),
+    });
+    assert.equal(oneWord.served, "engine");
+    assert.equal(oneWord.reason, "Top");
+    const timedOut = await planHybrid("bread box", {
+      complete: async () => ({ ok: true, text: specJson, usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+      judge: async () => ({ real: true, reason: "timeout" }),
+    });
+    assert.equal(timedOut.served, "engine");
+    assert.equal(timedOut.reason, "timeout");
+    const vague = await planHybrid("ottoman", {
+      complete: async () => ({ ok: true, text: JSON.stringify({ ...bookcase, title: "Ottoman" }), usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+      demands: { head_noun: { value: "ottoman", quote: "ottoman" }, sizes: [{ axis: "W", value_in: 36, quote: "36 wide" }], counts: [{ thing: "shelves", n: 4, quote: "4 shelves" }], features: [], budget: null, material: [], finish: [] },
+      judge: async () => ({ real: true, reason: "ok" }),
+      strictJudge: async () => ({ real: false, reason: "Board" }),
+    });
+    assert.equal(vague.served, "spec");
+    assert.equal(wantsSuspended("hanging planter"), true);
+    assert.equal(wantsWallMount("hanging planter"), false);
+    assert.equal(wantsWallMount("outdoor wall planter box"), true);
+    const hanging = builtMove("hanging planter", { width: 12, height: 8, depth: 12 });
+    assert.equal(hanging.plan.bom.some((line) => /cleat/i.test(line.name)), false);
+    assert.ok(hanging.plan.bom.some((line) => /chain|rope|hook/i.test(line.name)));
+    assert.ok(hanging.plan.instructions.some((step) => /chain|rope|hook/i.test(`${step.title} ${step.description}`)));
+    const deck = builtMove("deck box", { width: 30, height: 16, depth: 16 });
+    assert.ok(deck.plan.bom.some((line) => /hinge/i.test(line.name)) && deck.plan.bom.some((line) => /stay/i.test(line.name)));
+    const hive = builtMove("hive body", { width: 20, height: 10, depth: 16 });
+    assert.ok(hive.plan.bom.filter((line) => /screw/i.test(line.name)).every((line) => /exterior|coated|stainless/i.test(line.name)));
+    const dogSpec = specOf({ title: "Piece", template: "custom", size: { width: 30, height: 8, depth: 20 }, stock: "lumber-2x4-8" });
+    const dog = compilePartsSpec(dogSpec, "dog bed");
+    assert.equal(dog.ok, true);
+    if (dog.ok) {
+      const plywoodTwoBy = dog.project.panels.filter((panel) => panel.materialId.startsWith("plywood-") && [panel.size.width, panel.size.height, panel.size.depth].some((n) => n >= 1.4 && n <= 1.65));
+      assert.deepEqual(plywoodTwoBy.map((panel) => panel.name), []);
+      const top = dog.project.panels.find((panel) => /\btop\b/i.test(panel.name));
+      if (top) assert.match(top.materialId, /^lumber-2x/);
+    }
+    assert.equal(buyListsStock([{ name: "Cedar 2x6", catalogId: "lumber-2x6-8" }], "cedar"), true);
+    assert.equal(craftGaps("cedar planter", { panels: [], notes: ["Use cedar."], overall: { width: 12, height: 12, depth: 12 } } as never, { bom: [{ name: "Cedar 2x6", catalogId: "lumber-2x6-8", quantity: 2 }], cutList: [], instructions: [] } as never).some((line) => /cedar/i.test(line)), false);
+    const shelf = { name: "Shelf", position: { x: 1, y: 4, z: 1 }, size: { width: 11, height: 0.75, depth: 7.5 } };
+    const divider = { name: "Divider", position: { x: 4, y: 1, z: 1 }, size: { width: 0.75, height: 6, depth: 5 } };
+    assert.ok(partCollisionGaps({ panels: [shelf, divider], overall: { width: 12, height: 8, depth: 8 } } as never).some((line) => /passes through/.test(line)));
+    const bare = movingHardwareGaps({ panels: [{ name: "Door", position: { x: 0, y: 0, z: 0 }, size: { width: 12, height: 16, depth: 0.75 } }] } as never, { bom: [], instructions: [] } as never);
+    assert.ok(bare.some((line) => /Door needs hinges/.test(line)));
   });
 
   it("keeps the flag off path identical to the engine and skips the model when the engine passes", async () => {

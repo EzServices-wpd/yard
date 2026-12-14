@@ -389,10 +389,16 @@ function seatCasters(spec: PartsSpec, parts: RecipePart[]): RecipePart[] {
   return parts.map((part) => (part.on?.length || part.box[1] > 0.02 ? part : { ...part, on: CASTERS }));
 }
 
-/** Wide lumber off the ground is a plywood panel. Lumber on the ground stays lumber and is slatted. */
+/** A 2x board is 1.5 inches thick. That thickness is lumber, never a plywood sheet. */
+function isTwoBy(thin: number): boolean {
+  return thin >= 1.4 && thin <= 1.65;
+}
+
+/** Wide lumber off the ground is a plywood panel. A 1.5 inch part stays 2x lumber and is slatted. */
 function faceStock(stock: string, y: number, w: number, h: number, d: number): string {
-  const mid = [w, h, d].sort((a, b) => a - b)[1];
-  if (stock.startsWith("lumber-") && mid > 24.25 && y >= 0.5) return "plywood-3-4-4x8";
+  const sorted = [w, h, d].sort((a, b) => a - b);
+  if (isTwoBy(sorted[0])) return stock.startsWith("lumber-2x") ? stock : "lumber-2x4-8";
+  if (stock.startsWith("lumber-") && sorted[1] > 24.25 && y >= 0.5) return "plywood-3-4-4x8";
   return stock;
 }
 
@@ -916,6 +922,10 @@ function honestBoards(project: YardProject, prompt: string, exterior = false): Y
       const ranked = [...keys].sort((a, b) => panel.size[a] - panel.size[b]);
       const thinKey = ranked[0];
       const midKey = ranked[1];
+      if (isTwoBy(panel.size[thinKey])) {
+        if (panel.materialId.startsWith("plywood-")) return { ...panel, materialId: panel.size[midKey] > 4.6 && panel.size[midKey] < 6.2 ? "lumber-2x6-8" : "lumber-2x4-8" };
+        return panel;
+      }
       if (panel.materialId.startsWith("plywood-")) return panel;
       if (!panel.materialId.startsWith("lumber-")) return panel;
       const wideFace = /\b(?:top|bottom|side|back|front|shelf|door|floor|wall|roof|lid)\b/i.test(panel.name) && panel.size[midKey] > 24.5;
@@ -1504,32 +1514,51 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     };
   }
   const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
-  const lidAsked = /\blid\b/i.test(prompt) || /cold frame|deck box/i.test(prompt);
-  let bom = plan.bom.filter((line) => lidAsked && hasLid ? true : !/piano hinge|lid stay/i.test(line.name));
+  let bom = plan.bom.filter((line) => hasLid ? true : !/piano hinge|lid stay|lid hinge/i.test(line.name));
   const posts = project.panels.filter((panel) => /\bpost\b/i.test(panel.name)).length;
   if (outdoorClass(prompt) && posts > 0) {
     bom = bom.filter((line) => !/glide/i.test(line.name));
     if (!bom.some((line) => /anchor/i.test(line.name))) bom = [...bom, { name: "Post anchor", quantity: posts, unit: "each", estimatedCost: 4 * posts, searchQuery: "post base anchor" }];
   }
-  if (/\bswings?\b/i.test(prompt)) {
-    if (!bom.some((line) => /chain|rope/i.test(line.name))) bom = [...bom, { name: "Swing chain", quantity: 2, unit: "each", estimatedCost: 18, searchQuery: "porch swing chain" }];
-    if (!bom.some((line) => /eye/i.test(line.name))) bom = [...bom, { name: "Eye bolt", quantity: 4, unit: "each", estimatedCost: 8, searchQuery: "eye bolt" }];
+  if (wantsSuspended(prompt, mount) || /\bswings?\b/i.test(prompt)) {
+    if (!bom.some((line) => /chain|rope|hook/i.test(line.name))) bom = [...bom, { name: "Hanging chain", quantity: 2, unit: "each", estimatedCost: 18, searchQuery: "hanging chain" }];
+    if (/\bswings?\b/i.test(prompt) && !bom.some((line) => /eye/i.test(line.name))) bom = [...bom, { name: "Eye bolt", quantity: 4, unit: "each", estimatedCost: 8, searchQuery: "eye bolt" }];
   }
   if (project.panels.some((panel) => /caster/i.test(panel.name)) && !bom.some((line) => /caster/i.test(line.name))) {
     bom = [...bom, { name: "Caster", quantity: 4, unit: "each", estimatedCost: 24, searchQuery: "caster" }];
   }
+  const doors = project.panels.filter((panel) => /\bdoors?\b/i.test(panel.name) && !/\b(?:opening|jamb|header|hole)\b/i.test(panel.name));
+  if (doors.length) {
+    if (!bom.some((line) => /hinge/i.test(line.name))) bom = [...bom, { name: "Door hinge", quantity: doors.length * 2, unit: "each", estimatedCost: 4 * doors.length, searchQuery: "door hinge" }];
+    if (!bom.some((line) => /\b(?:pull|catch|knob|latch)\b/i.test(line.name))) bom = [...bom, { name: "Door pull", quantity: doors.length, unit: "each", estimatedCost: 4 * doors.length, searchQuery: "door pull" }];
+  }
+  if (hasLid) {
+    if (!bom.some((line) => /hinge/i.test(line.name))) bom = [...bom, { name: "Lid hinge", quantity: 2, unit: "each", estimatedCost: 8, searchQuery: "lid hinge" }];
+    if (!bom.some((line) => /\b(?:stay|lid support)\b/i.test(line.name))) bom = [...bom, { name: "Lid stay", quantity: 1, unit: "each", estimatedCost: 10, searchQuery: "lid stay" }];
+  }
+  const drawers = project.panels.filter((panel) => /\bdrawer\b/i.test(panel.name));
+  if (drawers.length && !bom.some((line) => /\b(?:slide|runner)\b/i.test(line.name))) {
+    bom = [...bom, { name: "Drawer slide", quantity: drawers.length, unit: "pair", estimatedCost: 12 * drawers.length, searchQuery: "drawer slide" }];
+  }
+  if (outdoorClass(prompt)) {
+    bom = bom.map((line) => {
+      if (!/#8|wood screw/i.test(line.name) || /exterior|coated|stainless|structural|lag|concrete/i.test(line.name)) return line;
+      return { ...line, name: line.name.replace(/wood screws?/i, "exterior-coated or stainless wood screws"), catalogId: line.catalogId === "screws-8" ? "outdoor-screws" : line.catalogId };
+    });
+  }
   let instructions = plan.instructions;
-  if (wantsWallMount(prompt, mount) && !bom.some((line) => /cleat|anchor/i.test(line.name))) {
-    bom = [
-      ...bom,
-      { name: "French cleat", quantity: 1, unit: "each", estimatedCost: 8, searchQuery: "french cleat" },
-      { name: "Wall anchor", quantity: 4, unit: "each", estimatedCost: 6, searchQuery: "wall anchor" },
-    ];
-    instructions = [...instructions, {
-      step: instructions.length + 1,
-      title: "Hang it on the French cleat",
-      description: "Screw the French cleat to the wall with anchors, then set the piece on the cleat.",
-    }];
+  const addStep = (title: string, description: string, pattern: RegExp) => {
+    if (instructions.some((step) => pattern.test(`${step.title} ${step.description}`))) return;
+    instructions = [...instructions, { step: instructions.length + 1, title, description }];
+  };
+  if (doors.length) addStep("Hang the doors", "Screw the hinges to each door and the case, and fit a pull on the door.", /hinge/i);
+  if (hasLid) addStep("Hinge the lid", "Screw the hinges along the lid and fit the stay so the lid cannot slam.", /\bstay\b/i);
+  if (drawers.length) addStep("Set the drawers on the slides", "Screw a slide or runner for each drawer, then set the drawer on it.", /slide|runner/i);
+  if (wantsSuspended(prompt, mount)) addStep("Hang it", "Hang the piece from the chain, rope, or hook.", /chain|rope|hook/i);
+  if (wantsWallMount(prompt, mount)) {
+    if (!bom.some((line) => /cleat/i.test(line.name))) bom = [...bom, { name: "French cleat", quantity: 1, unit: "each", estimatedCost: 8, searchQuery: "french cleat" }];
+    if (!bom.some((line) => /anchor/i.test(line.name))) bom = [...bom, { name: "Wall anchor", quantity: 4, unit: "each", estimatedCost: 6, searchQuery: "wall anchor" }];
+    addStep("Hang it on the French cleat", "Screw the French cleat to the wall with anchors, then set the piece on the cleat.", /cleat/i);
   }
   if (/sandbox|sand box/i.test(prompt) && !bom.some((line) => /landscape fabric/i.test(line.name))) {
     bom = [...bom, { name: "Landscape fabric", quantity: 1, unit: "each", estimatedCost: 12, searchQuery: "landscape fabric" }];
@@ -1548,17 +1577,36 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     notes: notes.filter((note) => {
       if (/^Asked for /i.test(note)) return true;
       const words = note.match(/\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/gi) ?? [];
-      return words.every((word) => new RegExp(word, "i").test(buyText));
+      return words.every((word) => buyListsStock(bom, word));
     }),
   };
   const aligned = alignBuyToCuts({ ...plan, bom, instructions, totals: { ...plan.totals, estCostUsd: price(bom) } });
   return { project, plan: coverCuts(aligned) };
 }
 
-/** Wall, hanging, or cleat, from the prompt or the spec's mount field. */
+/** Hanging planter, basket, or swing: chain, rope, or a hook. Not a wall cleat. */
+export function wantsSuspended(prompt: string, mount = ""): boolean {
+  if (/\b(?:freestanding|floor)\b/i.test(mount)) return false;
+  const text = `${mount} ${prompt}`;
+  if (/\bwall[-\s]?mounted\b/i.test(text) && !/\b(?:hang(?:ing)?|hung|suspend)/i.test(text)) return false;
+  if (/\b(?:hang|suspend)/i.test(mount) && !/\bwall/i.test(mount)) return true;
+  return /\b(?:hang(?:ing)?|hung|suspend(?:ed)?|baskets?|swings?)\b/i.test(prompt);
+}
+
+/** Wall, cleat, or mounted, from the prompt or the spec's mount field. A hanging build is not a cleat. */
 export function wantsWallMount(prompt: string, mount = ""): boolean {
-  if (/\b(?:wall|hang|cleat|mount)/i.test(mount) && !/freestanding|floor/i.test(mount)) return true;
-  return /\b(?:walls?|wall[-\s]?mounted|hang(?:ing)?|hung|mounted|cleats?)\b/i.test(prompt);
+  if (wantsSuspended(prompt, mount)) return false;
+  if (/\b(?:freestanding|floor)\b/i.test(mount)) return false;
+  if (/\b(?:wall|cleat)\b/i.test(mount)) return true;
+  if (/\bmounted\b/i.test(mount) && !/\b(?:unmounted|hang)/i.test(mount)) return true;
+  if (/\b(?:walls?|wall[-\s]?mounted|cleats?)\b/i.test(prompt)) return true;
+  return /\bmounted\b/i.test(prompt) && !/\b(?:unmounted|hang)/i.test(prompt);
+}
+
+/** Cedar, pine, and the other species words, matched against Buy names and ids. */
+export function buyListsStock(bom: { name: string; catalogId?: string; notes?: string; searchQuery?: string }[], word: string): boolean {
+  const text = bom.map((line) => `${line.name} ${line.catalogId ?? ""} ${line.notes ?? ""} ${line.searchQuery ?? ""}`).join(" ").toLowerCase();
+  return text.includes(word.toLowerCase());
 }
 
 /** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */
