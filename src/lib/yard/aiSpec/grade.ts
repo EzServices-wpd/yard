@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { typedDemands } from "../../../../scripts/eval-gate-typed";
+import { typedDemands, type Demands } from "../../../../scripts/eval-gate-typed";
+export type { Demands };
 import { genericBoxOverAsk } from "../genericBox";
 import { GRADE_RANK, projectGrade, REPORT_ONLY_IDS, type Grade, type GradeRow } from "../gateGrade";
 import { genericFormMark } from "../formOwnership";
@@ -34,9 +35,8 @@ const engine = {
   genericBoxOverAsk,
 };
 
-export function gradeBuild(prompt: string, project: YardProject, plan: BuildPlan): GradeRow {
-  const demands = typedDemands(prompt);
-  return projectGrade(engine, { prompt, demands, demandsFrom: "ai-spec" }, project, plan, prompt);
+export function gradeBuild(prompt: string, project: YardProject, plan: BuildPlan, demands: Demands = typedDemands(prompt)): GradeRow {
+  return projectGrade(engine, { prompt, demands, demandsFrom: "corpus" }, project, plan, prompt);
 }
 
 export function gradeAtLeast(next: Grade, prev: Grade): boolean {

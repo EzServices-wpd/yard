@@ -8,7 +8,7 @@
  *
  * This file does not call the provider itself. planHybrid does, through the capped helper.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hasXaiKey } from "../src/lib/ai/xai.server.ts";
@@ -31,6 +31,8 @@ export type GateLine = {
   spec: unknown;
   parts: { name: string; materialId: string }[];
   buy: { name: string; quantity: number }[];
+  /** The AI build, recorded even when the hybrid served the engine. */
+  ai: { name: string; parts: { name: string; materialId: string }[]; buy: { name: string; quantity: number }[]; spec: unknown } | null;
   reason: string;
 };
 
@@ -82,12 +84,38 @@ async function pool<T>(items: T[], width: number, run: (item: T) => Promise<void
   }));
 }
 
+function promptsFromFile(path: string): Set<string> | null {
+  if (!path) return null;
+  const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
+  const list = Array.isArray(raw) ? raw : (raw as { prompts?: unknown }).prompts;
+  if (!Array.isArray(list)) return new Set();
+  return new Set(list.map((item) => (typeof item === "string" ? item : (item as { prompt?: string }).prompt ?? "")).map((q) => q.replace(/\s+/g, " ").trim()).filter(Boolean));
+}
+
+/** The harness raises the per-visitor daily cap. The live path keeps its own default. */
+export function raiseHarnessCap(): void {
+  if (!process.env.YARD_DAILY_AI_CAP) process.env.YARD_DAILY_AI_CAP = "100000";
+}
+
+export function recordedAi(ai: { ok: true; spec: unknown; compiled: { project: { name: string; panels: { name: string; materialId: string }[] }; plan: { bom: { name: string; quantity: number }[] } } } | { ok: false } | null): GateLine["ai"] {
+  if (!ai || !ai.ok) return null;
+  return {
+    name: ai.compiled.project.name,
+    parts: partsOf(ai.compiled.project),
+    buy: ai.compiled.plan.bom.map((line) => ({ name: line.name, quantity: line.quantity })),
+    spec: ai.spec,
+  };
+}
+
 async function main() {
+  raiseHarnessCap();
   const aiOnly = process.argv.includes("--ai-only");
   const sampleN = Number(arg("--sample") ?? (aiOnly ? "100" : "0"));
   const seed = Number(arg("--seed") ?? "1");
   const cap = Number(process.env.YARD_AI_SPEND_CAP ?? 9);
-  const corpus = loadCorpus();
+  const sampleFile = arg("--sample-file");
+  const wanted = sampleFile ? promptsFromFile(sampleFile) : null;
+  const corpus = wanted ? loadCorpus().filter((entry) => wanted.has(entry.prompt)) : loadCorpus();
   if (aiOnly && !hasXaiKey()) {
     console.error("No xAI key is set. This script will not invent model results.");
     process.exit(2);
@@ -103,7 +131,7 @@ async function main() {
     try {
       const project = generateFromPrompt(entry.prompt);
       const plan = buildPlan(project);
-      const grade = gradeBuild(entry.prompt, project, plan).grade;
+      const grade = gradeBuild(entry.prompt, project, plan, entry.demands).grade;
       gradedEngine.set(entry.prompt, grade);
       return grade;
     } catch {
@@ -122,20 +150,21 @@ async function main() {
     const oldGrade = engineGrade(entry);
     const skipModel = !aiOnly && (oldGrade === "pass" || stopped || spent >= cap);
     if (skipModel) {
-      lines.push({ prompt: entry.prompt, oldGrade, newGrade: oldGrade, served: oldGrade === "pass" ? "engine" : "not-run", judge: null, spec: null, parts: [], buy: [], reason: oldGrade === "pass" ? "engine already passes" : stopped ? "model stopped" : "spend cap" });
+      lines.push({ prompt: entry.prompt, oldGrade, newGrade: oldGrade, served: oldGrade === "pass" ? "engine" : "not-run", judge: null, spec: null, parts: [], buy: [], ai: null, reason: oldGrade === "pass" ? "engine already passes" : stopped ? "model stopped" : "spend cap" });
       return;
     }
     if (!hasXaiKey()) {
-      lines.push({ prompt: entry.prompt, oldGrade, newGrade: oldGrade, served: "not-run", judge: null, spec: null, parts: [], buy: [], reason: "no xAI key" });
+      lines.push({ prompt: entry.prompt, oldGrade, newGrade: oldGrade, served: "not-run", judge: null, spec: null, parts: [], buy: [], ai: null, reason: "no xAI key" });
       stopped = true;
       return;
     }
     process.env.YARD_AI_SPEC = "1";
-    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent });
+    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent, demands: entry.demands });
     if (result.ai) spent += result.ai.costUsd;
     if (result.ai && !result.ai.ok && result.ai.stopped) stopped = true;
     let newGrade: Grade | "error" = "error";
-    try { newGrade = gradeBuild(entry.prompt, result.project, result.plan).grade; } catch { /* keep error */ }
+    try { newGrade = gradeBuild(entry.prompt, result.project, result.plan, entry.demands).grade; } catch { /* keep error */ }
+    const aiRecord = recordedAi(result.ai);
     if (!aiOnly && GRADE_RANK[newGrade as Grade] != null && oldGrade !== "error" && GRADE_RANK[newGrade as Grade] < GRADE_RANK[oldGrade]) {
       /* recorded below as a regression in the summary */
     }
@@ -148,13 +177,14 @@ async function main() {
       spec: result.ai && "spec" in result.ai ? result.ai.spec : null,
       parts: partsOf(result.project),
       buy: result.plan.bom.map((line) => ({ name: line.name, quantity: line.quantity })),
+      ai: aiRecord,
       reason: result.reason,
     });
   });
 
   const summary = summarizeGate(lines);
-  mkdirSync(outDir, { recursive: true });
-  const file = join(outDir, aiOnly ? "gate-ai-only.json" : "gate-run.json");
+  const file = process.env.YARD_AI_SPEC_OUT || join(outDir, aiOnly ? "gate-ai-only.json" : "gate-run.json");
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify({ summary, spendCapUsd: cap, spentUsd: spent, lines }, null, 2) + "\n");
   console.log(JSON.stringify(summary));
   console.log(file);

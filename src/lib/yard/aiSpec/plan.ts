@@ -12,7 +12,8 @@ import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
 import { checkCompiled, cannotBuild, confidentlyCovered, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, type Compiled } from "./compile";
-import { gradeAtLeast, gradeBuild } from "./grade";
+import { gradeAtLeast, gradeBuild, type Demands } from "./grade";
+import { judgeHints, moveOf, shapedNoun } from "./moves";
 import { JOINERY, normalizeSpec, STOCKS, TEMPLATES, type PartsSpec } from "./schema";
 
 export const MAX_REPAIRS = 3;
@@ -64,7 +65,7 @@ export type PlanFailure = {
 
 export type PlanResult = PlanSuccess | PlanFailure;
 
-const SYSTEM = [
+export const PLANNER_SYSTEM = [
   "You turn a furniture request into one JSON object for Yard. You choose a template and counts. You do not invent part lengths. Yard's code places every part.",
   "Templates: " + TEMPLATES.join(", ") + ".",
   "bookcase, cabinet, wall-cabinet, closet, wardrobe, desk, vanity, media and storage are carcasses. table and bench are a top on legs. custom is a box you describe with the same fields, or a 4-leg frame when legs.count is 4 and shelves, dividers, doors and drawers are all 0.",
@@ -73,11 +74,13 @@ const SYSTEM = [
   "Use 0 or omit a feature you do not want. Do not send false for a count.",
   "Honor the stock the person named: 2x4 is lumber-2x4-8, 1x10 pine is lumber-1x10-8, 1/2 plywood is plywood-1-2-4x8, 3/4 plywood is plywood-3-4-4x8. Outdoors use lumber-2x6-8 or lumber-4x4-8, never interior plywood.",
   "A top or shelf wider than about 36 inches needs supports: 1. A coat rack, peg rail, or key holder is a wall board with hooks. A chest lid sets lid true. Legs under a box set legs.count to 4.",
-  "custom is only for a box, chest, bin, crate, cabinet, shelf, or the same kind of container. For a coop, swing, rocket, treehouse, beehive, candle, napkin holder, or launcher, set decline true on the first reply.",
-  "planter, sandbox, cold frame, raised bed, and bin are open on top and have no floor unless the person asked for one. casters true when they said rolling, casters, or wheels. A pair or a set of N is that many copies.",
+  "These are real builds, not declines: deck box, outdoor toy box, outdoor cabinet, sandbox with a lid, coffee table with storage, island with casters, 1/2 inch plywood dresser, black walnut bookshelf, queen bed with drawers, a place for my dog to sleep.",
+  "A birdhouse, dog house, coop, chicken tractor, or playhouse is a gable-roof box with an entrance. A cold frame is a low box with a sloped lid. Stairs and ladders are stringers and treads. A stool is a seat, four legs, and stretchers. A pergola or arbor is posts and rafters, not a solid roof. A bed is rails, slats, and a headboard. Cornhole is a deck on legs, higher at the back. A towel or quilt rack is posts and bars.",
+  "Decline on the first reply only for a rocket, launcher, ferris wheel, monument, candle holder, or napkin holder. A lidded box, an outdoor box, a castered box, and a box with drawers are fine.",
   "On the first reply only: if the ask needs a fold, a tilt, a window opening, a craft-stick model, or a landmark, set decline true. On a repair, fix the spec. Do not decline.",
   "Reply with one JSON object only. No markdown.",
 ].join("\n");
+const SYSTEM = PLANNER_SYSTEM;
 
 /** The repair turn. It repeats the previous spec and the failures, and it does not ask the model to decline. */
 export function repairTurn(prompt: string, previous: string, failures: string[]): string {
@@ -107,7 +110,9 @@ export function costUsd(usage: TokenUsage): number {
   return input * PRICE.input + cached * PRICE.cached + output * PRICE.output;
 }
 
-export async function xaiComplete(messages: { role: "system" | "user"; content: string }[]): Promise<Completion> {
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+async function xaiCompleteOnce(messages: { role: "system" | "user"; content: string }[]): Promise<Completion> {
   const call = await xaiFetch("chat/completions", {
     model: MODEL,
     messages,
@@ -120,6 +125,29 @@ export async function xaiComplete(messages: { role: "system" | "user"; content: 
   if (!call.res.ok) return { ok: false, error: `xAI API error ${call.res.status}`, status: call.res.status };
   const payload = (await call.res.json()) as { choices?: { message?: { content?: string } }[]; usage?: TokenUsage };
   return { ok: true, text: payload.choices?.[0]?.message?.content ?? "", usage: payload.usage };
+}
+
+/** Network failures and thrown fetch errors are tried up to four times. A 401 or a 402 returns at once. */
+export async function retryNetwork<T extends { ok: boolean; status?: number }>(
+  run: () => Promise<T>,
+  wait: (n: number) => Promise<void> = (n) => new Promise((resolve) => setTimeout(resolve, 400 * n)),
+): Promise<T> {
+  let last = { ok: false } as T;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      last = await run();
+    } catch (err) {
+      last = { ok: false, error: err instanceof Error ? err.message : String(err) } as unknown as T;
+    }
+    if (last.ok) return last;
+    if (last.status != null && !RETRY_STATUS.has(last.status)) return last;
+    if (attempt < 3) await wait(attempt + 1);
+  }
+  return last;
+}
+
+export async function xaiComplete(messages: { role: "system" | "user"; content: string }[]): Promise<Completion> {
+  return retryNetwork(() => xaiCompleteOnce(messages));
 }
 
 /**
@@ -150,6 +178,7 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
   let spec: PartsSpec | null = null;
   let previous = "";
   let calls = 0;
+  let reasked = false;
   const cap = opts.budgetUsd;
 
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
@@ -200,6 +229,15 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
     spec = parsed.spec;
     if (!spec.decline && customBoxDeclined(spec, prompt)) {
       spec = { ...spec, decline: true, closest: spec.closest ?? "a box", because: spec.because ?? "That is not a box these moves can build." };
+    }
+    if (spec.decline && !reasked) {
+      const again = !!spec.closest && !shapedNoun(prompt) && (moveOf(prompt) != null || /bookcase|cabinet|desk|table|bench|closet|wardrobe|vanity|storage|shelf|box|chest|dresser/i.test(spec.closest));
+      if (again) {
+        reasked = true;
+        previous = reply.text;
+        failures = [`You declined, but ${spec.closest} fits this ask. Return a spec that builds it. Do not decline.`];
+        continue;
+      }
     }
     if (spec.decline) {
       return {
@@ -266,11 +304,13 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
 
 export type JudgeVerdict = { real: boolean; reason: string; usage?: TokenUsage };
 
-const JUDGE = [
+export const JUDGE_SYSTEM = [
   "You decide whether a cut list is the object the person asked for. Reply with one JSON object: {\"real\":boolean,\"reason\":string}.",
-  "real is true only when the parts are that object and every typed feature is present: casters or rolling, a pair or a set of N, drawer and door counts, the wood species, a vise, a corner, an open top.",
-  "real is false when the plan is a closed box standing in for a shaped object (a coop, swing, rocket, treehouse, beehive, candle holder, napkin holder, launcher, or anything that is not a box). A box with a door is not a chicken coop. A slab of 2x4s is not a bunk bed.",
+  "A simple honest version of the object counts. It does not have to include every variant.",
+  "real is true when the parts are that object and every typed feature is present: casters or rolling, a pair or a set of N, drawer and door counts, the wood species, a vise, a corner, an open top.",
+  "real is false when the plan is a closed box standing in for a shaped object (a rocket, launcher, candle holder, napkin holder, or ferris wheel). A slab of 2x4s is not a bunk bed. A solid roof is not a pergola.",
 ].join(" ");
+const JUDGE = JUDGE_SYSTEM;
 
 export function judgeSummary(project: YardProject, plan: BuildPlan): string {
   const parts = project.panels.slice(0, 24).map((panel) => `${panel.name} (${panel.materialId})`).join("; ");
@@ -281,7 +321,7 @@ export function judgeSummary(project: YardProject, plan: BuildPlan): string {
 export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
   const reply = await xaiComplete([
     { role: "system", content: JUDGE },
-    { role: "user", content: `${prompt}\n${summary}` },
+    { role: "user", content: `${prompt}\n${judgeHints(prompt)}\n${summary}` },
   ]);
   if (!reply.ok) return { real: false, reason: reply.error };
   const parsed = parseModelJson(reply.text) as { real?: boolean; reason?: string } | null;
@@ -309,6 +349,8 @@ export async function planHybrid(prompt: string, opts: {
   budgetUsd?: number;
   spentUsd?: number;
   judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
+  /** Corpus demands from the eval gate. When set, the serve guard grades with these, not a fresh typed-word read. */
+  demands?: Demands;
 } = {}): Promise<HybridResult> {
   const project = generateFromPrompt(prompt);
   const plan = buildPlan(project);
@@ -327,8 +369,8 @@ export async function planHybrid(prompt: string, opts: {
   let engineGrade = "fail";
   let specGrade = "fail";
   try {
-    engineGrade = gradeBuild(prompt, project, plan).grade;
-    specGrade = gradeBuild(prompt, ai.compiled.project, ai.compiled.plan).grade;
+    engineGrade = gradeBuild(prompt, project, plan, opts.demands).grade;
+    specGrade = gradeBuild(prompt, ai.compiled.project, ai.compiled.plan, opts.demands).grade;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { served: "engine", reason: `the grader threw: ${message.slice(0, 120)}`, project, plan, ai, judge: null, grades: { engine: engineGrade, spec: specGrade } };

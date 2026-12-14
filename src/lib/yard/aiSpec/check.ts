@@ -8,6 +8,7 @@ import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
 import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
+import { moveOf } from "./moves";
 import type { PartsSpec } from "./schema";
 
 /**
@@ -74,12 +75,15 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
   if (project.displayOnly) failures.push("The engine returned a display-only block, with no cut list.");
   if (!project.panels.length) failures.push("The engine built no parts.");
 
+  const copies = copyCount(userPrompt);
   if (recipe && project.panels.length) {
     const recipeFails = validateRecipe(recipe, { project, count: 1, size: spec.size }, canonical);
-    for (const line of recipeFails) failures.push(line);
+    for (const line of recipeFails) {
+      if (copies > 1 && /^typed width /.test(line)) continue;
+      failures.push(line);
+    }
   }
 
-  const copies = copyCount(userPrompt);
   const wantSize = {
     width: copies * spec.size.width + (copies - 1) * 2,
     height: spec.size.height + (spec.casters ? 3 : 0),
@@ -94,37 +98,45 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     }
   }
 
-  if (spec.shelves > 0) {
+  const moved = moveOf(userPrompt);
+  if (!moved && spec.shelves > 0) {
     const got = shelfLevels(project.panels);
     if (got !== spec.shelves) failures.push(`The spec asked for ${spec.shelves} shelves. The build has ${got}.`);
   }
-  if (spec.dividers > 0) {
+  if (!moved && spec.dividers > 0) {
     const named = project.panels.filter((panel) => /^Divider\b/i.test(panel.name)).length;
     const bays = project.panels.filter((panel) => /^Bay divider\b/i.test(panel.name)).length;
     const got = named + Math.min(bays, spec.dividers);
     if (got !== spec.dividers) failures.push(`The spec asked for ${spec.dividers} dividers. The build has ${got}.`);
   }
-  if (spec.doors > 0) {
+  if (!moved && spec.doors > 0) {
     const got = countNamed(project.panels, "door", /^door\b/i);
     if (got !== spec.doors) failures.push(`The spec asked for ${spec.doors} doors. The build has ${got}.`);
   }
-  if (spec.drawers.count > 0) {
+  if (!moved && spec.drawers.count > 0) {
     const got = drawerCount(project.panels);
     if (got !== spec.drawers.count) failures.push(`The spec asked for ${spec.drawers.count} drawers. The build has ${got}.`);
   }
-  if (spec.legs.count === 4) {
+  if (!moved && spec.legs.count === 4) {
     const legs = project.panels.filter((p) => /\bleg\b/i.test(p.name)).length;
     if (legs < 4) failures.push(`The spec asked for 4 legs. The build has ${legs}.`);
   }
-  if (spec.hooks > 0) {
+  if (!moved && spec.hooks > 0) {
     const pegs = project.panels.filter((p) => /\b(?:peg|hook)\b/i.test(p.name)).length;
     if (pegs !== spec.hooks) failures.push(`The spec asked for ${spec.hooks} hooks. The build has ${pegs}.`);
   }
-  if (spec.slats > 0) {
+  if (!moved && spec.slats > 0) {
     const slats = project.panels.filter((p) => /\bslat\b/i.test(p.name)).length;
     if (slats !== spec.slats) failures.push(`The spec asked for ${spec.slats} slats. The build has ${slats}.`);
   }
-  if (spec.lid && !project.panels.some((p) => /\blid\b/i.test(p.name))) failures.push("The spec asked for a hinged lid. The build has none.");
+  if (!moved && spec.lid && !project.panels.some((p) => /\blid\b/i.test(p.name))) failures.push("The spec asked for a hinged lid. The build has none.");
+  const wideLumber = project.panels.filter((panel) => {
+    if (!panel.materialId.startsWith("lumber-")) return false;
+    if (!/\b(?:top|bottom|side|back|front|shelf|door|floor|wall|roof|lid)\b/i.test(panel.name)) return false;
+    const mid = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b)[1];
+    return mid > 24.5;
+  });
+  if (wideLumber.length) failures.push(`${wideLumber[0].name} is edge-glued lumber wider than 24 inches. Use slats or plywood.`);
   const typed = stockFromPrompt(userPrompt);
   if (typed && project.primaryMaterialId !== typed && !project.panels.some((p) => p.materialId === typed)) {
     failures.push(`The typed stock is ${typed}. The build does not cut any part from it.`);

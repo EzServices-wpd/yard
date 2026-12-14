@@ -5,12 +5,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkCompiled, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
-import { boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
-import { gradeAtLeast } from "../src/lib/yard/aiSpec/grade.ts";
-import { planHybrid, planWithAi, repairTurn, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
+import { askedTitle, boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { gradeAtLeast, gradeBuild } from "../src/lib/yard/aiSpec/grade.ts";
+import { judgeHints, moveOf } from "../src/lib/yard/aiSpec/moves.ts";
+import { JUDGE_SYSTEM, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
 import { normalizeSpec, type PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
-import { sampleRows, summarizeGate } from "./ai-spec-gate.ts";
+import { raiseHarnessCap, recordedAi, sampleRows, summarizeGate } from "./ai-spec-gate.ts";
+import { typedDemands } from "./eval-gate-typed.ts";
 
 const bookcase = {
   title: "Bookcase",
@@ -207,18 +209,49 @@ describe("recorded specs for the new moves", () => {
 });
 
 describe("serve guard and typed features", () => {
-  it("declines a free-form box for a shaped noun", async () => {
+  it("declines a free-form box for a shaped noun and keeps a deck box", async () => {
     assert.equal(boxLikePrompt("chicken coop 4 by 6"), false);
     assert.equal(boxLikePrompt("bread box"), true);
-    const out = await planWithAi("chicken coop 4 by 6", {
+    assert.equal(moveOf("chicken coop 4 by 6"), "gable");
+    const rocket = await planWithAi("model rocket", {
       complete: async () => ({
         ok: true,
-        text: JSON.stringify({ title: "Coop", template: "custom", size: { width: 48, height: 36, depth: 36 } }),
+        text: JSON.stringify({ title: "Rocket", template: "custom", size: { width: 6, height: 36, depth: 6 } }),
       }),
     });
-    assert.equal(out.ok, false);
-    if (out.ok) return;
-    assert.equal(out.declined, true);
+    assert.equal(rocket.ok, false);
+    if (rocket.ok) return;
+    assert.equal(rocket.declined, true);
+    const deck = await planWithAi("deck box", {
+      complete: async () => ({
+        ok: true,
+        text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 } }),
+      }),
+    });
+    assert.equal(deck.ok, true);
+  });
+
+  it("re-asks once when a decline names a template that fits", async () => {
+    let calls = 0;
+    const out = await planWithAi("deck box 20 wide", {
+      complete: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: true, text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 }, decline: true, closest: "storage" }) };
+        }
+        return { ok: true, text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 } }) };
+      },
+    });
+    assert.equal(calls, 2);
+    assert.equal(out.ok, true);
+    let rockets = 0;
+    await planWithAi("model rocket", {
+      complete: async () => {
+        rockets += 1;
+        return { ok: true, text: JSON.stringify({ title: "Rocket", template: "custom", size: { width: 6, height: 36, depth: 6 }, decline: true, closest: "a plywood box" }) };
+      },
+    });
+    assert.equal(rockets, 1);
   });
 
   it("marks a bare box for a shaped noun as a stand-in and attaches a spec", () => {
@@ -231,13 +264,16 @@ describe("serve guard and typed features", () => {
     assert.ok(built.project.spec);
   });
 
-  it("leaves a planter open on top and without a floor", () => {
+  it("leaves a planter open on top and keeps the floor", () => {
     const spec = specOf({ title: "Planter", template: "custom", size: { width: 24, height: 18, depth: 12 } });
     const built = compilePartsSpec(spec, "planter box 24 wide 12 deep 18 tall");
     assert.equal(built.ok, true);
     if (!built.ok) return;
     assert.equal(built.project.panels.some((panel) => panel.name === "Top"), false);
-    assert.equal(built.project.panels.some((panel) => panel.name === "Bottom"), false);
+    assert.equal(built.project.panels.some((panel) => panel.name === "Bottom"), true);
+    const walls = built.project.panels.filter((panel) => /side|back|front/i.test(panel.name));
+    assert.ok(walls.length >= 4);
+    assert.match((built.project.notes ?? []).join("\n"), /drainage/i);
   });
 
   it("adds casters when the prompt says rolling, and builds a pair as two copies", () => {
@@ -388,5 +424,159 @@ describe("ai spec repair loop", () => {
     assert.match(out.message, /Can't build/);
     assert.match(out.message, /plywood box/);
     assert.equal("compiled" in out, false);
+  });
+
+  it("retries a thrown network error four times and does not retry a 401", async () => {
+    let thrown = 0;
+    const recovered = await retryNetwork(async () => {
+      thrown += 1;
+      if (thrown < 4) throw new Error("socket hang up");
+      return { ok: true as const };
+    }, async () => {});
+    assert.equal(thrown, 4);
+    assert.equal(recovered.ok, true);
+    let denied = 0;
+    const stopped = await retryNetwork(async () => {
+      denied += 1;
+      return { ok: false as const, status: 401 };
+    }, async () => {});
+    assert.equal(denied, 1);
+    assert.equal(stopped.ok, false);
+  });
+});
+
+describe("building moves", () => {
+  function builtMove(prompt: string, size: { width: number; height: number; depth: number }) {
+    const spec = specOf({ title: "Piece", template: "custom", size, stock: "plywood-3-4-4x8" });
+    const built = compilePartsSpec(spec, prompt);
+    assert.equal(built.ok, true, prompt);
+    if (!built.ok) throw new Error(prompt);
+    const check = checkCompiled(spec, built, prompt);
+    assert.deepEqual(check.failures, [], `${prompt}: ${check.failures.join(" | ")}`);
+    assert.ok(built.plan.cutList.length > 0, prompt);
+    assert.ok(built.plan.bom.length > 0, prompt);
+    assert.ok(built.plan.instructions.length > 0, prompt);
+    return built;
+  }
+
+  it("builds a gable with an entrance, and a cold frame with a sloped lid", () => {
+    for (const prompt of ["birdhouse", "dog house", "chicken coop", "chicken tractor", "playhouse"]) {
+      const built = builtMove(prompt, { width: 24, height: 24, depth: 18 });
+      const names = built.project.panels.map((panel) => panel.name).join(" ");
+      assert.match(names, /Floor/);
+      assert.match(names, /Left wall/);
+      assert.match(names, /Right wall/);
+      assert.match(names, /Back wall/);
+      assert.match(names, /Left jamb/);
+      assert.match(names, /Door header/);
+      assert.match(names, /Left roof/);
+      assert.match(names, /Right roof/);
+    }
+    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const names = frame.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(names, /Floor/);
+    assert.match(names, /Front wall/);
+    assert.match(names, /Back wall/);
+    assert.match(names, /Lid/);
+    assert.equal(frame.project.panels.some((panel) => panel.name === "Top"), false);
+  });
+
+  it("builds stairs, a stool, and a pair of stools", () => {
+    for (const prompt of ["deck stairs", "step ladder", "two-step stool", "towel ladder"]) {
+      const built = builtMove(prompt, { width: 36, height: 36, depth: 30 });
+      const names = built.project.panels.map((panel) => panel.name).join(" ");
+      assert.match(names, /stringer/i);
+      assert.match(names, /Tread/);
+    }
+    const stool = builtMove("bar stool", { width: 16, height: 30, depth: 16 });
+    const names = stool.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(names, /Seat/);
+    assert.match(names, /Leg/);
+    assert.match(names, /stretcher/i);
+    const pair = builtMove("pair of stools", { width: 16, height: 24, depth: 16 });
+    const copies = new Set(pair.project.panels.map((panel) => panel.id.match(/-c(\d+)$/)?.[1]));
+    assert.ok(copies.has("0") && copies.has("1"));
+  });
+
+  it("builds a pergola, a bed, a bunk, and a firewood rack", () => {
+    const pergola = builtMove("pergola", { width: 96, height: 96, depth: 72 });
+    const pergolaNames = pergola.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(pergolaNames, /Post/);
+    assert.match(pergolaNames, /Rafter/);
+    assert.equal(/roof/i.test(pergolaNames), false);
+    const bed = builtMove("platform bed", { width: 64, height: 36, depth: 80 });
+    const bedNames = bed.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(bedNames, /rail/i);
+    assert.match(bedNames, /Slat/);
+    assert.match(bedNames, /Headboard/);
+    const bunk = builtMove("bunk bed", { width: 42, height: 72, depth: 78 });
+    const bunkNames = bunk.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(bunkNames, /Guard rail/);
+    assert.match(bunkNames, /Ladder/);
+    const rack = builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
+    const rackNames = rack.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(rackNames, /Post/);
+    assert.match(rackNames, /rail/i);
+    assert.equal(rack.project.panels.some((panel) => panel.name === "Top" || panel.name === "Bottom"), false);
+  });
+
+  it("builds cornhole, an easel, a guitar stand, and a towel rack", () => {
+    const board = builtMove("cornhole board", { width: 24, height: 18, depth: 48 });
+    const boardNames = board.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(boardNames, /Deck/);
+    assert.match(boardNames, /Front leg/);
+    assert.match(boardNames, /Back leg/);
+    assert.match((board.project.notes ?? []).join(" "), /slopes/i);
+    for (const prompt of ["guitar stand", "easel"]) {
+      const built = builtMove(prompt, { width: 20, height: 48, depth: 24 });
+      const names = built.project.panels.map((panel) => panel.name).join(" ");
+      assert.match(names, /Front leg/);
+      assert.match(names, /Ledge/);
+    }
+    for (const prompt of ["towel rack", "quilt rack"]) {
+      const built = builtMove(prompt, { width: 24, height: 36, depth: 8 });
+      const names = built.project.panels.map((panel) => panel.name).join(" ");
+      assert.match(names, /post/i);
+      assert.match(names, /Bar/);
+      assert.equal(built.project.panels.some((panel) => /peg/i.test(panel.name)), false);
+    }
+  });
+
+  it("names the build after the ask and tells the judge a simple version counts", () => {
+    assert.equal(askedTitle("shoe rack by the door"), "Shoe Rack Door");
+    const spec = specOf({ ...bookcase, title: "Bookcase" });
+    const built = compilePartsSpec(spec, "shoe rack 36 wide 12 deep 72 tall");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.match(built.project.name, /^Shoe Rack/);
+    assert.match(JUDGE_SYSTEM, /simple honest version/);
+    assert.match(PLANNER_SYSTEM, /deck box/);
+    assert.match(judgeHints("pergola"), /rafters/);
+    assert.match(judgeHints("bench"), /seat/);
+    assert.match(judgeHints("firewood rack"), /open frame/);
+  });
+
+  it("raises the harness cap, grades with given demands, and records an unserved AI build", () => {
+    const prev = process.env.YARD_DAILY_AI_CAP;
+    delete process.env.YARD_DAILY_AI_CAP;
+    raiseHarnessCap();
+    assert.equal(process.env.YARD_DAILY_AI_CAP, "100000");
+    if (prev == null) delete process.env.YARD_DAILY_AI_CAP;
+    else process.env.YARD_DAILY_AI_CAP = prev;
+
+    const spec = specOf(bookcase);
+    const built = compilePartsSpec(spec, "bookcase 36 wide 12 deep 72 tall with 4 shelves");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    const own = gradeBuild(built.canonical, built.project, built.plan);
+    const demands = typedDemands("bookcase 36 wide 12 deep 72 tall with 4 shelves");
+    demands.sizes = [{ axis: "W", value_in: 400, quote: "400 inches wide" }];
+    const other = gradeBuild(built.canonical, built.project, built.plan, demands);
+    assert.notEqual(other.grade, own.grade);
+
+    const row = recordedAi({ ok: true, spec, compiled: built });
+    assert.equal(row?.name, built.project.name);
+    assert.ok((row?.parts.length ?? 0) > 0);
+    assert.equal(recordedAi({ ok: false }), null);
   });
 });

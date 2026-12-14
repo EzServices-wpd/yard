@@ -21,6 +21,7 @@ import { buildPlan } from "../report";
 import type { Recipe, RecipePart } from "../recipes";
 import { allowSpanIn, SPAN_TOL } from "../spanCheck";
 import type { BuildPlan, FittedProgram, FittedSpec, YardProject } from "../types";
+import { moveOf, moveRecipe, shapedNoun } from "./moves";
 import { STOCKS, type PartsSpec } from "./schema";
 
 /** Framing the catalog already sells for outdoor structure. The 4x4 is the pressure-treated post. */
@@ -99,11 +100,11 @@ export function boxLikePrompt(prompt: string): boolean {
   return BOX_LIKE.test(prompt);
 }
 
-/** A free-form carcass for a shaped noun is not a box. The planner declines and the hybrid falls back. */
+/** Decline only a free-form box standing in for a noun that is not a box and has no move. */
 export function customBoxDeclined(spec: PartsSpec, prompt: string): boolean {
-  if (spec.template !== "custom" || boxLikePrompt(prompt)) return false;
+  if (spec.template !== "custom" || moveOf(prompt) || boxLikePrompt(prompt)) return false;
   if (spec.hooks > 0 || spec.slats > 0 || spec.legs.count === 4 && spec.shelves === 0 && spec.doors === 0 && spec.drawers.count === 0) return false;
-  return true;
+  return shapedNoun(prompt);
 }
 
 /** Pair → 2. "Set of N" → N, at most 4. */
@@ -116,13 +117,22 @@ export function copyCount(prompt: string): number {
 
 /** Fill open-top, floor, and caster defaults from the words when the spec left them out. */
 export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
-  const open = OPEN_BOX.test(prompt);
+  const open = OPEN_BOX.test(prompt) && !/cold frame/i.test(prompt);
   return {
     ...spec,
     openTop: spec.openTop ?? open,
-    floor: spec.floor ?? !open,
+    floor: true,
     casters: spec.casters ?? ROLLING.test(prompt),
   };
+}
+
+const TITLE_DROP = /\b(?:wide|tall|high|deep|long|inch(?:es)?|foot|feet|ft|in|from|made|with|and|for|the|a|an|my|of|to|on|pair|set|out|by|that|this)\b/gi;
+
+/** The person's noun, for the title the judge and the plan both read. */
+export function askedTitle(prompt: string): string {
+  const words = prompt.replace(/\d+(?:\.\d+)?(?:\s+\d+\/\d+)?/g, " ").replace(TITLE_DROP, " ").replace(/[^a-z\s]/gi, " ").replace(/\s+/g, " ").trim();
+  if (!words) return "";
+  return words.split(" ").slice(0, 8).map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
 }
 
 /** How many uprights the span needs, counting dividers the spec already asked for. */
@@ -190,8 +200,8 @@ export function resolveStock(spec: PartsSpec, userPrompt: string): PartsSpec {
   return stock === spec.stock ? spec : { ...spec, stock };
 }
 
-function needsRecipe(spec: PartsSpec): boolean {
-  if (spec.template === "custom" || isWallBoard(spec) || isFrame(spec)) return true;
+function needsRecipe(spec: PartsSpec, prompt: string): boolean {
+  if (moveOf(prompt) || spec.template === "custom" || isWallBoard(spec, prompt) || isFrame(spec)) return true;
   if (spec.slats > 0 || spec.lid || spec.hooks > 0) return true;
   if (spec.legs.count === 4 && spec.template !== "table" && spec.template !== "bench") return true;
   if (!spec.stock.startsWith("plywood-3-4")) return true;
@@ -296,6 +306,9 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   }
   if (back) {
     parts.push({ role: "back", name: "Back", kind: "panel", stock: spec.stock, box: s(T, y0 + (hasFloor ? T : 0), 0, W - 2 * T, bodyH - (hasFloor ? T : 0) - (hasTop ? T : 0), T), on: ["Left side", "Right side"] });
+  }
+  if (spec.openTop && spec.doors === 0) {
+    parts.push({ role: "front", name: "Front", kind: "panel", stock: spec.stock, box: s(T, y0 + (hasFloor ? T : 0), D - T, W - 2 * T, bodyH - (hasFloor ? T : 0), T), on: ["Left side", "Right side"] });
   }
   if (slatted) {
     const n = spec.slats;
@@ -430,8 +443,10 @@ function isFrame(spec: PartsSpec): boolean {
   return spec.legs.count === 4 && spec.shelves === 0 && spec.dividers === 0 && spec.doors === 0 && spec.drawers.count === 0 && spec.hooks === 0 && spec.slats === 0 && !spec.lid;
 }
 
-function isWallBoard(spec: PartsSpec): boolean {
-  return spec.hooks > 0 && spec.shelves === 0 && spec.dividers === 0 && spec.doors === 0 && spec.drawers.count === 0 && spec.slats === 0 && !spec.lid;
+const WALL_HANG = /\b(?:wall(?:\s*|-)?mounted|peg\s*rail|pegboard|coat\s*rack|key\s*holder|\bhooks?\b)\b/i;
+
+function isWallBoard(spec: PartsSpec, prompt: string): boolean {
+  return spec.hooks > 0 && WALL_HANG.test(prompt) && spec.shelves === 0 && spec.dividers === 0 && spec.doors === 0 && spec.drawers.count === 0 && spec.slats === 0 && !spec.lid;
 }
 
 function withJoin(project: YardProject, spec: PartsSpec): YardProject {
@@ -469,7 +484,7 @@ function repeatCopies(project: YardProject, n: number): YardProject {
 
 /** A bare free-form box wears the engine's stand-in marks so the gate's stand-in check can see it. */
 function markStandIn(project: YardProject, spec: PartsSpec, prompt: string): YardProject {
-  if (spec.template !== "custom" || isFrame(spec) || isWallBoard(spec) || boxLikePrompt(prompt)) return project;
+  if (spec.template !== "custom" || isFrame(spec) || isWallBoard(spec, prompt) || boxLikePrompt(prompt) || moveOf(prompt)) return project;
   const body = project.panels.filter((panel) => !/^Caster \d+$/.test(panel.name));
   if (!body.length || !body.every((panel) => GENERIC_PART.test(panel.name))) return project;
   const note = `Yard built a ${spec.title} as a simple box sized for it.`;
@@ -493,7 +508,11 @@ function withReading(project: YardProject, prompt: string): YardProject {
   const noted = species && !new RegExp(species[1], "i").test([project.name, ...(project.notes ?? [])].join("\n"))
     ? [...(project.notes ?? []), `The wood is ${species[1].toLowerCase()}.`]
     : project.notes;
-  const next = { ...project, prompt, typedPrompt: prompt, notes: noted ?? [] };
+  const title = askedTitle(prompt);
+  const next = { ...project, name: title || project.name, prompt, typedPrompt: prompt, notes: noted ?? [] };
+  if (/\bplanter\b/i.test(prompt) && !next.notes.some((note) => /drainage/i.test(note))) {
+    next.notes = [...next.notes, "Drainage: drill 1/2 inch holes through the floor, about 6 inches apart."];
+  }
   return { ...next, spec: buildSpec(next, prompt) };
 }
 
@@ -531,12 +550,18 @@ export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled
   if (problem) return { ok: false, error: problem };
   const canonical = canonicalPrompt(spec, userPrompt);
   try {
-    if (!needsRecipe(spec)) {
+    const moved = moveRecipe(spec, userPrompt);
+    if (moved) {
+      const built = buildRecipe(moved, canonical, spec.stock, { ...spec.size });
+      const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
+      return { ok: true, via: "recipe", canonical, ...done, recipe: moved };
+    }
+    if (!needsRecipe(spec, userPrompt)) {
       const fitted = withJoin(buildFitted(fittedSpec(spec), canonical, false, spec.stock), spec);
       const done = finishProject(fitted, spec, userPrompt);
       return { ok: true, via: "fitted", canonical, ...done, recipe: null };
     }
-    const recipe = isWallBoard(spec) ? wallBoardRecipe(spec) : isFrame(spec) ? frameRecipe(spec) : carcassRecipe(spec);
+    const recipe = isWallBoard(spec, userPrompt) ? wallBoardRecipe(spec) : isFrame(spec) ? frameRecipe(spec) : carcassRecipe(spec);
     const built = buildRecipe(recipe, canonical, spec.stock, { ...spec.size });
     const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
     return { ok: true, via: "recipe", canonical, ...done, recipe };
