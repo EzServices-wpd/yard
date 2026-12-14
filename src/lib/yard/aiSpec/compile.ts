@@ -129,6 +129,7 @@ const NO_LID = /birdhouse|dog ?house|\bcoop\b|chicken tractor|playhouse|pergola|
 /** A box, chest, or bin keeps a lid the model set. A coop or a pergola does not. */
 export function lidFor(spec: PartsSpec, prompt: string): boolean {
   if (/cold frame/i.test(prompt) || NO_LID.test(prompt)) return false;
+  if (/sandbox|sand box/i.test(prompt) && !/\blid\b/i.test(prompt)) return false;
   if (/\blid\b/i.test(prompt) || /deck box/i.test(prompt)) return true;
   return spec.lid === true && LID_CLASS.test(prompt);
 }
@@ -221,25 +222,50 @@ export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
     size.depth = resolved.depth;
   }
   for (const row of sizes) {
-    if (row.axis === "W") size.width = row.value_in;
-    if (row.axis === "D" || row.axis === "L") size.depth = row.value_in;
-    if (row.axis === "H") size.height = row.value_in;
+    const hasLong = sizes.some((row) => row.axis === "L");
+    if (row.axis === "L") size.width = row.value_in;
+    else if (row.axis === "W") { if (hasLong) size.depth = row.value_in; else size.width = row.value_in; }
+    else if (row.axis === "D") size.depth = row.value_in;
+    else if (row.axis === "H") size.height = row.value_in;
   }
   const unknown = sizes.filter((row) => row.axis === "unknown");
   if (!resolved && unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
     size.width = unknown[0].value_in;
     size.depth = unknown[1].value_in;
   }
+  const depthTyped = sizes.some((row) => row.axis === "D" || row.axis === "L") || (!!resolved && resolved !== "grid" && resolved !== "stock");
+  if (/\bisland\b/i.test(prompt) && !depthTyped && size.depth > 30) size.depth = 30;
   return { ...next, size };
 }
 
-const TITLE_DROP = /\b(?:wide|tall|high|deep|long|inch(?:es)?|foot|feet|ft|in|from|made|with|and|for|the|a|an|my|of|to|on|pair|set|out|by|that|this)\b/gi;
+const TITLE_LEAD = /^(?:a|an|the|my|our|your|to|for|please|make|build|thing|something|x)$/i;
+const TITLE_VERB = /^(?:raise|hold|store|hang|lift|support)$/i;
+const TITLE_STOP = /^(?:under|over|above|below|near|beside|with|from|into|onto|by|in|on|at|of|and|x)$/i;
+const GENERIC_TITLE = /^(?:piece|thing|custom|item|object|build|x|part|project)$/i;
 
-/** The person's noun, for the title the judge and the plan both read. */
+/** The object the person named, one or two words, not the leftover words of the sentence. */
 export function askedTitle(prompt: string): string {
-  const words = prompt.replace(/\d+(?:\.\d+)?(?:\s+\d+\/\d+)?/g, " ").replace(TITLE_DROP, " ").replace(/[^a-z\s]/gi, " ").replace(/\s+/g, " ").trim();
-  if (!words) return "";
-  return words.split(" ").slice(0, 8).map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
+  const words = prompt.replace(/\d+(?:\.\d+)?/g, " ").replace(/[^a-z\s]/gi, " ").split(/\s+/).filter(Boolean);
+  const kept: string[] = [];
+  let started = false;
+  for (const word of words) {
+    if (!started && (TITLE_LEAD.test(word) || TITLE_VERB.test(word))) continue;
+    if (TITLE_STOP.test(word)) break;
+    started = true;
+    if (/^lid$/i.test(word) && kept.length) break;
+    kept.push(word);
+    if (kept.length === 2) break;
+  }
+  if (!kept.length) return "";
+  return kept.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
+}
+
+/** spec.title when it is a real name of this ask. Otherwise the asked noun, never a stripped sentence. */
+export function displayName(spec: { title: string }, prompt: string): string {
+  const title = spec.title.trim();
+  const head = title.split(/\s+/)[0] ?? "";
+  if (title && !GENERIC_TITLE.test(head) && prompt.toLowerCase().includes(head.toLowerCase())) return title;
+  return askedTitle(prompt) || title;
 }
 
 /** How many uprights the span needs, counting dividers the spec already asked for. */
@@ -349,7 +375,7 @@ function recipeBase(spec: PartsSpec, parts: RecipePart[], defining: string[], ex
     sheet,
     defining,
     parts: seatCasters(spec, parts),
-    notes: ["Parts spec compiled into a recipe. Lengths come from the spec size and the stock thickness."],
+    notes: [],
     ...extra,
   };
 }
@@ -627,17 +653,28 @@ function markStandIn(project: YardProject, spec: PartsSpec, prompt: string): Yar
   };
 }
 
-function withReading(project: YardProject, prompt: string): YardProject {
+function withReading(project: YardProject, prompt: string, spec: PartsSpec): YardProject {
   const species = prompt.match(/\b(walnut|oak|pine|cedar|maple|cherry|birch|poplar)\b/i);
   const noted = species && !new RegExp(species[1], "i").test([project.name, ...(project.notes ?? [])].join("\n"))
     ? [...(project.notes ?? []), `The wood is ${species[1].toLowerCase()}.`]
     : project.notes;
-  const title = askedTitle(prompt);
-  const next = { ...project, name: title || project.name, prompt, typedPrompt: prompt, notes: noted ?? [] };
+  const title = displayName(spec, prompt);
+  const notes = (noted ?? []).filter((note) => !/parts spec compiled|built from a fixed move|built from its defining parts/i.test(note));
+  const next = { ...project, name: title || project.name, prompt, typedPrompt: prompt, notes };
   if (/\bplanter\b/i.test(prompt) && !next.notes.some((note) => /drainage/i.test(note))) {
     next.notes = [...next.notes, "Drainage: drill 1/2 inch holes through the floor, about 6 inches apart."];
   }
-  return { ...next, spec: buildSpec(next, prompt) };
+  const builtSpec = buildSpec(next, prompt);
+  const sizes = typedSizes(prompt);
+  const long = sizes.find((row) => row.axis === "L");
+  const wide = sizes.find((row) => row.axis === "W");
+  if (long && wide) {
+    builtSpec.size.width = { ...builtSpec.size.width, inches: next.overall.width, typed: true, assumed: false };
+    builtSpec.size.depth = { ...builtSpec.size.depth, inches: next.overall.depth, typed: true, assumed: false };
+    next.notes = next.notes.filter((note) => !/^Assumed\b.*\bdeep\b/i.test(note));
+  }
+  if (sizes.some((row) => row.axis === "H")) builtSpec.size.height = { ...builtSpec.size.height, typed: true, assumed: false };
+  return { ...next, spec: builtSpec };
 }
 
 function thicken(project: YardProject): YardProject {
@@ -814,11 +851,65 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   if (/\bbanquette\b/i.test(prompt) && !next.panels.some((panel) => /\bback\b/i.test(panel.name))) next = withBack(next);
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
-  next = withReading(next, prompt);
-  return glazeBuy(next, buildPlan(next));
+  next = withReading(next, prompt, spec);
+  const shaped = retargetSheets(honestBoards(next), prompt);
+  return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt);
 }
 
-const GLAZING_IDS = ["acrylic-sheet", "acrylic-sheet-24x48", "acrylic-sheet-48x96"];
+/** Outdoor classes buy exterior sheet goods, even when the noun alone is not in the live outdoor list. */
+export function outdoorClass(prompt: string): boolean {
+  return isOutdoorPrompt(prompt) || /\b(?:cold frames?|cornhole|playhouses?|planters?|swings?|deck stairs|chicken tractors?|sand\s*box(?:es)?)\b/i.test(prompt);
+}
+
+const INTERIOR_SHEET = /^(?:plywood-(?:3-4|1-2|1-4)-)/;
+
+function sheetFace(panel: YardProject["panels"][number]): number {
+  const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+  return faces[1] * faces[2];
+}
+
+function fitsProjectPanel(panel: YardProject["panels"][number]): boolean {
+  const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+  return faces[2] <= 48.1 && faces[1] <= 24.1 && Math.abs(faces[0] - 0.75) < 0.2;
+}
+
+/** A lumber cut keeps the board's thickness. A 1 inch lid is not a 2x6. */
+function honestBoards(project: YardProject): YardProject {
+  return {
+    ...project,
+    panels: project.panels.map((panel) => {
+      if (!panel.materialId.startsWith("lumber-") || /\b(?:peg|hook) \d+\b/i.test(panel.name)) return panel;
+      const section = stockSection(panel.materialId);
+      const keys = ["width", "height", "depth"] as const;
+      const thinKey = keys.reduce((a, b) => (panel.size[a] <= panel.size[b] ? a : b));
+      const thin = panel.size[thinKey];
+      if (Math.abs(thin - section.thick) < 0.2 || Math.abs(thin - section.face) < 0.2) return panel;
+      return { ...panel, size: { ...panel.size, [thinKey]: section.thick } };
+    }),
+  };
+}
+
+/** Outdoor plywood is the exterior sheet. A box under about a square foot buys the project panel, not a 4x8. */
+function retargetSheets(project: YardProject, prompt: string): YardProject {
+  const plywood = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
+  const area = plywood.reduce((sum, panel) => sum + sheetFace(panel), 0);
+  const small = area > 0 && area < 144 && plywood.every(fitsProjectPanel);
+  const outdoor = outdoorClass(prompt);
+  if (!outdoor && !small) return project;
+  return {
+    ...project,
+    panels: project.panels.map((panel) => {
+      if (!panel.materialId.startsWith("plywood-")) return panel;
+      const thin = Math.min(panel.size.width, panel.size.height, panel.size.depth);
+      if (Math.abs(thin - 0.75) > 0.2) return panel;
+      if (outdoor) return { ...panel, materialId: small ? "plywood-exterior-3-4-2x4" : "plywood-exterior-3-4-4x8" };
+      if (small && INTERIOR_SHEET.test(panel.materialId)) return { ...panel, materialId: "plywood-3-4-2x4" };
+      return panel;
+    }),
+  };
+}
+
+const GLAZING_IDS = ["acrylic-sheet", "acrylic-sheet-24x48", "polycarbonate-sheet-48x96"];
 
 function sheetFits(length: number, width: number, sheetL: number, sheetW: number): boolean {
   const long = Math.max(length, width);
@@ -874,6 +965,70 @@ function glazeBuy(project: YardProject, plan: BuildPlan): { project: YardProject
   });
   const estCostUsd = Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
   return { project: next, plan: { ...fitted, bom, totals: { ...fitted.totals, estCostUsd } } };
+}
+
+function price(bom: BuildPlan["bom"]): number {
+  return Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
+}
+
+/** Hardware the class needs, on the Buy. Compiler notes never reach the person. */
+function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: string): { project: YardProject; plan: BuildPlan } {
+  let project = built.project;
+  let plan = built.plan;
+  if (/cold frame/i.test(prompt)) {
+    const item = getCatalogItem("polycarbonate-sheet-48x96");
+    project = {
+      ...project,
+      panels: project.panels.map((panel) => {
+        if (!/\blid\b/i.test(panel.name)) return panel;
+        const blank = panel.blank ? { ...panel.blank, thicknessIn: 0.25 } : panel.blank;
+        return { ...panel, materialId: "polycarbonate-sheet-48x96", blank, cutNote: "Clear polycarbonate glazing, about 1/4 inch." };
+      }),
+    };
+    plan = {
+      ...plan,
+      cutList: plan.cutList.map((cut) => /lid/i.test(cut.name) ? { ...cut, material: item?.name ?? "Clear polycarbonate sheet 48x96", thicknessIn: 0.25 } : cut),
+      bom: plan.bom.map((line) => {
+        if (line.catalogId !== "acrylic-sheet" && line.catalogId !== "polycarbonate-sheet-48x96" && !/acrylic|polycarbonate/i.test(line.name)) return line;
+        return { ...line, catalogId: "polycarbonate-sheet-48x96", name: item?.name ?? line.name, estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * line.quantity : line.estimatedCost };
+      }),
+    };
+  }
+  const plywood = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
+  const sheetArea = plywood.reduce((sum, panel) => sum + sheetFace(panel), 0);
+  if (sheetArea > 0 && sheetArea < 144 && plywood.every((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1)) {
+    const id = outdoorClass(prompt) ? "plywood-exterior-3-4-2x4" : "plywood-3-4-2x4";
+    const item = getCatalogItem(id);
+    project = {
+      ...project,
+      panels: project.panels.map((panel) => panel.materialId.startsWith("plywood-") && Math.abs(Math.min(panel.size.width, panel.size.height, panel.size.depth) - 0.75) < 0.2 ? { ...panel, materialId: id } : panel),
+    };
+    plan = {
+      ...plan,
+      bom: plan.bom.map((line) => {
+        const bought = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+        if (!bought || bought.formFactor !== "sheet" || !/plywood/i.test(line.catalogId ?? "")) return line;
+        if ((bought.dims.length ?? 0) < 90) return line;
+        return { ...line, catalogId: id, name: item?.name ?? line.name, estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * line.quantity : line.estimatedCost };
+      }),
+    };
+  }
+  const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
+  const lidAsked = /\blid\b/i.test(prompt) || /cold frame|deck box/i.test(prompt);
+  let bom = plan.bom.filter((line) => lidAsked && hasLid ? true : !/piano hinge|lid stay/i.test(line.name));
+  const posts = project.panels.filter((panel) => /\bpost\b/i.test(panel.name)).length;
+  if (outdoorClass(prompt) && posts > 0) {
+    bom = bom.filter((line) => !/glide/i.test(line.name));
+    if (!bom.some((line) => /anchor/i.test(line.name))) bom = [...bom, { name: "Post anchor", quantity: posts, unit: "each", estimatedCost: 4 * posts, searchQuery: "post base anchor" }];
+  }
+  if (/\bswings?\b/i.test(prompt)) {
+    if (!bom.some((line) => /chain|rope/i.test(line.name))) bom = [...bom, { name: "Swing chain", quantity: 2, unit: "each", estimatedCost: 18, searchQuery: "porch swing chain" }];
+    if (!bom.some((line) => /eye/i.test(line.name))) bom = [...bom, { name: "Eye bolt", quantity: 4, unit: "each", estimatedCost: 8, searchQuery: "eye bolt" }];
+  }
+  if (project.panels.some((panel) => /caster/i.test(panel.name)) && !bom.some((line) => /caster/i.test(line.name))) {
+    bom = [...bom, { name: "Caster", quantity: 4, unit: "each", estimatedCost: 24, searchQuery: "caster" }];
+  }
+  return { project, plan: { ...plan, bom, totals: { ...plan.totals, estCostUsd: price(bom) } } };
 }
 
 /** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */

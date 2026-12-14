@@ -4,11 +4,12 @@
  * every part, a cut-list count that disagrees with the model) are recorded
  * and not sent back: changing the spec cannot fix them.
  */
+import { getCatalogItem } from "../catalog";
 import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
-import type { Panel, YardProject } from "../types";
+import type { BuildPlan, Panel, YardProject } from "../types";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
-import { applyAsk, copyCount, resolvedFootprint, stockFromPrompt, type Compiled } from "./compile";
+import { applyAsk, copyCount, outdoorClass, resolvedFootprint, stockFromPrompt, stockSection, type Compiled } from "./compile";
 import { binCount, moveOf } from "./moves";
 import { panelBox, slatBridges } from "./slats";
 import type { PartsSpec } from "./schema";
@@ -142,6 +143,8 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
   failures.push(...slatBearingGaps(project));
   failures.push(...stackedPartGaps(project));
   failures.push(...pegSpacingGaps(project));
+  failures.push(...craftGaps(userPrompt, project, plan));
+  failures.push(...structuralGaps(userPrompt, project, plan));
   if (project.panels.some((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1 / 16)) {
     failures.push("a part has no thickness");
   }
@@ -241,10 +244,11 @@ export function footprintMisses(prompt: string, project: YardProject): string[] 
   const sizes = typedSizes(prompt);
   const copies = copyCount(prompt);
   const width = copies > 1 ? (project.overall.width - (copies - 1) * 2) / copies : project.overall.width;
-  const got: Record<string, number> = { W: width, D: project.overall.depth, H: project.overall.height, L: project.overall.depth };
+  const got: Record<string, number> = { W: width, D: project.overall.depth, H: project.overall.height, L: project.overall.width };
+  const hasLong = sizes.some((row) => row.axis === "L");
   for (const row of sizes) {
     if (row.axis === "unknown") continue;
-    const axis = row.axis === "L" ? "D" : row.axis;
+    const axis = row.axis === "L" ? "W" : row.axis === "W" && hasLong ? "D" : row.axis;
     const have = got[axis];
     if (have == null) continue;
     if (Math.abs(have - row.value_in) > 2) misses.push(`typed ${axis} is ${row.value_in} inches and the build is ${Math.round(have)} inches`);
@@ -333,6 +337,157 @@ export function objectGaps(prompt: string, project: YardProject): string[] {
   if (bins != null && bins >= 2) {
     const dividers = project.panels.filter((panel) => /\bdivider\b/i.test(panel.name)).length;
     if (dividers < bins - 1) gaps.push(`a ${bins}-bin sorter needs ${bins - 1} dividers`);
+  }
+  return gaps;
+}
+
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.2;
+}
+
+/** Thickness, outdoor sheet, splices, hardware, small-sheet Buy, and axis honesty. A miss is a repair or the engine. */
+export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
+  const gaps: string[] = [];
+  for (const panel of project.panels) {
+    if (!panel.materialId.startsWith("lumber-") && !panel.materialId.startsWith("plywood-")) continue;
+    if (/\b(?:peg|hook) \d+\b/i.test(panel.name) || /\b(?:foot|glide|caster|anchor|jamb|header|sill)\b/i.test(panel.name)) continue;
+    const section = stockSection(panel.materialId);
+    const dims = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+    const thinOk = near(dims[0], section.thick);
+    const board = section.face - section.thick > 0.3;
+    const rippedStick = board && near(dims[1], section.thick) && !near(dims[1], section.face);
+    if (!thinOk || rippedStick) {
+      gaps.push(`${panel.name} is cut ${dims[0].toFixed(2)} thick from ${panel.materialId}`);
+      break;
+    }
+  }
+  for (const cut of plan.cutList) {
+    if (!(cut.edgeStrips && cut.edgeStrips > 1)) continue;
+    const panel = project.panels.find((item) => item.name === cut.name || cut.partIds?.includes(item.id));
+    const id = panel?.materialId;
+    if (!id?.startsWith("lumber-")) continue;
+    const item = getCatalogItem(id);
+    const need = cut.lengthIn * cut.edgeStrips * Math.max(1, cut.quantity);
+    const bought = plan.bom.filter((line) => line.catalogId === id).reduce((sum, line) => sum + line.quantity, 0) * (item?.dims.length ?? 96);
+    if (bought + 1 < need) {
+      gaps.push(`${cut.name} is edge-glued and the Buy is short`);
+      break;
+    }
+  }
+  if (outdoorClass(prompt)) {
+    const interior = project.panels.find((panel) => panel.materialId.startsWith("plywood-") && !panel.materialId.includes("exterior"));
+    if (interior) gaps.push(`${interior.name} is interior plywood on an outdoor build`);
+    const posts = project.panels.some((panel) => /\bpost\b/i.test(panel.name));
+    const buy = plan.bom.map((line) => line.name).join(" ");
+    if (posts && /glide/i.test(buy)) gaps.push("outdoor posts sit on furniture glides");
+    if (posts && !/anchor/i.test(buy)) gaps.push("outdoor posts need anchors");
+  }
+  const spans = project.panels.filter((panel) => /\brun \d+\b/i.test(panel.name) && /beam|rafter/i.test(panel.name));
+  const supports = project.panels.filter((panel) => /\b(?:post|support)\b/i.test(panel.name));
+  for (const span of spans) {
+    const axes = [
+      { len: span.size.width, a0: span.position.x, a1: span.position.x + span.size.width, key: "x" as const },
+      { len: span.size.height, a0: span.position.y, a1: span.position.y + span.size.height, key: "y" as const },
+      { len: span.size.depth, a0: span.position.z, a1: span.position.z + span.size.depth, key: "z" as const },
+    ].sort((a, b) => b.len - a.len)[0];
+    const overall = axes.key === "x" ? project.overall.width : axes.key === "z" ? project.overall.depth : project.overall.height;
+    for (const end of [axes.a0, axes.a1]) {
+      if (end < 4 || end > overall - 4) continue;
+      const held = supports.some((panel) => {
+        const p0 = axes.key === "x" ? panel.position.x : axes.key === "z" ? panel.position.z : panel.position.y;
+        const pLen = axes.key === "x" ? panel.size.width : axes.key === "z" ? panel.size.depth : panel.size.height;
+        return end >= p0 - 4 && end <= p0 + pLen + 4;
+      });
+      if (!held) {
+        gaps.push(`${span.name} is spliced with no support under the joint`);
+        break;
+      }
+    }
+  }
+  if (project.panels.some((panel) => /caster/i.test(panel.name)) && !plan.bom.some((line) => /caster/i.test(line.name))) gaps.push("casters are missing from the Buy");
+  if (/\bswings?\b/i.test(prompt)) {
+    const buy = plan.bom.map((line) => line.name).join(" ");
+    if (!/\b(?:chain|rope)\b/i.test(buy) || !/eye/i.test(buy)) gaps.push("a swing needs chain or rope and eye bolts in the Buy");
+  }
+  const sheets = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
+  const area = sheets.reduce((sum, panel) => {
+    const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+    return sum + faces[1] * faces[2];
+  }, 0);
+  const bigSheet = plan.bom.some((line) => {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    return !!item && item.formFactor === "sheet" && (item.dims.length ?? 0) >= 90 && (item.dims.width ?? 0) >= 40 && /plywood/i.test(line.catalogId ?? "");
+  });
+  if (area > 0 && area < 144 && bigSheet) gaps.push("a small build bought a full 4x8 sheet");
+  const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
+  if (!hasLid && plan.bom.some((line) => /piano hinge|lid stay/i.test(line.name))) gaps.push("lid hardware was bought for an object with no lid");
+  const sizes = typedSizes(prompt);
+  const depthTyped = sizes.some((row) => row.axis === "D" || row.axis === "L") || /\bdeep\b/i.test(prompt);
+  if (/\bisland\b/i.test(prompt) && !depthTyped && project.overall.depth > 30.5) gaps.push("an assumed island depth is over 30 inches");
+  if (/cold frame/i.test(prompt)) {
+    const lid = project.panels.find((panel) => /\blid\b/i.test(panel.name));
+    const item = lid ? getCatalogItem(lid.materialId) : undefined;
+    const thick = lid?.blank?.thicknessIn ?? 0;
+    const cut = plan.cutList.find((line) => /lid/i.test(line.name));
+    if (!lid || !item || !/polycarbonate/i.test(item.id) || !/polycarbonate/i.test(item.name) || thick < 0.1 || thick > 0.26) gaps.push("cold frame glazing must be polycarbonate about 1/4 inch");
+    if (cut && (!/polycarbonate/i.test(cut.material) || cut.thicknessIn > 0.3 || cut.thicknessIn < 0.1)) gaps.push("the cold frame cut list does not name the polycarbonate sheet");
+    if (!project.panels.some((panel) => /wall/i.test(panel.name) && (panel.polygon?.pts.length ?? 0) >= 3)) gaps.push("a cold frame needs sloped sides");
+  }
+  return gaps;
+}
+
+/**
+ * Shape a carpenter would reject, checked before the judge and not by projectGrade.
+ * Swing, stairs, ladders, a lemonade stand, a butcher top, and a laundry sorter
+ * decline on the first build when they miss. Cornhole and a wide bed stay repairable.
+ */
+export function structuralGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
+  const gaps: string[] = [];
+  const names = project.panels.map((panel) => panel.name).join("\n");
+  if (moveOf(prompt) === "stairs") {
+    const stringers = project.panels.filter((panel) => /stringer/i.test(panel.name));
+    const inclined = stringers.length > 0 && stringers.every((panel) => {
+      const long = Math.max(panel.size.width, panel.size.height, panel.size.depth);
+      return panel.size.height > 12 && panel.size.height > long * 0.4;
+    });
+    const treads = project.panels.filter((panel) => /tread/i.test(panel.name));
+    const treadRun = treads.length ? Math.min(...treads.map((panel) => panel.size.depth)) : 0;
+    if (!inclined || (/deck stair/i.test(prompt) && treadRun < 9)) gaps.push("decline to the engine: stairs need inclined stringers and treads at least 9 inches deep");
+  }
+  if (moveOf(prompt) === "ladder") {
+    const rails = project.panels.filter((panel) => /rail/i.test(panel.name));
+    const rungs = project.panels.filter((panel) => /rung/i.test(panel.name));
+    const upright = rails.length >= 2 && rails.every((panel) => panel.size.height >= panel.size.width && panel.size.height >= panel.size.depth);
+    if (!upright || rungs.length < 2) gaps.push("decline to the engine: a ladder needs two upright rails and rungs");
+  }
+  if (/\bswings?\b/i.test(prompt)) {
+    const seat = project.panels.find((panel) => /\bseat\b/i.test(panel.name));
+    const top = seat ? seat.position.y + seat.size.height : 0;
+    const buy = plan.bom.map((line) => line.name).join(" ");
+    const hung = !!seat && top >= 16 && top <= 20 && /\b(?:chain|rope)\b/i.test(names) && /\bback\b/i.test(names) && /\barm\b/i.test(names);
+    const hardware = /\b(?:chain|rope)\b/i.test(buy) && /eye/i.test(buy);
+    if (!hung || !hardware) gaps.push("decline to the engine: a swing hangs at about 18 inches on chains, with a back and arms");
+  }
+  if (/lemonade|counter stand|butcher/i.test(prompt)) {
+    const top = project.panels.find((panel) => /\b(?:top|counter)\b/i.test(panel.name));
+    const surface = top ? top.position.y + top.size.height : 0;
+    const sides = /\bleft\b/i.test(names) && /\bright\b/i.test(names);
+    if (!(top && surface >= 34 && surface <= 44 && sides)) {
+      gaps.push(/butcher/i.test(prompt) ? "decline to the engine: butcher countertop" : "decline to the engine: a counter needs a 36 to 42 inch top and two sides");
+    }
+  }
+  if ((/laundry|sorter/i.test(prompt)) && moveOf(prompt) === "sorter" && !/\b(?:bin|bag)\b/i.test(names)) {
+    gaps.push("decline to the engine: a laundry sorter needs bins or bag frames");
+  }
+  if (/cornhole/i.test(prompt)) {
+    const deck = project.panels.find((panel) => /\bdeck\b/i.test(panel.name));
+    const hole = deck?.polygon?.holes?.some((h) => Math.abs(h.r * 2 - 6) < 0.5);
+    const frame = project.panels.some((panel) => /frame/i.test(panel.name) && panel.materialId.includes("2x4"));
+    const face = deck ? [deck.size.width, deck.size.depth].sort((a, b) => a - b) : [0, 0];
+    if (!deck || Math.abs(face[0] - 24) > 2 || Math.abs(face[1] - 48) > 2 || !hole || !frame) gaps.push("cornhole is a framed 24 by 48 deck with a 6 inch hole on a 2x4 frame");
+  }
+  if (/\bbed\b/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside|bunk/i.test(prompt) && project.overall.width > 40 && !project.panels.some((panel) => /center rail/i.test(panel.name))) {
+    gaps.push("a bed wider than 40 inches needs a center rail");
   }
   return gaps;
 }
