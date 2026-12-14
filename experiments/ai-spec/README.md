@@ -35,6 +35,8 @@ YARD_AI_SPEC=1 npx tsx scripts/ai-spec-bakeoff.ts --hybrid
 
 The run stops at $9 of model spend. `results.json` stores each row's spec, parts, and Buy list. `RESULTS.md` is computed from those rows.
 
+`scripts/ai-spec-gate.ts` grades the hybrid on the eval corpus with the repo's grader. The model runs only on rows the engine does not already pass, six at a time, and stops at `YARD_AI_SPEND_CAP` dollars. `--ai-only --sample N --seed S` samples passing rows instead. An AI build is served only when its grade is at least the engine's and a judge call says the parts are the asked object.
+
 Needs the xAI key. The call goes through `xaiFetch` in `src/lib/ai/xai.server.ts` (model `grok-4.5`, JSON object). A missing key, or HTTP 401 or 402, stops the model calls. No mock numbers are written into `results.json` as if they were model output.
 
 `scripts/ai-spec.test.ts` runs the compiler and the repair loop on recorded JSON. That file is the dry run. It does not call xAI.

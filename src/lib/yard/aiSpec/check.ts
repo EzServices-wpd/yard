@@ -7,7 +7,7 @@
 import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
-import { stockFromPrompt, type Compiled } from "./compile";
+import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
 import type { PartsSpec } from "./schema";
 
 /**
@@ -79,11 +79,17 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     for (const line of recipeFails) failures.push(line);
   }
 
-  const sizeOk = (["width", "height", "depth"] as const).every((axis) => Math.abs(project.overall[axis] - spec.size[axis]) <= 2);
+  const copies = copyCount(userPrompt);
+  const wantSize = {
+    width: copies * spec.size.width + (copies - 1) * 2,
+    height: spec.size.height + (spec.casters ? 3 : 0),
+    depth: spec.size.depth,
+  };
+  const sizeOk = (["width", "height", "depth"] as const).every((axis) => Math.abs(project.overall[axis] - wantSize[axis]) <= 2);
   if (project.panels.length) {
     for (const axis of ["width", "height", "depth"] as const) {
       const got = project.overall[axis];
-      const want = spec.size[axis];
+      const want = wantSize[axis];
       if (Math.abs(got - want) > 2) failures.push(`Overall ${axis} is ${inches(got)}. The spec asked for ${inches(want)}.`);
     }
   }
@@ -93,7 +99,9 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     if (got !== spec.shelves) failures.push(`The spec asked for ${spec.shelves} shelves. The build has ${got}.`);
   }
   if (spec.dividers > 0) {
-    const got = countNamed(project.panels, "divider", /\bdivider\b/i);
+    const named = project.panels.filter((panel) => /^Divider\b/i.test(panel.name)).length;
+    const bays = project.panels.filter((panel) => /^Bay divider\b/i.test(panel.name)).length;
+    const got = named + Math.min(bays, spec.dividers);
     if (got !== spec.dividers) failures.push(`The spec asked for ${spec.dividers} dividers. The build has ${got}.`);
   }
   if (spec.doors > 0) {
@@ -156,6 +164,28 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     buySane,
     sizeOk,
   };
+}
+
+const SPECIES = /\b(walnut|oak|pine|cedar|maple|cherry|birch|poplar)\b/i;
+
+/** Typed features the build must show before the hybrid will serve it. */
+export function typedFeatureGaps(spec: PartsSpec, prompt: string, project: YardProject): string[] {
+  const asked = applyAsk(spec, prompt);
+  const gaps: string[] = [];
+  const text = [project.name, ...(project.notes ?? []), ...project.panels.map((panel) => `${panel.name} ${panel.materialId}`)].join("\n");
+  if (asked.casters && !project.panels.some((panel) => /^Caster \d+$/.test(panel.name))) gaps.push("casters were typed and none are on the build");
+  const copies = copyCount(prompt);
+  if (copies > 1) {
+    const marks = new Set(project.panels.map((panel) => panel.id.match(/-c(\d+)$/)?.[1] ?? "0"));
+    if (marks.size < copies) gaps.push(`the ask is ${copies} copies and ${marks.size} ${marks.size === 1 ? "was" : "were"} built`);
+  }
+  const species = prompt.match(SPECIES);
+  if (species && !new RegExp(species[1], "i").test(text)) gaps.push(`the wood ${species[1]} was typed and the build does not name it`);
+  if (/\bvise\b/i.test(prompt) && !/\bvise\b/i.test(text)) gaps.push("a vise was typed and none is on the build");
+  if (/\bcorner\b/i.test(prompt) && !/corner|l-shaped/i.test(text)) gaps.push("a corner was typed; these moves do not build an angled plan");
+  if (asked.openTop && project.panels.some((panel) => panel.name === "Top")) gaps.push("this should be open on top");
+  if (asked.floor === false && project.panels.some((panel) => panel.name === "Bottom")) gaps.push("this should have no floor");
+  return gaps;
 }
 
 /** A passing spec still falls back when the ask is a shape or stock these moves did not cover. */

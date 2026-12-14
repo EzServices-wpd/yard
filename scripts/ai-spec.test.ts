@@ -5,10 +5,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkCompiled, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
-import { compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { gradeAtLeast } from "../src/lib/yard/aiSpec/grade.ts";
 import { planHybrid, planWithAi, repairTurn, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
 import { normalizeSpec, type PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
+import { sampleRows, summarizeGate } from "./ai-spec-gate.ts";
 
 const bookcase = {
   title: "Bookcase",
@@ -201,6 +203,110 @@ describe("recorded specs for the new moves", () => {
   it("does not treat I37 as a blocking failure", () => {
     assert.equal(isBlockingInvariant("I37"), false);
     assert.equal(isBlockingInvariant("I7"), true);
+  });
+});
+
+describe("serve guard and typed features", () => {
+  it("declines a free-form box for a shaped noun", async () => {
+    assert.equal(boxLikePrompt("chicken coop 4 by 6"), false);
+    assert.equal(boxLikePrompt("bread box"), true);
+    const out = await planWithAi("chicken coop 4 by 6", {
+      complete: async () => ({
+        ok: true,
+        text: JSON.stringify({ title: "Coop", template: "custom", size: { width: 48, height: 36, depth: 36 } }),
+      }),
+    });
+    assert.equal(out.ok, false);
+    if (out.ok) return;
+    assert.equal(out.declined, true);
+  });
+
+  it("marks a bare box for a shaped noun as a stand-in and attaches a spec", () => {
+    const spec = specOf({ title: "Candle", template: "custom", size: { width: 4, height: 6, depth: 4 } });
+    const built = compilePartsSpec(spec, "candle holder");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.project.standIn, true);
+    assert.match((built.project.notes ?? []).join("\n"), /simple box/);
+    assert.ok(built.project.spec);
+  });
+
+  it("leaves a planter open on top and without a floor", () => {
+    const spec = specOf({ title: "Planter", template: "custom", size: { width: 24, height: 18, depth: 12 } });
+    const built = compilePartsSpec(spec, "planter box 24 wide 12 deep 18 tall");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.project.panels.some((panel) => panel.name === "Top"), false);
+    assert.equal(built.project.panels.some((panel) => panel.name === "Bottom"), false);
+  });
+
+  it("adds casters when the prompt says rolling, and builds a pair as two copies", () => {
+    const one = specOf({ title: "Chest", template: "custom", size: { width: 18, height: 16, depth: 12 } });
+    const rolling = compilePartsSpec(one, "rolling chest 18 wide 12 deep 16 tall");
+    assert.equal(rolling.ok, true);
+    if (!rolling.ok) return;
+    assert.equal(rolling.project.panels.filter((panel) => /^Caster \d+$/.test(panel.name)).length, 4);
+    const pair = compilePartsSpec(one, "pair of chests 18 wide 12 deep 16 tall");
+    assert.equal(pair.ok, true);
+    if (!pair.ok) return;
+    const copies = new Set(pair.project.panels.map((panel) => panel.id.match(/-c(\d+)$/)?.[1]));
+    assert.ok(copies.has("0") && copies.has("1"));
+  });
+
+  it("splits a lumber panel wider than 24 inches into slats", () => {
+    const spec = specOf({ title: "Chest", template: "custom", size: { width: 48, height: 18, depth: 16 }, stock: "lumber-2x4-8" });
+    const built = compilePartsSpec(spec, "chest 48 wide from 2x4s");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    const mid = (panel: { size: { width: number; height: number; depth: number } }) => [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b)[1];
+    const slabs = built.project.panels.filter((panel) => panel.materialId.startsWith("lumber-") && mid(panel) > 24);
+    assert.deepEqual(slabs.map((panel) => panel.name), []);
+    assert.ok(built.project.panels.some((panel) => /slat/i.test(panel.name)));
+  });
+
+  it("does not count a mid support as a divider", () => {
+    const spec = specOf({ title: "Shelves", template: "custom", size: { width: 60, height: 72, depth: 16 }, shelves: 3, dividers: 1 });
+    const built = compilePartsSpec(spec, "shelves 60 wide 16 deep 72 tall with 1 divider");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    const check = checkCompiled(spec, built, "shelves 60 wide 16 deep 72 tall with 1 divider");
+    assert.equal(check.failures.some((line) => /dividers/.test(line)), false);
+  });
+
+  it("falls back when the judge says the build is not the object", async () => {
+    const out = await planHybrid("bread box", {
+      enginePasses: false,
+      judge: async () => ({ real: false, reason: "a closed box is not this object" }),
+      complete: async () => ({
+        ok: true,
+        text: JSON.stringify({ title: "Bread box", template: "custom", size: { width: 16, height: 10, depth: 10 }, doors: 1 }),
+        usage: { prompt_tokens: 30, completion_tokens: 40 },
+      }),
+    });
+    assert.equal(out.served, "engine");
+    assert.match(out.reason, /closed box|not this object|grade|judge/i);
+  });
+
+  it("ranks a pass above a fail", () => {
+    assert.equal(gradeAtLeast("pass", "fail"), true);
+    assert.equal(gradeAtLeast("fail", "partial"), false);
+    assert.equal(gradeAtLeast("partial", "partial"), true);
+  });
+
+  it("samples stably and counts regressions from recorded rows", () => {
+    const rows = ["a", "b", "c", "d", "e"];
+    assert.deepEqual(sampleRows(rows, 3, 1), sampleRows(rows, 3, 1));
+    assert.equal(sampleRows(rows, 3, 1).length, 3);
+    const summary = summarizeGate([
+      { prompt: "a", oldGrade: "fail", newGrade: "pass", served: "spec", judge: { real: true, reason: "yes" }, spec: null, parts: [], buy: [], reason: "" },
+      { prompt: "b", oldGrade: "partial", newGrade: "fail", served: "spec", judge: { real: false, reason: "no" }, spec: null, parts: [], buy: [], reason: "" },
+      { prompt: "c", oldGrade: "pass", newGrade: "pass", served: "engine", judge: null, spec: null, parts: [], buy: [], reason: "" },
+    ]);
+    assert.equal(summary.graded, 4);
+    assert.equal(summary.max, 6);
+    assert.equal(summary.regressions, 1);
+    assert.equal(summary.aiServed, 2);
+    assert.equal(summary.judgeReal, 1);
   });
 });
 

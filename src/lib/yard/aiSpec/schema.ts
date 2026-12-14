@@ -82,6 +82,12 @@ export const PartsSpecSchema = z.object({
   slats: z.number().int().min(0).max(16).optional(),
   /** Hinged top instead of a fixed top. */
   lid: z.boolean().optional(),
+  /** Four locking casters. False is a real answer; omit it to let the prompt decide. */
+  casters: z.boolean().optional(),
+  /** No fixed top. Omit it to let planter, sandbox, cold frame, raised bed, and bin default open. */
+  openTop: z.boolean().optional(),
+  /** A floor panel. Omit it to let those same nouns default to no floor. */
+  floor: z.boolean().optional(),
   /** Inches of open knee on a desk. Absent unless it is a number above 8. */
   kneeIn: z.number().gt(8).max(48).optional(),
   /**
@@ -109,6 +115,9 @@ export type PartsSpec = {
   hooks: number;
   slats: number;
   lid: boolean;
+  casters?: boolean;
+  openTop?: boolean;
+  floor?: boolean;
   kneeIn?: number;
   decline: boolean;
   closest?: string;
@@ -164,6 +173,12 @@ export function loosenSpec(raw: unknown): unknown {
 
   if (isNone(out.lid)) out.lid = false;
   else out.lid = asBool(out.lid);
+  if (absent(out.casters)) delete out.casters;
+  else out.casters = asBool(out.casters);
+  if (absent(out.openTop)) delete out.openTop;
+  else out.openTop = asBool(out.openTop);
+  if (absent(out.floor)) delete out.floor;
+  else out.floor = asBool(out.floor);
 
   if (isNone(out.decline)) out.decline = false;
   else out.decline = asBool(out.decline);
@@ -236,6 +251,9 @@ export function normalizeSpec(raw: unknown): { ok: true; spec: PartsSpec } | { o
     hooks: s.hooks ?? 0,
     slats: s.slats ?? 0,
     lid: !!s.lid,
+    ...(s.casters != null ? { casters: !!s.casters } : {}),
+    ...(s.openTop != null ? { openTop: !!s.openTop } : {}),
+    ...(s.floor != null ? { floor: !!s.floor } : {}),
     ...(s.kneeIn != null ? { kneeIn: s.kneeIn } : {}),
     decline: !!s.decline,
     ...(s.closest ? { closest: s.closest } : {}),

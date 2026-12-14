@@ -10,8 +10,9 @@ import { parseModelJson } from "../parseJson";
 import { generateFromPrompt } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
-import { checkCompiled, cannotBuild, confidentlyCovered, type SpecCheck } from "./check";
-import { compilePartsSpec, type Compiled } from "./compile";
+import { checkCompiled, cannotBuild, confidentlyCovered, typedFeatureGaps, type SpecCheck } from "./check";
+import { compilePartsSpec, customBoxDeclined, type Compiled } from "./compile";
+import { gradeAtLeast, gradeBuild } from "./grade";
 import { JOINERY, normalizeSpec, STOCKS, TEMPLATES, type PartsSpec } from "./schema";
 
 export const MAX_REPAIRS = 3;
@@ -72,6 +73,8 @@ const SYSTEM = [
   "Use 0 or omit a feature you do not want. Do not send false for a count.",
   "Honor the stock the person named: 2x4 is lumber-2x4-8, 1x10 pine is lumber-1x10-8, 1/2 plywood is plywood-1-2-4x8, 3/4 plywood is plywood-3-4-4x8. Outdoors use lumber-2x6-8 or lumber-4x4-8, never interior plywood.",
   "A top or shelf wider than about 36 inches needs supports: 1. A coat rack, peg rail, or key holder is a wall board with hooks. A chest lid sets lid true. Legs under a box set legs.count to 4.",
+  "custom is only for a box, chest, bin, crate, cabinet, shelf, or the same kind of container. For a coop, swing, rocket, treehouse, beehive, candle, napkin holder, or launcher, set decline true on the first reply.",
+  "planter, sandbox, cold frame, raised bed, and bin are open on top and have no floor unless the person asked for one. casters true when they said rolling, casters, or wheels. A pair or a set of N is that many copies.",
   "On the first reply only: if the ask needs a fold, a tilt, a window opening, a craft-stick model, or a landmark, set decline true. On a repair, fix the spec. Do not decline.",
   "Reply with one JSON object only. No markdown.",
 ].join("\n");
@@ -195,6 +198,9 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
       continue;
     }
     spec = parsed.spec;
+    if (!spec.decline && customBoxDeclined(spec, prompt)) {
+      spec = { ...spec, decline: true, closest: spec.closest ?? "a box", because: spec.because ?? "That is not a box these moves can build." };
+    }
     if (spec.decline) {
       return {
         ok: false,
@@ -258,12 +264,38 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
   };
 }
 
+export type JudgeVerdict = { real: boolean; reason: string; usage?: TokenUsage };
+
+const JUDGE = [
+  "You decide whether a cut list is the object the person asked for. Reply with one JSON object: {\"real\":boolean,\"reason\":string}.",
+  "real is true only when the parts are that object and every typed feature is present: casters or rolling, a pair or a set of N, drawer and door counts, the wood species, a vise, a corner, an open top.",
+  "real is false when the plan is a closed box standing in for a shaped object (a coop, swing, rocket, treehouse, beehive, candle holder, napkin holder, launcher, or anything that is not a box). A box with a door is not a chicken coop. A slab of 2x4s is not a bunk bed.",
+].join(" ");
+
+export function judgeSummary(project: YardProject, plan: BuildPlan): string {
+  const parts = project.panels.slice(0, 24).map((panel) => `${panel.name} (${panel.materialId})`).join("; ");
+  const buy = plan.bom.slice(0, 12).map((line) => `${line.quantity} ${line.name}`).join("; ");
+  return `Name: ${project.name}\nParts: ${parts}\nBuy: ${buy}`;
+}
+
+export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
+  const reply = await xaiComplete([
+    { role: "system", content: JUDGE },
+    { role: "user", content: `${prompt}\n${summary}` },
+  ]);
+  if (!reply.ok) return { real: false, reason: reply.error };
+  const parsed = parseModelJson(reply.text) as { real?: boolean; reason?: string } | null;
+  return { real: parsed?.real === true, reason: typeof parsed?.reason === "string" ? parsed.reason : "", usage: reply.usage };
+}
+
 export type HybridResult = {
   served: "engine" | "spec";
   reason: string;
   project: YardProject;
   plan: BuildPlan;
   ai: PlanResult | null;
+  judge: JudgeVerdict | null;
+  grades: { engine: string; spec: string | null };
 };
 
 /**
@@ -271,13 +303,44 @@ export type HybridResult = {
  * When the engine already passes the gate, serve that build and do not call the model.
  * A decline, a failed repair, or an uncovered ask falls back to today's engine.
  */
-export async function planHybrid(prompt: string, opts: { complete?: Completer; enginePasses?: boolean; budgetUsd?: number; spentUsd?: number } = {}): Promise<HybridResult> {
+export async function planHybrid(prompt: string, opts: {
+  complete?: Completer;
+  enginePasses?: boolean;
+  budgetUsd?: number;
+  spentUsd?: number;
+  judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
+} = {}): Promise<HybridResult> {
   const project = generateFromPrompt(prompt);
   const plan = buildPlan(project);
+  const empty = { judge: null, grades: { engine: "pass", spec: null } };
   if (opts.enginePasses) {
-    return { served: "engine", reason: "the engine already passes the gate", project, plan, ai: null };
+    return { served: "engine", reason: "the engine already passes the gate", project, plan, ai: null, ...empty };
   }
   const ai = await planWithAi(prompt, opts);
-  if (ai.ok) return { served: "spec", reason: "the spec passed the checks", project: ai.compiled.project, plan: ai.compiled.plan, ai };
-  return { served: "engine", reason: ai.declined ? "the spec declined" : ai.stopped ? "the model call stopped" : "the spec did not pass", project, plan, ai };
+  if (!ai.ok) {
+    return { served: "engine", reason: ai.declined ? "the spec declined" : ai.stopped ? "the model call stopped" : "the spec did not pass", project, plan, ai, ...empty };
+  }
+  const gaps = typedFeatureGaps(ai.spec, prompt, ai.compiled.project);
+  if (gaps.length || !confidentlyCovered(ai.spec, ai.check, prompt, ai.compiled.project)) {
+    return { served: "engine", reason: gaps[0] ?? "the spec is not a confident cover", project, plan, ai, ...empty };
+  }
+  let engineGrade = "fail";
+  let specGrade = "fail";
+  try {
+    engineGrade = gradeBuild(prompt, project, plan).grade;
+    specGrade = gradeBuild(prompt, ai.compiled.project, ai.compiled.plan).grade;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { served: "engine", reason: `the grader threw: ${message.slice(0, 120)}`, project, plan, ai, judge: null, grades: { engine: engineGrade, spec: specGrade } };
+  }
+  const grades = { engine: engineGrade, spec: specGrade };
+  if (!gradeAtLeast(specGrade as "pass" | "partial" | "fail", engineGrade as "pass" | "partial" | "fail")) {
+    return { served: "engine", reason: `spec grade ${specGrade} is below the engine's ${engineGrade}`, project, plan, ai, judge: null, grades };
+  }
+  const summary = judgeSummary(ai.compiled.project, ai.compiled.plan);
+  const verdict = await (opts.judge ?? judgeBuild)(prompt, summary);
+  if (verdict.usage) ai.usage = { ...ai.usage, ...verdict.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (verdict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (verdict.usage.completion_tokens ?? 0) };
+  if (verdict.usage) ai.costUsd += (verdict.usage.prompt_tokens ?? 0) * PRICE.input + (verdict.usage.completion_tokens ?? 0) * PRICE.output;
+  if (!verdict.real) return { served: "engine", reason: verdict.reason || "the judge said this is not the asked object", project, plan, ai, judge: verdict, grades };
+  return { served: "spec", reason: "the spec graded at least as high and the judge accepted it", project: ai.compiled.project, plan: ai.compiled.plan, ai, judge: verdict, grades };
 }
