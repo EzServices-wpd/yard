@@ -102,7 +102,7 @@ export function stockFromPrompt(prompt: string): PartsSpec["stock"] | null {
 
 /** A free-form box is allowed for these nouns. A coop, swing, rocket, or candle is not a box. */
 const BOX_LIKE = /\b(?:box(?:es)?|chest|bins?|crates?|cabinets?|cupboards?|bookcases?|bookshel(?:f|ves)|shelves|shelf|cubbies|cubby|organizers?|cadd(?:y|ies)|dressers?|nightstands?|sideboards?|credenzas?|hutches|hutch|vanit(?:y|ies)|wardrobes?|closets?|desks?|consoles?|planters?|sandbox|sand box|cold frames?|raised beds?|jewelry)\b/i;
-const OPEN_BOX = /\b(?:planters?|sandbox|sand box|cold frames?|raised beds?|\bbins?\b)\b/i;
+const OPEN_BOX = /\b(?:planters?|sandbox|sand box|cold frames?|raised beds?|\bbins?\b|organizers?|trays?|cadd(?:y|ies))\b/i;
 
 export function boxLikePrompt(prompt: string): boolean {
   return BOX_LIKE.test(prompt);
@@ -1062,9 +1062,101 @@ function alignBuyToCuts(plan: BuildPlan): BuildPlan {
   return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
 }
 
-const SHEET_MARGIN = 1.15;
+const KERF = 0.125;
 
 type SheetChoice = { id: string; name: string; area: number; cost: number; length: number; width: number };
+type PackPiece = { w: number; h: number };
+type PackBin = { id: string; L: number; W: number };
+
+function pieceOrients(w: number, h: number): [number, number][] {
+  if (Math.abs(w - h) < 0.01) return [[w, h]];
+  return [[w, h], [h, w]];
+}
+
+function pieceFitsSheet(w: number, h: number, L: number, W: number): boolean {
+  return pieceOrients(w, h).some(([a, b]) => a <= L + 1e-6 && b <= W + 1e-6);
+}
+
+/** Shelf packer. Kerf sits between cuts, and a part may rotate. Returns the bin id of each piece. */
+function packOnto(pieces: PackPiece[], bins: PackBin[]): string[] | null {
+  const state = bins.map((bin) => ({ ...bin, shelves: [] as { h: number; x: number }[], y: 0 }));
+  const order = pieces.map((piece, index) => ({ ...piece, index })).sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h);
+  const landed = new Array<string>(pieces.length);
+  const place = (bin: (typeof state)[number], w: number, h: number) => {
+    const options = pieceOrients(w, h).filter(([a, b]) => a <= bin.L + 1e-6 && b <= bin.W + 1e-6);
+    if (!options.length) return false;
+    for (const shelf of bin.shelves) {
+      for (const [a, b] of options) {
+        if (b > shelf.h + 1e-6) continue;
+        const next = shelf.x <= 1e-6 ? a : shelf.x + KERF + a;
+        if (next <= bin.L + 1e-6) {
+          shelf.x = next;
+          return true;
+        }
+      }
+    }
+    const ranked = [...options].sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+    for (const [a, b] of ranked) {
+      const y = bin.shelves.length === 0 ? 0 : bin.y + KERF;
+      if (y + b <= bin.W + 1e-6 && a <= bin.L + 1e-6) {
+        bin.shelves.push({ h: b, x: a });
+        bin.y = y + b;
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const piece of order) {
+    let placed = false;
+    for (const bin of state) {
+      if (!place(bin, piece.w, piece.h)) continue;
+      landed[piece.index] = bin.id;
+      placed = true;
+      break;
+    }
+    if (!placed) return null;
+  }
+  return landed;
+}
+
+/** How many sheets of this size the parts nest onto. Null when a part does not fit the sheet. */
+export function nestSheetCount(parts: [number, number][], length: number, width: number): number | null {
+  if (!parts.length) return 0;
+  const L = Math.max(length, width);
+  const W = Math.min(length, width);
+  const pieces = parts.map(([w, h]) => ({ w, h }));
+  if (pieces.some((piece) => !pieceFitsSheet(piece.w, piece.h, L, W))) return null;
+  for (let n = 1; n <= pieces.length; n++) {
+    if (packOnto(pieces, Array.from({ length: n }, () => ({ id: "sheet", L, W })))) return n;
+  }
+  return null;
+}
+
+/** Boards for these cut lengths, with a kerf between cuts on the same board. */
+export function nestBoardCount(lengths: number[], board: number): number {
+  let dedicated = 0;
+  const parts: number[] = [];
+  for (const length of lengths) {
+    if (!(length > 0)) continue;
+    if (length > board + 1e-6) dedicated += Math.ceil(length / board);
+    else parts.push(length);
+  }
+  parts.sort((a, b) => b - a);
+  const used: number[] = [];
+  for (const length of parts) {
+    let placed = false;
+    for (let i = 0; i < used.length; i++) {
+      const need = used[i] > 1e-6 ? KERF + length : length;
+      if (used[i] + need <= board + 1e-6) {
+        used[i] += need;
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) used.push(length);
+  }
+  return used.length + dedicated;
+}
 
 function sheetChoice(id: string): SheetChoice | null {
   const item = getCatalogItem(id);
@@ -1074,30 +1166,26 @@ function sheetChoice(id: string): SheetChoice | null {
   return { id, name: item.name, area: length * width, cost: item.unitCostUsd ?? 1e9, length, width };
 }
 
-/** Cheapest mix of the sheets that covers the cut area, and that every piece fits. */
-function cheapestSheets(need: number, pieces: [number, number][], options: SheetChoice[]): { id: string; qty: number }[] {
+/** Cheapest mix of sheet sizes that the parts actually nest onto. */
+function cheapestNest(pieces: PackPiece[], options: SheetChoice[]): { id: string; qty: number }[] | null {
   const ranked = [...options].filter((option) => option.area > 0).sort((a, b) => a.area - b.area).slice(0, 3);
-  if (!ranked.length || !(need > 0)) return [];
-  const best: { cost: number; lines: { id: string; qty: number }[] } = { cost: Number.POSITIVE_INFINITY, lines: [] };
-  const limits = ranked.map((option) => Math.min(8, Math.max(1, Math.ceil(need / option.area) + 1)));
+  if (!pieces.length || !ranked.length) return pieces.length ? null : [];
+  const dims = ranked.map((option) => ({ ...option, L: Math.max(option.length, option.width), W: Math.min(option.length, option.width) }));
+  if (pieces.some((piece) => !dims.some((option) => pieceFitsSheet(piece.w, piece.h, option.L, option.W)))) return null;
+  const limits = dims.map(() => Math.min(8, pieces.length));
+  const best: { cost: number; qty: number[] } = { cost: Number.POSITIVE_INFINITY, qty: [] };
   const walk = (index: number, qty: number[]) => {
-    if (index === ranked.length) {
-      let area = 0;
+    if (index === dims.length) {
+      const bins: PackBin[] = [];
       let cost = 0;
-      const lines: { id: string; qty: number }[] = [];
-      for (let i = 0; i < ranked.length; i++) {
-        if (!qty[i]) continue;
-        area += ranked[i].area * qty[i];
-        cost += ranked[i].cost * qty[i];
-        lines.push({ id: ranked[i].id, qty: qty[i] });
+      for (let i = 0; i < dims.length; i++) {
+        for (let n = 0; n < qty[i]; n++) bins.push({ id: dims[i].id, L: dims[i].L, W: dims[i].W });
+        cost += dims[i].cost * qty[i];
       }
-      if (area + 0.5 < need) return;
-      const covered = pieces.every(([length, width]) => ranked.some((option, i) => qty[i] > 0 && sheetFits(length, width, option.length, option.width)));
-      if (!covered) return;
-      if (cost < best.cost - 0.01) {
-        best.cost = cost;
-        best.lines = lines;
-      }
+      if (!bins.length || cost >= best.cost - 0.01) return;
+      if (!packOnto(pieces, bins)) return;
+      best.cost = cost;
+      best.qty = [...qty];
       return;
     }
     for (let n = 0; n <= limits[index]; n++) {
@@ -1105,13 +1193,44 @@ function cheapestSheets(need: number, pieces: [number, number][], options: Sheet
       walk(index + 1, qty);
     }
   };
-  walk(0, ranked.map(() => 0));
-  return best.lines;
+  walk(0, dims.map(() => 0));
+  if (!Number.isFinite(best.cost)) return null;
+  return dims.map((option, index) => ({ id: option.id, qty: best.qty[index] ?? 0 })).filter((line) => line.qty > 0);
+}
+
+/** One Buy row per catalog id, priced at that item's catalog unit price. */
+export function mergePricedBuy(bom: BuildPlan["bom"]): BuildPlan["bom"] {
+  const out: BuildPlan["bom"] = [];
+  const at = new Map<string, number>();
+  for (const line of bom) {
+    const id = line.catalogId;
+    if (!id || !getCatalogItem(id)) {
+      out.push({ ...line });
+      continue;
+    }
+    const prev = at.get(id);
+    if (prev == null) {
+      at.set(id, out.length);
+      out.push({ ...line });
+      continue;
+    }
+    const kept = { ...out[prev], quantity: out[prev].quantity + line.quantity };
+    if (!(kept.offers ?? []).some((offer) => offer.href) && (line.offers ?? []).some((offer) => offer.href)) kept.offers = line.offers;
+    out[prev] = kept;
+  }
+  return out.map((line) => {
+    if (!line.catalogId) return line;
+    const item = getCatalogItem(line.catalogId);
+    if (!item || item.unitCostUsd == null) return line;
+    const quantity = Math.max(1, line.quantity);
+    const unit = item.formFactor === "sheet" ? (quantity === 1 ? "sheet" : "sheets") : item.formFactor === "board" ? (quantity === 1 ? "board" : "boards") : line.unit;
+    return { ...line, name: item.name, quantity, unit, estimatedCost: Math.round(item.unitCostUsd * quantity * 100) / 100 };
+  });
 }
 
 /**
- * Buy enough sheet and board stock for the cuts, with layout margin.
- * One project panel is not a 4x8's worth of shelves. A piece that does not fit a panel forces a sheet it fits.
+ * Buy the cheapest sheets the cuts nest onto, and enough boards for a 1D nest.
+ * Area is not a layout: two dividers can sum to one panel and still not fit on it.
  */
 export function coverCuts(plan: BuildPlan): BuildPlan {
   let bom = plan.bom.map((line) => ({ ...line }));
@@ -1152,96 +1271,133 @@ export function coverCuts(plan: BuildPlan): BuildPlan {
       searchQuery: item.searchQuery,
     });
   };
+  const replace = new Map<number, BuildPlan["cutList"]>();
+  const instancesOf = (indexes: number[]) => {
+    const pieces: (PackPiece & { cutIndex: number })[] = [];
+    for (const index of indexes) {
+      const cut = cutList[index];
+      const n = Math.max(1, cut.quantity);
+      for (let i = 0; i < n; i++) pieces.push({ w: cut.lengthIn, h: cut.widthIn, cutIndex: index });
+    }
+    return pieces;
+  };
+  const assign = (indexes: number[], lines: { id: string; qty: number }[]) => {
+    const pieces = instancesOf(indexes);
+    const bins: PackBin[] = [];
+    for (const line of lines) {
+      const option = sheetChoice(line.id);
+      if (!option) continue;
+      const L = Math.max(option.length, option.width);
+      const W = Math.min(option.length, option.width);
+      for (let n = 0; n < line.qty; n++) bins.push({ id: line.id, L, W });
+    }
+    const landed = packOnto(pieces, bins);
+    if (!landed) return false;
+    const grouped = new Map<number, Map<string, number>>();
+    pieces.forEach((piece, index) => {
+      const id = landed[index];
+      const counts = grouped.get(piece.cutIndex) ?? new Map<string, number>();
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      grouped.set(piece.cutIndex, counts);
+    });
+    for (const [index, counts] of grouped) {
+      const cut = cutList[index];
+      const prev = cutStockId(cut);
+      const next: BuildPlan["cutList"] = [];
+      for (const [id, qty] of counts) {
+        const item = getCatalogItem(id);
+        next.push({ ...cut, quantity: qty, id: cut.id.replace(prev, id), material: item?.name ?? cut.material });
+      }
+      replace.set(index, next);
+    }
+    return true;
+  };
   for (const row of ply.values()) {
     const options = (row.exterior
       ? ["plywood-exterior-3-4-2x4", "plywood-exterior-3-4-4x8"]
       : PLY_IDS.filter((id) => !id.includes("exterior"))
     ).map(sheetChoice).filter((option): option is SheetChoice => !!option && Math.abs((getCatalogItem(option.id)?.dims.thickness ?? -1) - row.thick) <= 0.08);
-    const pieces = row.cuts.map((index) => [cutList[index].lengthIn, cutList[index].widthIn] as [number, number]);
-    const area = row.cuts.reduce((sum, index) => sum + cutList[index].lengthIn * cutList[index].widthIn * Math.max(1, cutList[index].quantity), 0);
-    const lines = cheapestSheets(area * SHEET_MARGIN, pieces, options);
-    if (!lines.length) continue;
-    const choices = lines.map((line) => sheetChoice(line.id)).filter((option): option is SheetChoice => !!option).sort((a, b) => a.area - b.area);
-    const used = new Map<string, number>();
-    for (const index of row.cuts) {
-      const cut = cutList[index];
-      const fit = choices.find((option) => sheetFits(cut.lengthIn, cut.widthIn, option.length, option.width)) ?? choices[choices.length - 1];
-      if (!fit) continue;
-      const prev = cutStockId(cut);
-      cutList[index] = { ...cut, id: cut.id.replace(prev, fit.id), material: fit.name };
-      used.set(fit.id, (used.get(fit.id) ?? 0) + cut.lengthIn * cut.widthIn * Math.max(1, cut.quantity));
-    }
+    const pieces = instancesOf(row.cuts);
+    const lines = cheapestNest(pieces, options);
+    if (!lines?.length || !assign(row.cuts, lines)) continue;
     dropSheet((id) => {
       const item = getCatalogItem(id);
       return !!item && id.startsWith("plywood-") && id.includes("exterior") === row.exterior && Math.abs((item.dims.thickness ?? 0) - row.thick) <= 0.08;
     });
-    for (const [id, cutArea] of used) {
-      const option = sheetChoice(id);
-      if (!option || !(option.area > 0)) continue;
-      addSheet(id, Math.max(1, Math.ceil((cutArea * SHEET_MARGIN) / option.area)));
-    }
+    for (const line of lines) addSheet(line.id, line.qty);
   }
   for (const [id, indexes] of other) {
     const option = sheetChoice(id);
-    if (!option || !(option.area > 0)) continue;
-    const area = indexes.reduce((sum, index) => sum + cutList[index].lengthIn * cutList[index].widthIn * Math.max(1, cutList[index].quantity), 0);
-    const qty = Math.max(1, Math.ceil((area * SHEET_MARGIN) / option.area));
+    if (!option) continue;
+    const parts = instancesOf(indexes).map((piece) => [piece.w, piece.h] as [number, number]);
+    const qty = nestSheetCount(parts, option.length, option.width);
+    if (qty == null) continue;
+    if (!assign(indexes, [{ id, qty }])) continue;
     dropSheet((lineId) => lineId === id);
     addSheet(id, qty);
   }
-  const lumber = new Map<string, number>();
+  cutList = cutList.flatMap((cut, index) => replace.get(index) ?? [cut]);
+  const lumber = new Map<string, number[]>();
   for (const cut of cutList) {
     const id = cutStockId(cut);
     const item = getCatalogItem(id);
     if (!item || item.formFactor !== "board" || !id.startsWith("lumber-")) continue;
-    lumber.set(id, (lumber.get(id) ?? 0) + cut.lengthIn * Math.max(1, cut.quantity));
+    const lengths = lumber.get(id) ?? [];
+    for (let i = 0; i < Math.max(1, cut.quantity); i++) lengths.push(cut.lengthIn);
+    lumber.set(id, lengths);
   }
-  for (const [id, length] of lumber) {
+  for (const [id, lengths] of lumber) {
     const item = getCatalogItem(id);
     const board = item?.dims.length ?? 96;
-    const need = length * SHEET_MARGIN;
+    const qty = Math.max(1, nestBoardCount(lengths, board));
     const line = bom.find((row) => row.catalogId === id);
-    const have = (line?.quantity ?? 0) * board;
-    const qty = Math.max(1, Math.ceil(need / board));
     if (!line) {
       bom.push({ name: item?.name ?? id, catalogId: id, quantity: qty, unit: qty === 1 ? "board" : "boards", estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * qty : undefined, searchQuery: item?.searchQuery });
-    } else if (have + 1 < need) {
+    } else if (line.quantity < qty) {
       line.quantity = qty;
-      line.estimatedCost = item?.unitCostUsd != null ? item.unitCostUsd * qty : line.estimatedCost;
       line.unit = qty === 1 ? "board" : "boards";
     }
   }
-  return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
+  const priced = mergePricedBuy(bom);
+  return { ...plan, bom: priced, cutList, totals: { ...plan.totals, estCostUsd: price(priced) } };
 }
 
-/** The Buy lists every cut stock, with enough length or area for a layout margin. */
+/** The Buy lists every cut stock, with enough sheets or boards for the nest. */
 export function buyShortfall(plan: BuildPlan): string | null {
-  const cuts = new Map<string, { area: number; length: number; name: string }>();
+  const sheets = new Map<string, [number, number][]>();
+  const boards = new Map<string, { lengths: number[]; name: string }>();
   for (const cut of plan.cutList) {
     if (/foot|glide/i.test(cut.name)) continue;
     const id = cutStockId(cut);
     const item = getCatalogItem(id);
-    if (!item || (item.formFactor !== "sheet" && item.formFactor !== "board")) continue;
-    const row = cuts.get(id) ?? { area: 0, length: 0, name: cut.name };
-    const qty = Math.max(1, cut.quantity);
-    row.area += cut.lengthIn * cut.widthIn * qty;
-    row.length += cut.lengthIn * qty;
-    cuts.set(id, row);
+    if (!item) continue;
+    const n = Math.max(1, cut.quantity);
+    if (item.formFactor === "sheet") {
+      const parts = sheets.get(id) ?? [];
+      for (let i = 0; i < n; i++) parts.push([cut.lengthIn, cut.widthIn]);
+      sheets.set(id, parts);
+    } else if (item.formFactor === "board" && id.startsWith("lumber-")) {
+      const row = boards.get(id) ?? { lengths: [], name: cut.name };
+      for (let i = 0; i < n; i++) row.lengths.push(cut.lengthIn);
+      boards.set(id, row);
+    }
   }
-  for (const [id, row] of cuts) {
+  const boughtOf = (id: string) => plan.bom.filter((line) => line.catalogId === id).reduce((sum, line) => sum + Math.max(0, line.quantity), 0);
+  for (const [id, parts] of sheets) {
     const item = getCatalogItem(id);
     if (!item) continue;
-    const bought = plan.bom.filter((line) => line.catalogId === id).reduce((sum, line) => sum + Math.max(0, line.quantity), 0);
-    if (item.formFactor === "sheet") {
-      const face = (item.dims.length ?? 0) * (item.dims.width ?? 0);
-      const have = bought * face;
-      if (bought < 1) return `the Buy omits ${item.name}`;
-      if (have + 1 < row.area * SHEET_MARGIN) return `${item.name} Buy is short of the cuts`;
-    } else if (id.startsWith("lumber-")) {
-      const have = bought * (item.dims.length ?? 96);
-      if (bought < 1) return `the Buy omits ${item.name}`;
-      if (have + 1 < row.length * SHEET_MARGIN) return `${row.name} Buy is short of the cuts`;
-    }
+    const need = nestSheetCount(parts, item.dims.length ?? 0, item.dims.width ?? 0);
+    const bought = boughtOf(id);
+    if (bought < 1) return `the Buy omits ${item.name}`;
+    if (need == null || bought < need) return `${item.name} Buy is short of the nest`;
+  }
+  for (const [id, row] of boards) {
+    const item = getCatalogItem(id);
+    if (!item) continue;
+    const need = nestBoardCount(row.lengths, item.dims.length ?? 96);
+    const bought = boughtOf(id);
+    if (bought < 1) return `the Buy omits ${item.name}`;
+    if (bought < need) return `${row.name} Buy is short of the nest`;
   }
   return null;
 }

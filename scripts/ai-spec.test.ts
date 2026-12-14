@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
+import { accessCover, catalogPriceGap, checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, mergePricedBuy, nestBoardCount, nestSheetCount, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, STRICT_JUDGE_SYSTEM, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -475,7 +475,7 @@ describe("building moves", () => {
     for (const prompt of ["dog house", "chicken coop", "chicken tractor", "playhouse", "birdhouse"]) {
       declinedMove(prompt, { width: 24, height: 24, depth: 18 }, shelter);
     }
-    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const frame = declinedMove("cold frame", { width: 36, height: 18, depth: 24 }, /cold frame is not an honest class/);
     const names = frame.project.panels.map((panel) => panel.name).join(" ");
     assert.equal(frame.project.panels.some((panel) => /floor|bottom/i.test(panel.name)), false);
     assert.match(names, /Front wall/);
@@ -626,7 +626,7 @@ describe("building moves", () => {
     const pergola = builtMove("pergola 10 by 12", { width: 96, height: 96, depth: 72 });
     assert.ok(Math.abs(pergola.project.overall.width - 120) < 2);
     assert.ok(Math.abs(pergola.project.overall.depth - 144) < 2);
-    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const frame = declinedMove("cold frame", { width: 36, height: 18, depth: 24 }, /cold frame is not an honest class/);
     const acrylic = frame.plan.bom.find((line) => /polycarbonate/i.test(line.catalogId ?? ""));
     assert.equal(acrylic?.catalogId, "polycarbonate-sheet-48x96");
     assert.match(acrylic?.name ?? "", /polycarbonate/i);
@@ -892,7 +892,7 @@ describe("building moves", () => {
     }
     const island = applyFootprint(specOf({ title: "Piece", template: "custom", size: { width: 48, height: 36, depth: 48 } }), "kitchen island");
     assert.ok(island.size.depth <= 30);
-    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const frame = declinedMove("cold frame", { width: 36, height: 18, depth: 24 }, /cold frame is not an honest class/);
     const lid = frame.project.panels.find((panel) => panel.name === "Lid");
     assert.ok(lid && lid.blank && lid.blank.thicknessIn >= 0.12 && lid.blank.thicknessIn <= 0.26);
     assert.match(lid?.materialId ?? "", /polycarbonate/);
@@ -937,7 +937,7 @@ describe("building moves", () => {
     for (const prompt of ["Barn Birdhouse", "barn birdhouse"]) {
       declinedMove(prompt, { width: 10, height: 14, depth: 8 }, /shelter needs a pitched roof/);
     }
-    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const frame = declinedMove("cold frame", { width: 36, height: 18, depth: 24 }, /cold frame is not an honest class/);
     const front = frame.project.panels.find((panel) => panel.name === "Front wall");
     const back = frame.project.panels.find((panel) => panel.name === "Back wall");
     assert.ok(front && back && front.size.height + 3 < back.size.height);
@@ -1041,6 +1041,40 @@ describe("building moves", () => {
     assert.equal(buyShortfall(covered), null);
     const sheets = covered.bom.filter((line) => /^plywood-3-4-4x(?:8|10)$/.test(line.catalogId ?? ""));
     assert.ok(sheets.reduce((sum, line) => sum + line.quantity, 0) >= 2);
+    assert.equal(nestSheetCount([[32, 18], [32, 18]], 48, 24), 2);
+    assert.equal(nestSheetCount([[32, 18], [32, 18]], 96, 48), 1);
+    assert.equal(nestBoardCount([48, 48], 96), 2);
+    assert.equal(nestBoardCount([40, 40], 96), 1);
+    const tight = {
+      bom: [{ name: "panel", catalogId: "plywood-3-4-2x4", quantity: 1, estimatedCost: 24 }],
+      cutList: [
+        { id: "plywood-3-4-2x4|back", name: "Back", lengthIn: 24, widthIn: 16, thicknessIn: 0.75, quantity: 2, material: "panel" },
+        { id: "plywood-3-4-2x4|side", name: "Side", lengthIn: 16, widthIn: 4, thicknessIn: 0.75, quantity: 3, material: "panel" },
+      ],
+      instructions: [],
+      totals: { estCostUsd: 24, pieces: 5 },
+    } as never;
+    assert.match(buyShortfall(tight) ?? "", /short|omits/);
+    const nested = coverCuts(tight);
+    assert.equal(buyShortfall(nested), null);
+    const panels = nested.bom.filter((line) => line.catalogId === "plywood-3-4-2x4");
+    assert.equal(panels.length, 1);
+    assert.ok((panels[0]?.quantity ?? 0) >= 2);
+    const doubled = [
+      { name: '23/32" BC exterior plywood 2×4', catalogId: "plywood-exterior-3-4-2x4", quantity: 1, estimatedCost: 26 },
+      { name: '23/32" BC exterior plywood 2×4', catalogId: "plywood-exterior-3-4-2x4", quantity: 1, estimatedCost: 3.95 },
+    ];
+    assert.match(catalogPriceGap({ bom: doubled, cutList: [], instructions: [] } as never) ?? "", /listed twice|priced at/);
+    const merged = mergePricedBuy(doubled);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0]?.quantity, 2);
+    assert.equal(merged[0]?.estimatedCost, 52);
+    assert.equal(catalogPriceGap({ bom: merged, cutList: [], instructions: [] } as never), null);
+    const organizer = builtMove("desk organizer", { width: 12, height: 4, depth: 8 });
+    assert.equal(organizer.project.panels.some((panel) => panel.name === "Top"), false);
+    assert.equal(accessCover("desk organizer", organizer.project), null);
+    const closed = accessCover("desk organizer", { ...organizer.project, panels: [...organizer.project.panels, { name: "Top", position: { x: 0, y: 3.25, z: 0 }, size: { width: 12, height: 0.75, depth: 8 } }] } as never);
+    assert.match(closed ?? "", /Top covers the open top/);
     assert.equal(hasDefinedStructure("bookcase"), true);
     assert.equal(hasDefinedStructure("plant mister"), false);
     assert.match(STRICT_JUDGE_SYSTEM, /experienced woodworker/);

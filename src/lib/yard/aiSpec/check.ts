@@ -357,6 +357,37 @@ function planed(a: number, b: number): boolean {
   return Math.abs(a - b) <= 0.08;
 }
 
+/** Two rows for one catalog id, or a unit price that is not that item's catalog price. */
+export function catalogPriceGap(plan: BuildPlan): string | null {
+  const seen = new Set<string>();
+  for (const line of plan.bom) {
+    if (!line.catalogId) continue;
+    const item = getCatalogItem(line.catalogId);
+    if (!item || item.unitCostUsd == null) continue;
+    if (seen.has(line.catalogId)) return `${item.name} is listed twice on the Buy`;
+    seen.add(line.catalogId);
+    const unit = (line.estimatedCost ?? -1) / Math.max(1, line.quantity);
+    if (Math.abs(unit - item.unitCostUsd) > 0.02) return `${item.name} is priced at $${unit.toFixed(2)}, not the catalog $${item.unitCostUsd.toFixed(2)}`;
+  }
+  return null;
+}
+
+/** Desk organizers, trays, planters, caddies, and bins are open. A panel across that face closes them. */
+export function accessCover(prompt: string, project: YardProject): string | null {
+  if (!/\b(?:organizers?|trays?|planters?|cadd(?:y|ies)|bins?)\b/i.test(prompt) || /laundry|sorter/i.test(prompt)) return null;
+  const width = project.overall.width;
+  const depth = project.overall.depth;
+  const height = project.overall.height;
+  const panel = project.panels.find((item) => {
+    if (/\b(?:leg|post|cleat|peg|hook|rail|divider|shelf)\b/i.test(item.name)) return false;
+    const spans = item.size.width >= width * 0.8 && item.size.depth >= depth * 0.8 && item.size.height <= 1.25;
+    const atTop = item.position.y + item.size.height >= height - 1.25;
+    const named = /\b(?:top|lid|cover)\b/i.test(item.name);
+    return spans && (atTop || named);
+  });
+  return panel ? `${panel.name} covers the open top` : null;
+}
+
 /** Thickness, outdoor sheet, splices, hardware, small-sheet Buy, and axis honesty. A miss is a repair or the engine. */
 export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
   const gaps: string[] = [];
@@ -436,6 +467,10 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
   if (waste) gaps.push(waste);
   const short = buyShortfall(plan);
   if (short) gaps.push(short);
+  const priced = catalogPriceGap(plan);
+  if (priced) gaps.push(priced);
+  const covered = accessCover(prompt, project);
+  if (covered) gaps.push(covered);
   const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
   if (!hasLid && plan.bom.some((line) => /piano hinge|lid stay/i.test(line.name))) gaps.push("lid hardware was bought for an object with no lid");
   const sizes = typedSizes(prompt);
@@ -531,6 +566,7 @@ export function structuralGaps(prompt: string, project: YardProject, plan: Build
     gaps.push("decline to the engine: a shelter needs a pitched roof and walls that close above the opening");
   }
   if (/cornhole/i.test(prompt)) gaps.push("decline to the engine: cornhole is not an honest class yet");
+  if (/cold frame/i.test(prompt)) gaps.push("decline to the engine: a cold frame is not an honest class yet");
   if (/\bbanquette\b/i.test(prompt)) {
     const seat = project.panels.find((panel) => /\b(?:seat|top)\b/i.test(panel.name));
     const height = seat ? seat.position.y + seat.size.height : 0;
