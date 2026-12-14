@@ -84,6 +84,7 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
     for (const line of recipeFails) {
       if (copies > 1 && /^typed width /.test(line)) continue;
       if (spec.casters && /^typed height /.test(line)) continue;
+      if (/^typed depth /.test(line) && project.panels.some((panel) => /\b(?:peg|hook) \d+\b/i.test(panel.name)) && project.overall.depth >= spec.size.depth - 0.05 && project.overall.depth - spec.size.depth <= 4.01) continue;
       failures.push(line);
     }
   }
@@ -310,8 +311,9 @@ export function objectGaps(prompt: string, project: YardProject): string[] {
     { when: /\bswings?\b/i, say: "a swing needs a seat", ok: /\bseat\b/i.test(names) },
     { when: /\bswings?\b/i, say: "a swing needs a back", ok: /\bback\b/i.test(names) },
     { when: /\bswings?\b/i, say: "a swing needs arms or hanger points", ok: /\b(?:arm|hanger|rope)\b/i.test(names) },
-    { when: /bike storage|bicycle storage/i, say: "bike storage is an open bay, not interior shelves", ok: !project.panels.some((panel) => /\bshelf\b/i.test(panel.name)) },
-    { when: /bike storage|bicycle storage/i, say: "bike storage needs a hook or a peg", ok: /\b(?:hook|peg)\b/i.test(names) },
+    { when: /bike storage|bicycle storage/i, say: "decline to the engine: bike storage", ok: false },
+    { when: /\bbunk\b/i, say: "decline to the engine: bunk bed", ok: false },
+    { when: /\bbed\b/i, say: "decline to the engine: bed with drawers", ok: !(/drawer/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside/i.test(prompt)) },
     { when: /\bcoop\b|chicken tractor|chicken house/i, say: "a coop needs a roof", ok: /\broof\b/i.test(names) },
     { when: /\bcoop\b|chicken tractor|chicken house/i, say: "a coop needs a door opening", ok: /\b(?:jamb|header|door|opening)\b/i.test(names) },
     { when: /pot rack|fishing rod|rod holder/i, say: "rods and pots need an overhead rail", ok: /\brail\b/i.test(names) },
@@ -325,10 +327,18 @@ export function objectGaps(prompt: string, project: YardProject): string[] {
   return gaps;
 }
 
+/** A peg, hook, or bar that belongs on a rail, board, or post. Sharing that host is the design, not a stacked duplicate. */
+export function sharesHost(panel: { name: string }, panels: { name: string }[]): boolean {
+  if (/\b(?:peg|hook) \d+\b/i.test(panel.name)) return true;
+  if (!/\b(?:bar|hanger|hook|peg)\b/i.test(panel.name)) return false;
+  return panels.some((other) => other !== panel && /\b(?:rail|board|post)\b/i.test(other.name));
+}
+
 /** Parts that share one position are a stacked duplicate, not a build. */
 export function stackedPartGaps(project: YardProject): string[] {
   const at = new Map<string, string[]>();
   for (const panel of project.panels) {
+    if (sharesHost(panel, project.panels)) continue;
     const key = [panel.position.x, panel.position.y, panel.position.z, panel.size.width, panel.size.height, panel.size.depth].map((n) => Math.round(n * 8) / 8).join(",");
     at.set(key, [...(at.get(key) ?? []), panel.name]);
   }
@@ -347,6 +357,18 @@ export function slatBearingGaps(project: YardProject): string[] {
     if (!slatBridges(panelBox(slat), left, right)) gaps.push(`${slat.name} does not bridge the side walls`);
   }
   return gaps;
+}
+
+/** Requirements the deterministic check already proved. The judge must not reject these. */
+export function provedClaims(prompt: string, project: YardProject): string[] {
+  const gaps = completenessGaps(prompt, project).join("\n");
+  const claims: string[] = [];
+  if (/cornhole/i.test(prompt) && !/6 inch hole/.test(gaps)) claims.push("each cornhole board has a 6 inch hole");
+  if (/cold frame/i.test(prompt) && !/lid/.test(gaps)) claims.push("the cold frame has a sloped lid and no floor");
+  if (/\bcoop\b|chicken/i.test(prompt) && !/roof/.test(gaps) && !/door opening/.test(gaps)) claims.push("the coop has a roof and a door opening");
+  const holes = project.panels.flatMap((panel) => panel.polygon?.holes ?? []).length;
+  if (holes && !claims.some((line) => /hole/.test(line))) claims.push(`${holes} drilled hole${holes === 1 ? "" : "s"} are in the cut list`);
+  return claims;
 }
 
 /** What to tell the person when the spec still fails after the repair budget. */

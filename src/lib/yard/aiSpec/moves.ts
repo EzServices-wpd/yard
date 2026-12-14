@@ -28,7 +28,6 @@ export type Move =
   | "counter"
   | "sorter"
   | "swing"
-  | "bike"
   | "peg-rail";
 
 const SHAPED = /\b(?:rockets?|launchers?|marshmallow|ferris|eiffel|taj mahal|roller coasters?|candles?|napkins?|catapults?|beehives?|bee hives?)\b/i;
@@ -44,7 +43,6 @@ export function moveOf(prompt: string): Move | null {
   if (/lemonade stand|counter stand/.test(p)) return "counter";
   if (/laundry/.test(p)) return "sorter";
   if (/\bswings?\b/.test(p)) return "swing";
-  if (/bike storage|bicycle storage/.test(p)) return "bike";
   if (/pot rack|fishing rod|rod holder|coat peg/.test(p)) return "peg-rail";
   if (/beehive|bee hive|hive body/.test(p)) return "hive";
   if (/birdhouse|dog ?house|chicken coop|\bcoop\b|chicken tractor|playhouse/.test(p)) return "gable";
@@ -505,26 +503,6 @@ function swing(spec: PartsSpec): Recipe {
   return shell(spec, parts, ["seat", "back", "hanger"]);
 }
 
-function bikeBay(spec: PartsSpec): Recipe {
-  const size = spec.size;
-  const { width: W, height: H, depth: D } = size;
-  const T = moveSection(SKIN).thick;
-  const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
-  const pegs = 2;
-  const parts: RecipePart[] = [
-    { role: "side", name: "Left side", kind: "panel", stock: SKIN, box: s(0, 0, 0, T, H, D) },
-    { role: "side", name: "Right side", kind: "panel", stock: SKIN, box: s(W - T, 0, 0, T, H, D) },
-    { role: "back", name: "Back", kind: "panel", stock: SKIN, box: s(T, 0, 0, W - 2 * T, H, T), on: ["Left side", "Right side"] },
-    { role: "floor", name: "Floor", kind: "panel", stock: SKIN, box: s(T, 0, T, W - 2 * T, T, D - T), on: ["Left side", "Right side"] },
-    { role: "rail", name: "Peg rail", kind: "panel", stock: "lumber-1x4-8", box: s(T, H * 0.55, T, W - 2 * T, 1.5, 0.75), on: ["Left side", "Right side"] },
-  ];
-  for (let i = 0; i < pegs; i++) {
-    const x = T + ((i + 0.5) * (W - 2 * T)) / pegs;
-    parts.push({ role: "peg", name: `Peg ${i + 1}`, kind: "panel", stock: "lumber-1x2-8", box: s(x, H * 0.55 - 2, T, 0.75, 2, 0.75), on: ["Peg rail"] });
-  }
-  return shell(spec, parts, ["side", "rail", "peg"], { notes: ["An open bay. Hooks on a rail, no interior shelves."] });
-}
-
 function pegRail(spec: PartsSpec, prompt: string): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
@@ -623,7 +601,6 @@ export function moveRecipe(spec: PartsSpec, prompt: string): Recipe | null {
     case "counter": return counterStand(spec);
     case "sorter": return sorter(spec, prompt);
     case "swing": return swing(spec);
-    case "bike": return bikeBay(spec);
     case "peg-rail": return pegRail(spec, prompt);
     default: return null;
   }

@@ -10,7 +10,7 @@ import { parseModelJson } from "../parseJson";
 import { generateFromPrompt } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
-import { checkCompiled, cannotBuild, confidentlyCovered, typedFeatureGaps, type SpecCheck } from "./check";
+import { checkCompiled, cannotBuild, confidentlyCovered, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, type Compiled } from "./compile";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal, type Demands } from "./grade";
 import { judgeHints, shapedNoun } from "./moves";
@@ -166,7 +166,7 @@ export async function xaiComplete(messages: { role: "system" | "user"; content: 
  * still fails, returns an honest "can't build" line and no project. The hybrid
  * then serves today's engine.
  */
-export async function planWithAi(prompt: string, opts: { complete?: Completer; budgetUsd?: number; spentUsd?: number; timeoutMs?: number } = {}): Promise<PlanResult> {
+export async function planWithAi(prompt: string, opts: { complete?: Completer; budgetUsd?: number; spentUsd?: number; timeoutMs?: number; retryTimeout?: boolean } = {}): Promise<PlanResult> {
   const started = Date.now();
   const complete = opts.complete;
   if (!complete && process.env.YARD_AI_SPEC !== "1") {
@@ -224,8 +224,12 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
       { role: "system" as const, content: SYSTEM },
       { role: "user" as const, content: failures.length ? repairTurn(prompt, previous, failures) : prompt },
     ];
-    const reply = await ask(messages);
+    let reply = await ask(messages);
     calls += 1;
+    if (!reply.ok && opts.retryTimeout && /timeout/i.test(reply.error ?? "")) {
+      reply = await ask(messages);
+      calls += 1;
+    }
     if (!reply.ok) {
       const stopped = reply.status === 401 || reply.status === 402 || /not available/i.test(reply.error);
       return {
@@ -272,11 +276,39 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
       };
     }
     const compiled = compilePartsSpec(spec, prompt);
+    if (!compiled.ok && compiled.error.startsWith("decline to the engine")) {
+      return {
+        ok: false,
+        declined: true,
+        message: compiled.error,
+        spec,
+        repairs: Math.max(0, calls - 1),
+        failures: [compiled.error],
+        usage,
+        costUsd: costUsd(usage),
+        latencyMs: Date.now() - started,
+        calls,
+      };
+    }
     if (!compiled.ok) {
       failures = [compiled.error];
       continue;
     }
     const check = checkCompiled(compiled.spec, compiled, prompt);
+    if (check.failures.some((line) => line.startsWith("decline to the engine"))) {
+      return {
+        ok: false,
+        declined: true,
+        message: check.failures.find((line) => line.startsWith("decline to the engine")) ?? "decline to the engine",
+        spec,
+        repairs: Math.max(0, calls - 1),
+        failures: check.failures,
+        usage,
+        costUsd: costUsd(usage),
+        latencyMs: Date.now() - started,
+        calls,
+      };
+    }
     if (!check.failures.length && confidentlyCovered(spec, check, prompt, compiled.project)) {
       return {
         ok: true,
@@ -328,6 +360,7 @@ export const JUDGE_SYSTEM = [
   "real is true when the parts are that object and every typed feature is present: casters or rolling, a pair or a set of N, drawer and door counts, the wood species, a vise, a corner, an open top.",
   "A hive body is four walls with the top and the bottom open, not a stack of frames. A cold frame has no floor and a sloped lid. A banquette has a back.",
   "Ignore joinery you cannot see in the cut list. Dovetails are not a reason to reject.",
+  "Requirements listed under Proved are already satisfied. Do not reject because one of them is missing. Holes, cutouts, and hardware in the summary count.",
   "real is false when the plan is a closed box standing in for a shaped object (a rocket, launcher, candle holder, napkin holder, or ferris wheel). A slab of 2x4s is not a bunk bed. A solid roof is not a pergola.",
 ].join(" ");
 const JUDGE = JUDGE_SYSTEM;
@@ -349,7 +382,7 @@ export function judgeMustHaves(prompt: string): string {
   return bits.length ? `Must have: ${bits.join(", ")}.` : "";
 }
 
-export function judgeSummary(project: YardProject, plan: BuildPlan): string {
+export function judgeSummary(project: YardProject, plan: BuildPlan, prompt = ""): string {
   const count = (re: RegExp) => project.panels.filter((panel) => re.test(panel.name)).length;
   const counts = [
     `roofs ${count(/\broof\b/i)}`,
@@ -360,12 +393,19 @@ export function judgeSummary(project: YardProject, plan: BuildPlan): string {
     `dividers ${count(/\bdivider\b/i)}`,
   ].join(", ");
   const round = (n: number) => Math.round(n * 10) / 10;
-  const parts = project.panels.map((panel) => `${panel.name} @ ${round(panel.position.x)},${round(panel.position.y)},${round(panel.position.z)} ${round(panel.size.width)}x${round(panel.size.height)}x${round(panel.size.depth)}`).join("\n");
+  const parts = project.panels.map((panel) => {
+    const holes = (panel.polygon?.holes ?? []).map((hole) => `${round(hole.r * 2)}in hole`);
+    const drilled = panel.cutNote && /drill|hole|cutout/i.test(panel.cutNote) ? [panel.cutNote] : [];
+    const marks = [...holes, ...drilled];
+    return `${panel.name} @ ${round(panel.position.x)},${round(panel.position.y)},${round(panel.position.z)} ${round(panel.size.width)}x${round(panel.size.height)}x${round(panel.size.depth)}${marks.length ? ` (${marks.join("; ")})` : ""}`;
+  }).join("\n");
   const frontTop = Math.max(0, ...project.panels.filter((panel) => /\bfront\b/i.test(panel.name)).map((panel) => panel.position.y + panel.size.height));
   const backTop = Math.max(0, ...project.panels.filter((panel) => /\bback\b/i.test(panel.name)).map((panel) => panel.position.y + panel.size.height));
   const slope = frontTop > 0 && backTop > 0 ? `Front top ${round(frontTop)} in. Back top ${round(backTop)} in.` : "";
+  const hardware = plan.bom.filter((line) => /hinge|screw|caster|bolt|hook|peg|stay|latch|nail/i.test(line.name)).map((line) => `${line.quantity} ${line.name}`).join("; ");
+  const proved = prompt ? provedClaims(prompt, project) : [];
   const buy = plan.bom.slice(0, 12).map((line) => `${line.quantity} ${line.name}`).join("; ");
-  return [`Name: ${project.name}`, `Counts: ${counts}`, slope, `Parts:\n${parts}`, `Buy: ${buy}`].filter(Boolean).join("\n");
+  return [`Name: ${project.name}`, `Counts: ${counts}`, slope, proved.length ? `Proved: ${proved.join("; ")}.` : "", hardware ? `Hardware: ${hardware}` : "", `Parts:\n${parts}`, `Buy: ${buy}`].filter(Boolean).join("\n");
 }
 
 export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
@@ -400,6 +440,8 @@ export async function planHybrid(prompt: string, opts: {
   spentUsd?: number;
   judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
   timeoutMs?: number;
+  /** The gate retries one timeout. Production serves the engine on the first timeout. */
+  retryTimeout?: boolean;
   /** Corpus demands from the eval gate. When set, the serve guard grades with these, not a fresh typed-word read. */
   demands?: Demands;
   demandsFrom?: string;
@@ -446,7 +488,7 @@ export async function planHybrid(prompt: string, opts: {
   if (!gradeAtLeast(specGrade as "pass" | "partial" | "fail", engineGrade as "pass" | "partial" | "fail")) {
     return { served: "engine", reason: `spec grade ${specGrade} is below the engine's ${engineGrade}`, project, plan, ai, judge: null, grades };
   }
-  const summary = judgeSummary(ai.compiled.project, ai.compiled.plan);
+  const summary = judgeSummary(ai.compiled.project, ai.compiled.plan, prompt);
   const verdict = await (opts.judge ?? judgeBuild)(prompt, summary);
   if (verdict.usage) ai.usage = { ...ai.usage, ...verdict.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (verdict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (verdict.usage.completion_tokens ?? 0) };
   if (verdict.usage) ai.costUsd += (verdict.usage.prompt_tokens ?? 0) * PRICE.input + (verdict.usage.completion_tokens ?? 0) * PRICE.output;

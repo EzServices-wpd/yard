@@ -146,7 +146,7 @@ async function main() {
     work = sampleRows(passing, sampleN || 100, seed);
   }
 
-  await pool(work, 6, async (entry) => {
+  await pool(work, 3, async (entry) => {
     const oldGrade = engineGrade(entry);
     const skipModel = !aiOnly && (oldGrade === "pass" || stopped || spent >= cap);
     if (skipModel) {
@@ -159,7 +159,7 @@ async function main() {
       return;
     }
     process.env.YARD_AI_SPEC = "1";
-    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent, demands: entry.demands, demandsFrom: entry.demandsFrom });
+    const result = await planHybrid(entry.prompt, { enginePasses: false, budgetUsd: cap, spentUsd: spent, demands: entry.demands, demandsFrom: entry.demandsFrom, retryTimeout: true });
     if (result.ai) spent += result.ai.costUsd;
     if (result.ai && !result.ai.ok && result.ai.stopped) stopped = true;
     let newGrade: Grade | "error" = "error";

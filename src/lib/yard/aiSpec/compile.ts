@@ -150,32 +150,40 @@ export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
   };
 }
 
-const GRID_NOUN = /\b(?:cubby|cubbies|storage|shel(?:f|ves))\b/i;
+const GRID_NOUN = /\b(?:cubby|cubbies|grids?|storage|shel(?:f|ves))\b/i;
+const FEET_NOUN = /\b(?:decks?|pergolas?|sheds?|rooms?|coops?|playhouses?|greenhouses?|gazebos?)\b/i;
 const LUMBER_PAIR = /^(?:1|2|4|6)x(?:2|3|4|6|8|10|12)$/i;
 
-/** "3x3 cubby" is a grid of cells, not a 3 inch box. */
-export function cellGrid(prompt: string): { cols: number; rows: number } | null {
-  if (!GRID_NOUN.test(prompt) || /\b(?:from|of|out of)\s+\d+\s*x\s*\d+/i.test(prompt)) return null;
-  const match = prompt.match(/\b(\d+)\s*x\s*(\d+)\b/i);
+/**
+ * What an unit-less NxM means. A lumber size (2x4, 4x4) is stock. Deck, pergola,
+ * shed, and room pairs are feet. Cubby, grid, storage, and shelf pairs are cells.
+ * Only a small pair with none of those readings falls back.
+ */
+export function pairReading(prompt: string): "grid" | "feet" | "stock" | "ambiguous" | null {
+  const match = prompt.match(/\b(\d+)\s*(?:x|×|by)\s*(\d+)\b/i);
   if (!match) return null;
   const cols = Number(match[1]);
   const rows = Number(match[2]);
-  if (cols < 2 || cols > 8 || rows < 2 || rows > 8) return null;
-  if (LUMBER_PAIR.test(`${cols}x${rows}`)) return null;
-  if (new RegExp(`${match[1]}\\s*x\\s*${match[2]}\\s*(?:in(?:ch(?:es)?)?|ft|foot|feet|cm|mm|'|")`, "i").test(prompt)) return null;
-  return { cols, rows };
+  const after = prompt.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 14);
+  if (/(?:in(?:ch(?:es)?)?|ft|foot|feet|cm|mm|'|")/i.test(after)) return null;
+  if (GRID_NOUN.test(prompt) && cols >= 2 && cols <= 8 && rows >= 2 && rows <= 8 && !/\b(?:from|of|out of)\s+\d+\s*(?:x|×|by)/i.test(prompt)) return "grid";
+  if (FEET_NOUN.test(prompt) && cols <= 40 && rows <= 40) return "feet";
+  if (LUMBER_PAIR.test(`${cols}x${rows}`)) return "stock";
+  if (cols <= 16 && rows <= 16) return "ambiguous";
+  return null;
 }
 
-/** A unit-less pair of small numbers is not a size. The hybrid falls back to the engine. */
+/** "3x3 cubby" or "3 by 3 shelf" is a grid of cells, not a 3 inch box. */
+export function cellGrid(prompt: string): { cols: number; rows: number } | null {
+  if (pairReading(prompt) !== "grid") return null;
+  const match = prompt.match(/\b(\d+)\s*(?:x|×|by)\s*(\d+)\b/i);
+  if (!match) return null;
+  return { cols: Number(match[1]), rows: Number(match[2]) };
+}
+
+/** A unit-less pair that is not stock, feet, or a cell grid. The hybrid falls back. */
 export function ambiguousFootprint(prompt: string): boolean {
-  if (cellGrid(prompt) || /\b(?:from|of|out of|made of|made from)\b/i.test(prompt)) return false;
-  const pair = prompt.match(/\b(\d+)\s*x\s*(\d+)\b/i);
-  if (!pair) return false;
-  const cols = Number(pair[1]);
-  const rows = Number(pair[2]);
-  if (cols > 16 || rows > 16) return false;
-  const after = prompt.slice((pair.index ?? 0) + pair[0].length, (pair.index ?? 0) + pair[0].length + 12);
-  return !/(?:in(?:ch(?:es)?)?|ft|foot|feet|cm|mm|'|")/i.test(after);
+  return pairReading(prompt) === "ambiguous";
 }
 
 /** The person's footprint wins over a size the model invented. "10 by 12" on a pergola is feet. */
@@ -196,8 +204,10 @@ export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
   }
   const unknown = sizes.filter((row) => row.axis === "unknown");
   if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
-    size.width = unknown[0].value_in;
-    size.depth = unknown[1].value_in;
+    const feet = pairReading(prompt) === "feet";
+    const scale = (n: number) => feet && n <= 40 ? n * 12 : n;
+    size.width = scale(unknown[0].value_in);
+    size.depth = scale(unknown[1].value_in);
   }
   return { ...next, size };
 }
@@ -509,7 +519,7 @@ function wallBoardRecipe(spec: PartsSpec): Recipe {
   const T = Math.min(stockThickness(spec.stock), size.depth / 2);
   const { width: W, height: H, depth: D } = size;
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
-  const pegD = Math.max(0.5, Math.min(2, D - T));
+  const pegD = Math.max(2, Math.min(3.5, D));
   const railH = Math.min(1.25, H * 0.2);
   const railY = Math.min(H * 0.45, H - railH - 1);
   const parts: RecipePart[] = [
@@ -657,29 +667,58 @@ function withHooks(project: YardProject, count: number, prompt: string): YardPro
 }
 
 /** Legs run from the floor to the carcass. Anything shorter than the minimum is a leftover, not a leg. */
+function plinthLegs(project: YardProject): YardProject["panels"] {
+  return project.panels.filter((panel) => /\bleg \d/i.test(panel.name) && !/front leg|back leg/i.test(panel.name));
+}
+
+/** Stretch short legs up to a carcass that is already clear of the floor. A half-inch stub under a full carcass is left for a decline. */
 function seatPlinth(project: YardProject): YardProject {
-  const legs = project.panels.filter((panel) => /\bleg\b/i.test(panel.name) && !/front leg|back leg/i.test(panel.name));
+  const legs = plinthLegs(project);
   if (legs.length < 4 || legs.every((panel) => panel.size.height >= MIN_LEG - 0.05)) return project;
-  const body = project.panels.filter((panel) => !legs.includes(panel));
+  const body = project.panels.filter((panel) => !legs.includes(panel) && !/^Caster \d+$/.test(panel.name));
   if (!body.length) return project;
   const bodyBottom = Math.min(...body.map((panel) => panel.position.y));
-  if (bodyBottom >= MIN_LEG - 0.05) {
-    return {
-      ...project,
-      panels: project.panels.map((panel) => legs.includes(panel) ? { ...panel, position: { ...panel.position, y: 0 }, size: { ...panel.size, height: bodyBottom } } : panel),
-    };
-  }
-  const lift = MIN_LEG - bodyBottom;
-  const top = project.overall.height;
+  if (bodyBottom < MIN_LEG - 0.05) return project;
   return {
     ...project,
-    panels: project.panels.map((panel) => {
-      if (legs.includes(panel)) return { ...panel, position: { ...panel.position, y: 0 }, size: { ...panel.size, height: MIN_LEG } };
-      const y = panel.position.y + lift;
-      const height = y + panel.size.height > top + 0.01 ? Math.max(panel.size.height * 0.5, top - y) : panel.size.height;
-      return { ...panel, position: { ...panel.position, y }, size: { ...panel.size, height } };
-    }),
+    panels: project.panels.map((panel) => legs.includes(panel) ? { ...panel, position: { ...panel.position, y: 0 }, size: { ...panel.size, height: bodyBottom } } : panel),
   };
+}
+
+/** True when there is no plinth, or every plinth leg is at least the minimum and meets the carcass. */
+export function legsMeet(project: YardProject): boolean {
+  const legs = plinthLegs(project);
+  if (legs.length < 4) return true;
+  const body = project.panels.filter((panel) => !legs.includes(panel) && !/^Caster \d+$/.test(panel.name));
+  return legs.every((leg) => {
+    const top = leg.position.y + leg.size.height;
+    return leg.size.height >= MIN_LEG - 0.05 && body.some((panel) => Math.abs(panel.position.y - top) <= 0.5);
+  });
+}
+
+const PEG_MIN = 2;
+
+/** Every peg and hook leaves the compiler at least 2 inches long, on the axis that can hold it. */
+function enforcePegLength(project: YardProject): YardProject {
+  let width = project.overall.width;
+  let height = project.overall.height;
+  let depth = project.overall.depth;
+  const panels = project.panels.map((panel) => {
+    if (!/\b(?:peg|hook) \d+\b/i.test(panel.name)) return panel;
+    const size = { ...panel.size };
+    const pos = { ...panel.position };
+    const rank = (["width", "height", "depth"] as const).reduce((best, key) => size[key] > size[best] ? key : best, "depth" as "width" | "height" | "depth");
+    if (size[rank] >= PEG_MIN - 0.01) return panel;
+    const key = rank;
+    const coord = key === "width" ? "x" : key === "height" ? "y" : "z";
+    size[key] = PEG_MIN;
+    const end = pos[coord] + PEG_MIN;
+    if (key === "width" && end > width) width = end;
+    if (key === "height" && end > height) height = end;
+    if (key === "depth" && end > depth) depth = end;
+    return { ...panel, size, position: pos };
+  });
+  return { ...project, panels, overall: { ...project.overall, width, height, depth } };
 }
 
 function ensureSpanSupports(project: YardProject, spec: PartsSpec): YardProject {
@@ -727,6 +766,7 @@ function withBack(project: YardProject): YardProject {
 function finishProject(project: YardProject, spec: PartsSpec, prompt: string): { project: YardProject; plan: ReturnType<typeof buildPlan> } {
   let next = project;
   next = seatPlinth(next);
+  next = enforcePegLength(next);
   if (spec.casters) {
     const kind = ["closet", "furniture", "custom"].includes(next.kind) ? next.kind : "furniture";
     try { next = withCasters({ ...next, kind }, prompt); } catch { /* the box still stands without casters */ }
@@ -857,16 +897,19 @@ export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled
     if (moved) {
       const built = buildRecipe(moved, canonical, spec.stock, { ...spec.size });
       const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
+      if (!legsMeet(done.project)) return { ok: false, error: "decline to the engine: legs do not meet the carcass" };
       return { ok: true, via: "recipe", canonical, spec, ...done, recipe: moved };
     }
     if (!needsRecipe(spec, userPrompt)) {
       const fitted = withJoin(buildFitted(fittedSpec(spec), canonical, false, spec.stock), spec);
       const done = finishProject(fitted, spec, userPrompt);
+      if (!legsMeet(done.project)) return { ok: false, error: "decline to the engine: legs do not meet the carcass" };
       return { ok: true, via: "fitted", canonical, spec, ...done, recipe: null };
     }
     const recipe = isWallBoard(spec, userPrompt) ? wallBoardRecipe(spec) : isFrame(spec, userPrompt) ? frameRecipe(spec) : carcassRecipe(spec);
     const built = buildRecipe(recipe, canonical, spec.stock, { ...spec.size });
     const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
+    if (!legsMeet(done.project)) return { ok: false, error: "decline to the engine: legs do not meet the carcass" };
     return { ok: true, via: "recipe", canonical, spec, ...done, recipe };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

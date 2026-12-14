@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, objectGaps, slatBearingGaps, stackedPartGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, askedTitle, boxLikePrompt, cellGrid, compilePartsSpec, smallestGlazingSheet, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, objectGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { ambiguousFootprint, askedTitle, boxLikePrompt, cellGrid, compilePartsSpec, legsMeet, pairReading, smallestGlazingSheet, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -509,10 +509,11 @@ describe("building moves", () => {
     assert.match(bedNames, /rail/i);
     assert.match(bedNames, /Slat/);
     assert.match(bedNames, /Headboard/);
-    const bunk = builtMove("bunk bed", { width: 42, height: 72, depth: 78 });
-    const bunkNames = bunk.project.panels.map((panel) => panel.name).join(" ");
-    assert.match(bunkNames, /Guard rail/);
-    assert.match(bunkNames, /Ladder/);
+    const bunkSpec = specOf({ title: "Piece", template: "custom", size: { width: 42, height: 72, depth: 78 } });
+    const bunk = compilePartsSpec(bunkSpec, "bunk bed");
+    assert.equal(bunk.ok, true, bunk.ok ? "" : bunk.error);
+    if (!bunk.ok) return;
+    assert.ok(checkCompiled(bunk.spec, bunk, "bunk bed").failures.some((line) => /decline to the engine: bunk bed/.test(line)));
     const rack = builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
     const rackNames = rack.project.panels.map((panel) => panel.name).join(" ");
     assert.match(rackNames, /Post/);
@@ -799,6 +800,12 @@ describe("building moves", () => {
     assert.match(judgeSummary(coop.project, coop.plan), /roofs 2/);
     assert.match(judgeSummary(coop.project, coop.plan), /@ /);
     assert.deepEqual(cellGrid("3x3 cubby"), { cols: 3, rows: 3 });
+    assert.deepEqual(cellGrid("3 by 3 cubby"), { cols: 3, rows: 3 });
+    assert.equal(pairReading("2x4 bench"), "stock");
+    assert.equal(ambiguousFootprint("2x4 bench"), false);
+    assert.equal(pairReading("pergola 10x10"), "feet");
+    assert.equal(ambiguousFootprint("pergola 10x10"), false);
+    assert.equal(compilePartsSpec(specOf({ title: "Bench", template: "bench", size: { width: 48, height: 18, depth: 14 } }), "2x4 bench").ok, true);
     const grid = specOf({ title: "Cubby", template: "custom", size: { width: 3, height: 3, depth: 12 } });
     const cells = compilePartsSpec(grid, "3x3 cubby shelf");
     assert.equal(cells.ok, true, cells.ok ? "" : cells.error);
@@ -806,8 +813,31 @@ describe("building moves", () => {
     assert.equal(cells.spec.dividers, 2);
     assert.equal(cells.spec.shelves, 2);
     assert.ok(cells.spec.size.width > 12);
-    assert.equal(ambiguousFootprint("planter 4x4"), true);
-    assert.equal(compilePartsSpec(specOf({ title: "Planter", template: "custom", size: { width: 24, height: 12, depth: 12 } }), "planter 4x4").ok, false);
+    assert.equal(ambiguousFootprint("planter 5x7"), true);
+    assert.equal(compilePartsSpec(specOf({ title: "Planter", template: "custom", size: { width: 24, height: 12, depth: 12 } }), "planter 5x7").ok, false);
+    const hosted = stackedPartGaps({ panels: [
+      { name: "Peg rail", position: { x: 0, y: 0, z: 0 }, size: { width: 36, height: 3, depth: 1 } },
+      { name: "Peg 1", position: { x: 4, y: 1, z: 1 }, size: { width: 0.75, height: 0.75, depth: 2 } },
+      { name: "Peg 2", position: { x: 4, y: 1, z: 1 }, size: { width: 0.75, height: 0.75, depth: 2 } },
+      { name: "Bar 1", position: { x: 1, y: 2, z: 0 }, size: { width: 20, height: 1, depth: 1 } },
+      { name: "Board", position: { x: 0, y: 0, z: 0 }, size: { width: 24, height: 6, depth: 0.75 } },
+    ] } as never);
+    assert.equal(hosted.length, 0);
+    assert.equal(sharesHost({ name: "Hook 1" }, [{ name: "Hook 1" }, { name: "Board" }]), true);
+    const coat = builtMove("coat peg rail", { width: 36, height: 8, depth: 4 });
+    const coatPeg = coat.project.panels.find((panel) => /\bpeg \d+\b/i.test(panel.name));
+    assert.ok(coatPeg && Math.max(coatPeg.size.width, coatPeg.size.height, coatPeg.size.depth) >= 2);
+    const drawers = specOf({ title: "Piece", template: "custom", size: { width: 64, height: 48, depth: 80 }, drawers: { count: 2, banks: 1 } });
+    const bedDrawers = compilePartsSpec(drawers, "queen bed with drawers");
+    assert.equal(bedDrawers.ok, true, bedDrawers.ok ? "" : bedDrawers.error);
+    if (!bedDrawers.ok) return;
+    assert.ok(checkCompiled(bedDrawers.spec, bedDrawers, "queen bed with drawers").failures.some((line) => /decline to the engine: bed with drawers/.test(line)));
+    assert.ok(objectGaps("bike storage", bedDrawers.project).some((line) => /bike storage/.test(line)));
+    const board = builtMove("cornhole board", { width: 24, height: 12, depth: 48 });
+    assert.match(judgeSummary(board.project, board.plan, "cornhole board"), /6in hole/);
+    assert.match(provedClaims("cornhole board", board.project).join(" "), /6 inch hole/);
+    const stub = { panels: ["Leg 1", "Leg 2", "Leg 3", "Leg 4"].map((name) => ({ name, position: { x: 0, y: 0, z: 0 }, size: { width: 1.5, height: 0.5, depth: 1.5 } })).concat([{ name: "Bottom", position: { x: 0, y: 0.5, z: 0 }, size: { width: 20, height: 16, depth: 16 } }]) };
+    assert.equal(legsMeet(stub as never), false);
     assert.equal(binCount("3 bin laundry sorter"), 3);
     const sorter = builtMove("3 bin laundry sorter", { width: 36, height: 30, depth: 16 });
     assert.equal(sorter.project.panels.filter((panel) => /divider/i.test(panel.name)).length, 2);
@@ -844,6 +874,26 @@ describe("building moves", () => {
     });
     assert.equal(slow.served, "engine");
     assert.match(slow.reason, /timeout|model/);
+    let tries = 0;
+    const retried = await planWithAi("bookcase 36 wide", {
+      retryTimeout: true,
+      timeoutMs: 15,
+      complete: () => new Promise((resolve) => {
+        tries += 1;
+        setTimeout(() => resolve({ ok: false, error: "timeout" }), 40);
+      }),
+    });
+    assert.equal(tries, 2);
+    assert.equal(retried.ok, false);
+    let once = 0;
+    await planWithAi("bookcase 36 wide", {
+      timeoutMs: 15,
+      complete: () => new Promise((resolve) => {
+        once += 1;
+        setTimeout(() => resolve({ ok: false, error: "timeout" }), 40);
+      }),
+    });
+    assert.equal(once, 1);
     if (previous === undefined) delete process.env.YARD_AI_SPEC;
     else process.env.YARD_AI_SPEC = previous;
   });
