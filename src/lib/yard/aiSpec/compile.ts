@@ -22,8 +22,12 @@ import type { Recipe, RecipePart } from "../recipes";
 import { allowSpanIn, SPAN_TOL } from "../spanCheck";
 import type { BuildPlan, FittedProgram, FittedSpec, YardProject } from "../types";
 import { moveOf, moveRecipe, shapedNoun } from "./moves";
+import { laySlats } from "./slats";
 import { STOCKS, type PartsSpec } from "./schema";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
+
+/** A plinth is at least this tall. A half-inch leftover is not a leg. */
+export const MIN_LEG = 4;
 
 /** Framing the catalog already sells for outdoor structure. The 4x4 is the pressure-treated post. */
 export const OUTDOOR_BOARD = "lumber-2x6-8" as const;
@@ -146,10 +150,45 @@ export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
   };
 }
 
+const GRID_NOUN = /\b(?:cubby|cubbies|storage|shel(?:f|ves))\b/i;
+const LUMBER_PAIR = /^(?:1|2|4|6)x(?:2|3|4|6|8|10|12)$/i;
+
+/** "3x3 cubby" is a grid of cells, not a 3 inch box. */
+export function cellGrid(prompt: string): { cols: number; rows: number } | null {
+  if (!GRID_NOUN.test(prompt) || /\b(?:from|of|out of)\s+\d+\s*x\s*\d+/i.test(prompt)) return null;
+  const match = prompt.match(/\b(\d+)\s*x\s*(\d+)\b/i);
+  if (!match) return null;
+  const cols = Number(match[1]);
+  const rows = Number(match[2]);
+  if (cols < 2 || cols > 8 || rows < 2 || rows > 8) return null;
+  if (LUMBER_PAIR.test(`${cols}x${rows}`)) return null;
+  if (new RegExp(`${match[1]}\\s*x\\s*${match[2]}\\s*(?:in(?:ch(?:es)?)?|ft|foot|feet|cm|mm|'|")`, "i").test(prompt)) return null;
+  return { cols, rows };
+}
+
+/** A unit-less pair of small numbers is not a size. The hybrid falls back to the engine. */
+export function ambiguousFootprint(prompt: string): boolean {
+  if (cellGrid(prompt) || /\b(?:from|of|out of|made of|made from)\b/i.test(prompt)) return false;
+  const pair = prompt.match(/\b(\d+)\s*x\s*(\d+)\b/i);
+  if (!pair) return false;
+  const cols = Number(pair[1]);
+  const rows = Number(pair[2]);
+  if (cols > 16 || rows > 16) return false;
+  const after = prompt.slice((pair.index ?? 0) + pair[0].length, (pair.index ?? 0) + pair[0].length + 12);
+  return !/(?:in(?:ch(?:es)?)?|ft|foot|feet|cm|mm|'|")/i.test(after);
+}
+
 /** The person's footprint wins over a size the model invented. "10 by 12" on a pergola is feet. */
 export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
-  const sizes = typedSizes(prompt);
+  const grid = cellGrid(prompt);
+  const sizes = grid ? [] : typedSizes(prompt);
   const size = { ...spec.size };
+  let next = spec;
+  if (grid) {
+    next = { ...spec, shelves: Math.max(spec.shelves, grid.rows - 1), dividers: Math.max(spec.dividers, grid.cols - 1) };
+    if (size.width <= grid.cols + 1) size.width = grid.cols * 12;
+    if (size.height <= grid.rows + 1) size.height = grid.rows * 12;
+  }
   for (const row of sizes) {
     if (row.axis === "W") size.width = row.value_in;
     if (row.axis === "D" || row.axis === "L") size.depth = row.value_in;
@@ -160,7 +199,7 @@ export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
     size.width = unknown[0].value_in;
     size.depth = unknown[1].value_in;
   }
-  return { ...spec, size };
+  return { ...next, size };
 }
 
 const TITLE_DROP = /\b(?:wide|tall|high|deep|long|inch(?:es)?|foot|feet|ft|in|from|made|with|and|for|the|a|an|my|of|to|on|pair|set|out|by|that|this)\b/gi;
@@ -313,7 +352,7 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   const { width: W, height: H, depth: D } = size;
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const onLegs = spec.legs.count === 4;
-  const legH = onLegs ? Math.min(Math.max(4, Math.min(12, H * 0.28)), Math.max(T, H - T)) : 0;
+  const legH = onLegs ? Math.min(MIN_LEG, Math.max(T, H - T)) : 0;
   const legStock = spec.stock === OUTDOOR_BOARD ? OUTDOOR_POST : spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x2-8";
   const legFace = stockSection(legStock);
   const y0 = legH;
@@ -333,28 +372,14 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   ];
   const pushWide = (role: string, name: string, x: number, y: number, z: number, w: number, h: number, d: number, on: string[], stock = spec.stock) => {
     const use = faceStock(stock, y, w, h, d);
-    const lumber = use.startsWith("lumber-");
-    const face = Math.min(stockSection(use).face, 5.5);
-    const dims = [{ k: "w" as const, v: w }, { k: "h" as const, v: h }, { k: "d" as const, v: d }].sort((a, b) => a.v - b.v);
-    const heightIsThin = h <= w && h <= d;
-    const glueUp = dims[1].v > 24.25 || (heightIsThin && dims[2].v > 24.25 && dims[1].v > face + 0.25);
-    const faces = dims.slice(1);
-    const slice = faces.some((axis) => axis.k === "h") ? faces.find((axis) => axis.k !== "h")! : faces[0];
-    if (!lumber || !glueUp) {
+    const boards = use.startsWith("lumber-") ? laySlats({ x, y, z, w, h, d }, stockSection(use).face, "sides") : [{ x, y, z, w, h, d }];
+    if (boards.length === 1) {
       parts.push({ role, name, kind: "panel", stock: use, box: s(x, y, z, w, h, d), on });
       return;
     }
-    const n = Math.max(2, Math.round(slice.v / face));
-    const gap = 0.25;
-    const slat = Math.max(face * 0.5, (slice.v - gap * (n - 1)) / n);
-    const step = slat + gap;
-    for (let i = 0; i < n; i++) {
-      let ww = w, hh = h, dd = d, xx = x, yy = y, zz = z;
-      if (slice.k === "w") { ww = slat; xx = x + i * step; }
-      if (slice.k === "h") { hh = slat; yy = y + i * step; }
-      if (slice.k === "d") { dd = slat; zz = z + i * step; }
-      parts.push({ role: "slat", name: `${name} slat ${i + 1}`, kind: "panel", stock: use, box: s(xx, yy, zz, ww, hh, dd), on });
-    }
+    boards.forEach((board, i) => {
+      parts.push({ role: "slat", name: `${name} slat ${i + 1}`, kind: "panel", stock: use, box: s(board.x, board.y, board.z, board.w, board.h, board.d), on });
+    });
   };
   if (hasFloor) pushWide("bottom", "Bottom", T, y0, 0, W - 2 * T, T, D, carriers);
   if (hasTop) pushWide(topRole, topName, T, H - T, 0, W - 2 * T, T, D, carriers);
@@ -596,19 +621,84 @@ function thicken(project: YardProject): YardProject {
   };
 }
 
-function withHooks(project: YardProject, count: number): YardProject {
-  const have = project.panels.filter((panel) => /\b(?:peg|hook)\b/i.test(panel.name)).length;
-  if (have >= count) return project;
-  const host = project.panels.find((panel) => /\b(?:back|board|wall)\b/i.test(panel.name)) ?? project.panels[0];
-  const added = [];
+function withHooks(project: YardProject, count: number, prompt: string): YardProject {
+  const have = project.panels.filter((panel) => /\b(?:peg|hook) \d+\b/i.test(panel.name)).length;
+  if (have >= count || /\b(?:pot rack|fishing rod|rod holder|coat peg)\b/i.test(prompt)) return project;
+  const coat = /\bcoat\b/i.test(prompt);
+  const pegLen = coat ? 3.5 : 2;
+  const railT = 0.75;
+  const host = project.panels.find((panel) => /header|jamb/i.test(panel.name))
+    ?? project.panels.find((panel) => /\b(?:front|back|wall)\b/i.test(panel.name))
+    ?? project.panels[0];
+  if (!host) return project;
+  const y = Math.min(host.position.y + Math.max(0, host.size.height - 3.5), Math.max(host.position.y, project.overall.height - 3.5));
+  const railZ = Math.max(0, host.position.z - railT);
+  const pegZ = Math.max(0, railZ - pegLen);
+  const added: YardProject["panels"] = [{
+    id: `${project.id}-peg-rail`,
+    type: "rail" as const,
+    name: "Peg rail",
+    materialId: "lumber-1x4-8",
+    position: { x: host.position.x, y, z: railZ },
+    size: { width: Math.max(1, host.size.width), height: Math.min(3.5, host.size.height || 3.5), depth: railT },
+  }];
   for (let i = have; i < count; i++) {
+    const x = host.position.x + ((i + 0.5) * Math.max(1, host.size.width)) / count - 0.375;
     added.push({
       id: `${project.id}-peg-${i}`,
       type: "cleat" as const,
       name: `Peg ${i + 1}`,
-      materialId: host?.materialId ?? project.primaryMaterialId,
-      position: { x: (host?.position.x ?? 0) + 1 + (i - have) * 3, y: (host?.position.y ?? 0) + 1, z: Math.max(0, (host?.position.z ?? 0) + (host?.size.depth ?? 0) - 0.75) },
-      size: { width: 0.75, height: 3, depth: 0.75 },
+      materialId: "lumber-1x2-8",
+      position: { x: Math.max(0, x), y, z: pegZ },
+      size: { width: 0.75, height: 0.75, depth: Math.min(pegLen, Math.max(2, railZ - pegZ)) },
+    });
+  }
+  return { ...project, panels: [...project.panels, ...added] };
+}
+
+/** Legs run from the floor to the carcass. Anything shorter than the minimum is a leftover, not a leg. */
+function seatPlinth(project: YardProject): YardProject {
+  const legs = project.panels.filter((panel) => /\bleg\b/i.test(panel.name) && !/front leg|back leg/i.test(panel.name));
+  if (legs.length < 4 || legs.every((panel) => panel.size.height >= MIN_LEG - 0.05)) return project;
+  const body = project.panels.filter((panel) => !legs.includes(panel));
+  if (!body.length) return project;
+  const bodyBottom = Math.min(...body.map((panel) => panel.position.y));
+  if (bodyBottom >= MIN_LEG - 0.05) {
+    return {
+      ...project,
+      panels: project.panels.map((panel) => legs.includes(panel) ? { ...panel, position: { ...panel.position, y: 0 }, size: { ...panel.size, height: bodyBottom } } : panel),
+    };
+  }
+  const lift = MIN_LEG - bodyBottom;
+  const top = project.overall.height;
+  return {
+    ...project,
+    panels: project.panels.map((panel) => {
+      if (legs.includes(panel)) return { ...panel, position: { ...panel.position, y: 0 }, size: { ...panel.size, height: MIN_LEG } };
+      const y = panel.position.y + lift;
+      const height = y + panel.size.height > top + 0.01 ? Math.max(panel.size.height * 0.5, top - y) : panel.size.height;
+      return { ...panel, position: { ...panel.position, y }, size: { ...panel.size, height } };
+    }),
+  };
+}
+
+function ensureSpanSupports(project: YardProject, spec: PartsSpec): YardProject {
+  if (!spec.casters) return project;
+  const thick = Math.max(stockThickness(spec.stock), 0.75);
+  const need = supportsForSpan(project.overall.width, thick, 0, "surface");
+  const have = project.panels.filter((panel) => /support/i.test(panel.name) && !/caster/i.test(panel.name)).length;
+  if (need < 1 || have >= need) return project;
+  const top = project.panels.find((panel) => /\b(?:top|lid)\b/i.test(panel.name));
+  const y1 = top ? top.position.y : project.overall.height;
+  const added = [];
+  for (let i = have; i < need; i++) {
+    added.push({
+      id: `${project.id}-span-${i}`,
+      type: "divider" as const,
+      name: `Span support ${i + 1}`,
+      materialId: spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x4-8",
+      position: { x: ((i + 1) * project.overall.width) / (need + 1), y: 0, z: project.overall.depth / 2 - 0.75 },
+      size: { width: 1.5, height: Math.max(1, y1), depth: 1.5 },
     });
   }
   return { ...project, panels: [...project.panels, ...added] };
@@ -636,9 +726,11 @@ function withBack(project: YardProject): YardProject {
 
 function finishProject(project: YardProject, spec: PartsSpec, prompt: string): { project: YardProject; plan: ReturnType<typeof buildPlan> } {
   let next = project;
+  next = seatPlinth(next);
   if (spec.casters) {
     const kind = ["closet", "furniture", "custom"].includes(next.kind) ? next.kind : "furniture";
     try { next = withCasters({ ...next, kind }, prompt); } catch { /* the box still stands without casters */ }
+    next = ensureSpanSupports(next, spec);
   }
   if (/\bvise\b/i.test(prompt) && !next.panels.some((panel) => /\bvise\b/i.test(panel.name))) {
     const top = next.panels.find((panel) => panel.type === "top" || /top|lid/i.test(panel.name)) ?? next.panels[0];
@@ -657,12 +749,70 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
     }
   }
   next = thicken(next);
-  if (spec.hooks > 0) next = withHooks(next, spec.hooks);
+  if (spec.hooks > 0) next = withHooks(next, spec.hooks, prompt);
   if (/\bbanquette\b/i.test(prompt) && !next.panels.some((panel) => /\bback\b/i.test(panel.name))) next = withBack(next);
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = withReading(next, prompt);
-  return { project: next, plan: fitSheetBuy(next, buildPlan(next)) };
+  return glazeBuy(next, buildPlan(next));
+}
+
+const GLAZING_IDS = ["acrylic-sheet", "acrylic-sheet-24x48", "acrylic-sheet-48x96"];
+
+function sheetFits(length: number, width: number, sheetL: number, sheetW: number): boolean {
+  const long = Math.max(length, width);
+  const short = Math.min(length, width);
+  return long <= Math.max(sheetL, sheetW) + 0.01 && short <= Math.min(sheetL, sheetW) + 0.01;
+}
+
+/** The smallest catalog glazing sheet that contains the pane. A larger pane is not tiled from 9x12 craft sheets. */
+export function smallestGlazingSheet(length: number, width: number): string {
+  const sheets = GLAZING_IDS.map((id) => getCatalogItem(id)).filter((item): item is NonNullable<typeof item> => !!item);
+  const fitting = sheets.filter((item) => sheetFits(length, width, item.dims.length ?? 0, item.dims.width ?? 0));
+  const pool = fitting.length ? fitting : [...sheets].sort((a, b) => (b.dims.length ?? 0) * (b.dims.width ?? 0) - (a.dims.length ?? 0) * (a.dims.width ?? 0)).slice(0, 1);
+  pool.sort((a, b) => (a.dims.length ?? 0) * (a.dims.width ?? 0) - (b.dims.length ?? 0) * (b.dims.width ?? 0));
+  return pool[0]?.id ?? "acrylic-sheet";
+}
+
+function paneFace(panel: YardProject["panels"][number]): [number, number] {
+  if (panel.blank) return [panel.blank.lengthIn, panel.blank.widthIn];
+  const face = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b).slice(1);
+  return [face[0], face[1]];
+}
+
+/** Buy the one catalog sheet that fits each glazed pane. The project and the Buy line name that sheet. */
+function glazeBuy(project: YardProject, plan: BuildPlan): { project: YardProject; plan: BuildPlan } {
+  const choices = new Map<string, string>();
+  const panels = project.panels.map((panel) => {
+    if (panel.materialId !== "acrylic-sheet") return panel;
+    const [length, width] = paneFace(panel);
+    const id = smallestGlazingSheet(length, width);
+    choices.set(panel.id, id);
+    return { ...panel, materialId: id };
+  });
+  const next = { ...project, panels };
+  const fitted = fitSheetBuy(next, plan);
+  if (!choices.size) return { project: next, plan: fitted };
+  const bom = fitted.bom.map((line) => {
+    if (line.catalogId !== "acrylic-sheet") return line;
+    const id = [...choices.values()][0];
+    const item = getCatalogItem(id);
+    if (!item) return line;
+    const [length, width] = paneFace(panels.find((panel) => panel.materialId === id) ?? panels[0]);
+    const fits = sheetFits(length, width, item.dims.length ?? 0, item.dims.width ?? 0);
+    const sheet = (item.dims.length ?? 96) * (item.dims.width ?? 48);
+    const quantity = fits ? 1 : Math.max(1, Math.ceil((length * width) / sheet));
+    return {
+      ...line,
+      catalogId: id,
+      name: item.name,
+      quantity,
+      unit: quantity === 1 ? "sheet" : "sheets",
+      estimatedCost: item.unitCostUsd != null ? item.unitCostUsd * quantity : line.estimatedCost,
+    };
+  });
+  const estCostUsd = Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
+  return { project: next, plan: { ...fitted, bom, totals: { ...fitted.totals, estCostUsd } } };
 }
 
 /** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */
@@ -694,6 +844,7 @@ export function fitSheetBuy(project: YardProject, plan: BuildPlan): BuildPlan {
 }
 
 export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled | CompileFailure {
+  if (ambiguousFootprint(userPrompt)) return { ok: false, error: "unit-less size is ambiguous" };
   let spec = applyFootprint(applyAsk(resolveStock(spec0, userPrompt), userPrompt), userPrompt);
   if (moveOf(userPrompt) === "counter" && !typedSizes(userPrompt).some((row) => row.axis === "H")) {
     spec = { ...spec, size: { ...spec.size, height: spec.size.height >= 30 && spec.size.height <= 42 ? spec.size.height : 36 } };

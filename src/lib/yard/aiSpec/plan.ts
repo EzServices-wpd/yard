@@ -113,7 +113,14 @@ export function costUsd(usage: TokenUsage): number {
   return input * PRICE.input + cached * PRICE.cached + output * PRICE.output;
 }
 
+/** The model call is server-side, through xaiFetch. This long and then the engine is served. */
+export const MODEL_TIMEOUT_MS = 20_000;
+
 const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+function timedOut(error: string | undefined): boolean {
+  return /timeout|aborted|abort/i.test(error ?? "");
+}
 
 async function xaiCompleteOnce(messages: { role: "system" | "user"; content: string }[]): Promise<Completion> {
   const call = await xaiFetch("chat/completions", {
@@ -123,7 +130,7 @@ async function xaiCompleteOnce(messages: { role: "system" | "user"; content: str
     temperature: 0.2,
     reasoning_effort: "low",
     response_format: { type: "json_object" },
-  });
+  }, "ai", { signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
   if (!call.ok) return { ok: false, error: call.error };
   if (!call.res.ok) return { ok: false, error: `xAI API error ${call.res.status}`, status: call.res.status };
   const payload = (await call.res.json()) as { choices?: { message?: { content?: string } }[]; usage?: TokenUsage };
@@ -143,6 +150,7 @@ export async function retryNetwork<T extends { ok: boolean; status?: number }>(
       last = { ok: false, error: err instanceof Error ? err.message : String(err) } as unknown as T;
     }
     if (last.ok) return last;
+    if (timedOut((last as { error?: string }).error)) return last;
     if (last.status != null && !RETRY_STATUS.has(last.status)) return last;
     if (attempt < 3) await wait(attempt + 1);
   }
@@ -158,7 +166,7 @@ export async function xaiComplete(messages: { role: "system" | "user"; content: 
  * still fails, returns an honest "can't build" line and no project. The hybrid
  * then serves today's engine.
  */
-export async function planWithAi(prompt: string, opts: { complete?: Completer; budgetUsd?: number; spentUsd?: number } = {}): Promise<PlanResult> {
+export async function planWithAi(prompt: string, opts: { complete?: Completer; budgetUsd?: number; spentUsd?: number; timeoutMs?: number } = {}): Promise<PlanResult> {
   const started = Date.now();
   const complete = opts.complete;
   if (!complete && process.env.YARD_AI_SPEC !== "1") {
@@ -175,7 +183,21 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
       calls: 0,
     };
   }
-  const ask = complete ?? xaiComplete;
+  const raw = complete ?? xaiComplete;
+  const ask: Completer = async (messages) => {
+    const ms = opts.timeoutMs ?? MODEL_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<Completion>((resolve) => {
+      timer = setTimeout(() => resolve({ ok: false, error: "timeout" }), ms);
+    });
+    try {
+      return await Promise.race([raw(messages), timeout]);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
   let usage: TokenUsage = {};
   let failures: string[] = [];
   let spec: PartsSpec | null = null;
@@ -328,9 +350,22 @@ export function judgeMustHaves(prompt: string): string {
 }
 
 export function judgeSummary(project: YardProject, plan: BuildPlan): string {
-  const parts = project.panels.slice(0, 24).map((panel) => `${panel.name} (${panel.materialId})`).join("; ");
+  const count = (re: RegExp) => project.panels.filter((panel) => re.test(panel.name)).length;
+  const counts = [
+    `roofs ${count(/\broof\b/i)}`,
+    `walls ${count(/\bwall\b/i)}`,
+    `lids ${count(/\blid\b/i)}`,
+    `openings ${count(/\b(?:jamb|header|door)\b/i)}`,
+    `shelves ${count(/\bshelf\b/i)}`,
+    `dividers ${count(/\bdivider\b/i)}`,
+  ].join(", ");
+  const round = (n: number) => Math.round(n * 10) / 10;
+  const parts = project.panels.map((panel) => `${panel.name} @ ${round(panel.position.x)},${round(panel.position.y)},${round(panel.position.z)} ${round(panel.size.width)}x${round(panel.size.height)}x${round(panel.size.depth)}`).join("\n");
+  const frontTop = Math.max(0, ...project.panels.filter((panel) => /\bfront\b/i.test(panel.name)).map((panel) => panel.position.y + panel.size.height));
+  const backTop = Math.max(0, ...project.panels.filter((panel) => /\bback\b/i.test(panel.name)).map((panel) => panel.position.y + panel.size.height));
+  const slope = frontTop > 0 && backTop > 0 ? `Front top ${round(frontTop)} in. Back top ${round(backTop)} in.` : "";
   const buy = plan.bom.slice(0, 12).map((line) => `${line.quantity} ${line.name}`).join("; ");
-  return `Name: ${project.name}\nParts: ${parts}\nBuy: ${buy}`;
+  return [`Name: ${project.name}`, `Counts: ${counts}`, slope, `Parts:\n${parts}`, `Buy: ${buy}`].filter(Boolean).join("\n");
 }
 
 export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
@@ -364,6 +399,7 @@ export async function planHybrid(prompt: string, opts: {
   budgetUsd?: number;
   spentUsd?: number;
   judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
+  timeoutMs?: number;
   /** Corpus demands from the eval gate. When set, the serve guard grades with these, not a fresh typed-word read. */
   demands?: Demands;
   demandsFrom?: string;
@@ -377,7 +413,13 @@ export async function planHybrid(prompt: string, opts: {
   if (opts.enginePasses) {
     return { served: "engine", reason: "the engine already passes the gate", project, plan, ai: null, ...empty };
   }
-  const ai = await planWithAi(prompt, opts);
+  let ai: PlanResult;
+  try {
+    ai = await planWithAi(prompt, opts);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { served: "engine", reason: `model error: ${message.slice(0, 120)}`, project, plan, ai: null, ...empty };
+  }
   if (!ai.ok) {
     const reason = ai.declined
       ? `model decline: ${ai.message}`

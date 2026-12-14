@@ -9,7 +9,8 @@ import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
 import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
-import { moveOf } from "./moves";
+import { binCount, moveOf } from "./moves";
+import { panelBox, slatBridges } from "./slats";
 import type { PartsSpec } from "./schema";
 
 /**
@@ -98,7 +99,8 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
     for (const axis of ["width", "height", "depth"] as const) {
       const got = project.overall[axis];
       const want = wantSize[axis];
-      if (Math.abs(got - want) > 2) failures.push(`Overall ${axis} is ${inches(got)}. The spec asked for ${inches(want)}.`);
+      const tol = axis === "depth" && project.panels.some((panel) => /\bpeg\b/i.test(panel.name)) ? 4 : 2;
+      if (Math.abs(got - want) > tol) failures.push(`Overall ${axis} is ${inches(got)}. The spec asked for ${inches(want)}.`);
     }
   }
 
@@ -126,7 +128,7 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
     if (legs < 4) failures.push(`The spec asked for 4 legs. The build has ${legs}.`);
   }
   if (spec.hooks > 0) {
-    const pegs = project.panels.filter((p) => /\b(?:peg|hook)\b/i.test(p.name)).length;
+    const pegs = project.panels.filter((p) => /\b(?:peg|hook) \d+\b/i.test(p.name)).length;
     if (pegs !== spec.hooks) failures.push(`The spec asked for ${spec.hooks} hooks. The build has ${pegs}.`);
   }
   if (!moved && spec.slats > 0) {
@@ -141,6 +143,12 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
   if (project.panels.some((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1 / 16)) {
     failures.push("a part has no thickness");
   }
+  const tiny = project.panels.filter((panel) => {
+    if (/\b(?:peg|hook|caster|hinge|screw)\b/i.test(panel.name) || panel.materialId === "hardware") return false;
+    const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+    return faces[1] < 3 && faces[2] < 3;
+  });
+  if (tiny.length) failures.push(`${tiny[0].name} is under 3 inches on both faces`);
 
   const wideLumber = project.panels.filter((panel) => {
     if (!panel.materialId.startsWith("lumber-")) return false;
@@ -286,6 +294,34 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
     if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a lidded box needs a floor");
   }
   if (/\bbanquette\b/i.test(prompt) && !/\bback\b/i.test(names)) gaps.push("a banquette needs a back");
+  gaps.push(...objectGaps(prompt, project));
+  return gaps;
+}
+
+/**
+ * One table of what an object is, checked before a judge is asked.
+ * A swing is a seat, a back, and arms or hanger points. An n-bin sorter has n-1 dividers.
+ * Bike storage is an open bay. A coop has a roof and a door opening.
+ */
+export function objectGaps(prompt: string, project: YardProject): string[] {
+  const names = project.panels.map((panel) => panel.name).join("\n");
+  const gaps: string[] = [];
+  const rules: { when: RegExp; say: string; ok: boolean }[] = [
+    { when: /\bswings?\b/i, say: "a swing needs a seat", ok: /\bseat\b/i.test(names) },
+    { when: /\bswings?\b/i, say: "a swing needs a back", ok: /\bback\b/i.test(names) },
+    { when: /\bswings?\b/i, say: "a swing needs arms or hanger points", ok: /\b(?:arm|hanger|rope)\b/i.test(names) },
+    { when: /bike storage|bicycle storage/i, say: "bike storage is an open bay, not interior shelves", ok: !project.panels.some((panel) => /\bshelf\b/i.test(panel.name)) },
+    { when: /bike storage|bicycle storage/i, say: "bike storage needs a hook or a peg", ok: /\b(?:hook|peg)\b/i.test(names) },
+    { when: /\bcoop\b|chicken tractor|chicken house/i, say: "a coop needs a roof", ok: /\broof\b/i.test(names) },
+    { when: /\bcoop\b|chicken tractor|chicken house/i, say: "a coop needs a door opening", ok: /\b(?:jamb|header|door|opening)\b/i.test(names) },
+    { when: /pot rack|fishing rod|rod holder/i, say: "rods and pots need an overhead rail", ok: /\brail\b/i.test(names) },
+  ];
+  for (const rule of rules) if (rule.when.test(prompt) && !rule.ok) gaps.push(rule.say);
+  const bins = binCount(prompt);
+  if (bins != null && bins >= 2) {
+    const dividers = project.panels.filter((panel) => /\bdivider\b/i.test(panel.name)).length;
+    if (dividers < bins - 1) gaps.push(`a ${bins}-bin sorter needs ${bins - 1} dividers`);
+  }
   return gaps;
 }
 
@@ -301,20 +337,14 @@ export function stackedPartGaps(project: YardProject): string[] {
   return gaps;
 }
 
-function overlaps(a: YardProject["panels"][number], b: YardProject["panels"][number]): boolean {
-  return a.position.x < b.position.x + b.size.width + 0.05 && b.position.x < a.position.x + a.size.width + 0.05
-    && a.position.y < b.position.y + b.size.height + 0.05 && b.position.y < a.position.y + a.size.height + 0.05
-    && a.position.z < b.position.z + b.size.depth + 0.05 && b.position.z < a.position.z + a.size.depth + 0.05;
-}
-
-/** Floor and lid slats have to reach both walls that carry them, the same walls the recipe bears them on. */
+/** Floor and lid slats have to meet both walls that carry them. The same boxesMeet the layout used. */
 export function slatBearingGaps(project: YardProject): string[] {
-  const left = project.panels.filter((panel) => /left (?:side|wall)/i.test(panel.name));
-  const right = project.panels.filter((panel) => /right (?:side|wall)/i.test(panel.name));
+  const left = project.panels.filter((panel) => /left (?:side|wall)/i.test(panel.name)).map(panelBox);
+  const right = project.panels.filter((panel) => /right (?:side|wall)/i.test(panel.name)).map(panelBox);
   if (!left.length || !right.length) return [];
   const gaps: string[] = [];
   for (const slat of project.panels.filter((panel) => /(?:bottom|lid|top|floor) slat/i.test(panel.name))) {
-    if (!left.some((wall) => overlaps(slat, wall)) || !right.some((wall) => overlaps(slat, wall))) gaps.push(`${slat.name} does not bridge the side walls`);
+    if (!slatBridges(panelBox(slat), left, right)) gaps.push(`${slat.name} does not bridge the side walls`);
   }
   return gaps;
 }
