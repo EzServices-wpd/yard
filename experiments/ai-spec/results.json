@@ -1,0 +1,1671 @@
+{
+  "experiment": "ai-spec",
+  "label": "OLD ENGINE ONLY",
+  "warning": "The new path did not run. neu is null on every row. Do not treat mock-dry-run.json as these results.",
+  "model": "grok-4.5",
+  "provider": "xAI via xaiFetch",
+  "pricePerMillionUsd": {
+    "input": 2,
+    "cachedInput": 0.3,
+    "output": 6,
+    "source": "https://docs.x.ai/developers/models/grok-4.5"
+  },
+  "llm": {
+    "status": "stopped",
+    "error": "XAI_API_KEY is not set. xaiFetch returns \"AI is not available in this environment\". No request was sent."
+  },
+  "defaultPathChanged": false,
+  "failSet": [
+    {
+      "id": "f01",
+      "source": "corpus",
+      "prompt": "8 foot folding table",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Folding table 96\" × 36\" × 30\"",
+        "grade": "fail",
+        "reason": "I3: cut list has 9 pieces, model 13",
+        "refused": null,
+        "standIn": false,
+        "pieces": 13,
+        "overall": {
+          "width": 96,
+          "height": 30,
+          "depth": 36
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f02",
+      "source": "corpus",
+      "prompt": "Andersen 100 Series 36 by 48 double hung window, frame the rough opening",
+      "old": {
+        "family": "opening",
+        "program": null,
+        "kind": "opening",
+        "name": "Andersen 100 Series 36×48 double hung",
+        "grade": "fail",
+        "reason": "I3: cut list has 14 pieces, model 15; I6: step 10 \"Foam, then interior\" lights every part",
+        "refused": null,
+        "standIn": false,
+        "pieces": 15,
+        "overall": {
+          "width": 46,
+          "height": 98,
+          "depth": 7.5
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f03",
+      "source": "corpus",
+      "prompt": "PVC marshmallow launcher",
+      "old": {
+        "family": "frame",
+        "program": null,
+        "kind": "frame",
+        "name": "Catapult",
+        "grade": "fail",
+        "reason": "noun \"PVC marshmallow launcher\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 35,
+        "overall": {
+          "width": 28.8,
+          "height": 24.6,
+          "depth": 25.2
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f04",
+      "source": "corpus",
+      "prompt": "Taj Mahal",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Taj Mahal",
+        "grade": "fail",
+        "reason": "I1: Back iwan reaches neither the floor nor a wall; I1: Back wall reaches neither the floor nor a wall; I1: Chhatri 1 reaches neither the floor nor a wall; I1: Chhatri 2 reaches neither the floor nor a wall; I1: Chhatri ",
+        "refused": null,
+        "standIn": false,
+        "pieces": 25,
+        "overall": {
+          "width": 24,
+          "height": 20,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f05",
+      "source": "corpus",
+      "prompt": "a roller coaster",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Roller Coaster 4\" × 4\" × 1/2\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 5,
+        "overall": {
+          "width": 4,
+          "height": 0.5,
+          "depth": 4
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f06",
+      "source": "corpus",
+      "prompt": "a thing to raise my laptop",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Thing To Raise My Laptop",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": false,
+        "pieces": 24,
+        "overall": {
+          "width": 25,
+          "height": 8,
+          "depth": 8.7
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f07",
+      "source": "corpus",
+      "prompt": "bar stools 30 inch seat height pair",
+      "old": {
+        "family": "seat",
+        "program": null,
+        "kind": "closet",
+        "name": "Custom closet",
+        "grade": "fail",
+        "reason": "noun \"bar stools\"; I23: the engine builds this form, but the live path sends it to the learner; I6: step 5 \"Shim, then screw into studs\" lights every part",
+        "refused": null,
+        "standIn": false,
+        "pieces": 5,
+        "overall": {
+          "width": 24,
+          "height": 30,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f08",
+      "source": "corpus",
+      "prompt": "barn birdhouse",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Barn Birdhouse",
+        "grade": "fail",
+        "reason": "I13: Floor is interior plywood on the ground outdoors",
+        "refused": null,
+        "standIn": false,
+        "pieces": 10,
+        "overall": {
+          "width": 10,
+          "height": 13.82,
+          "depth": 8
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f09",
+      "source": "corpus",
+      "prompt": "bathroom medicine cabinet 16 wide 24 high 4 deep",
+      "old": {
+        "family": "hung-cabinet",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Medicine cabinet 16\" × 4\" × 24\"",
+        "grade": "fail",
+        "reason": "I3: cut list has 8 pieces, model 9",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 16,
+          "height": 24,
+          "depth": 4
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f10",
+      "source": "corpus",
+      "prompt": "beehive box",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Langstroth Beehive Box",
+        "grade": "fail",
+        "reason": "I1: Left side reaches neither the floor nor a wall; I1: Right side reaches neither the floor nor a wall",
+        "refused": null,
+        "standIn": false,
+        "pieces": 6,
+        "overall": {
+          "width": 16.25,
+          "height": 10.4994,
+          "depth": 19.875
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f11",
+      "source": "corpus",
+      "prompt": "bread box",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Bread Box 24\" × 16\" × 16\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 5,
+        "overall": {
+          "width": 24,
+          "height": 16,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f12",
+      "source": "corpus",
+      "prompt": "butcher block countertop 6 foot",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Butcher block cart 72\" × 16\" × 30\"",
+        "grade": "fail",
+        "reason": "noun \"butcher block countertop\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 13,
+        "overall": {
+          "width": 72,
+          "height": 30,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f13",
+      "source": "corpus",
+      "prompt": "candle holder",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Candle Holder 24\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 24,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f14",
+      "source": "corpus",
+      "prompt": "cardboard rocket ship",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Rocket",
+        "grade": "fail",
+        "reason": "noun \"rocket ship\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 16,
+        "overall": {
+          "width": 8.8,
+          "height": 36,
+          "depth": 8.8
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f15",
+      "source": "corpus",
+      "prompt": "chicken coop 4 by 6",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Chicken coop 72\" × 48\" × 72\"",
+        "grade": "fail",
+        "reason": "size \"4 by 6\" W=48; size \"4 by 6\" D=72; C15: step \"Stand the legs and screw the floor frame between them\" fits carriage bolts, not on Buy; I9: steps or notes use carriage bolts; Buy has none; I9: steps or notes use latch",
+        "refused": null,
+        "standIn": false,
+        "pieces": 27,
+        "overall": {
+          "width": 72,
+          "height": 72,
+          "depth": 48
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f16",
+      "source": "corpus",
+      "prompt": "chicken tractor",
+      "old": {
+        "family": "vehicle",
+        "program": null,
+        "kind": "vehicle",
+        "name": "Tractor",
+        "grade": "fail",
+        "reason": "H-craft",
+        "refused": null,
+        "standIn": false,
+        "pieces": 354,
+        "overall": {
+          "width": 10,
+          "height": 5.2,
+          "depth": 5.5
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f17",
+      "source": "corpus",
+      "prompt": "coat rack 36 wide 12 high 4 deep",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Coat rack 36\" × 4\" × 12\"",
+        "grade": "fail",
+        "reason": "I3: cut list has 2 pieces, model 8",
+        "refused": null,
+        "standIn": false,
+        "pieces": 8,
+        "overall": {
+          "width": 36,
+          "height": 12,
+          "depth": 4
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f18",
+      "source": "corpus",
+      "prompt": "cold frame",
+      "old": {
+        "family": "frame",
+        "program": null,
+        "kind": "frame",
+        "name": "Cold Frame",
+        "grade": "fail",
+        "reason": "H-craft, H-standin",
+        "refused": null,
+        "standIn": false,
+        "pieces": 108,
+        "overall": {
+          "width": 25,
+          "height": 24.5,
+          "depth": 25
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f19",
+      "source": "corpus",
+      "prompt": "cornhole boards set",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Cornhole Boards Set",
+        "grade": "fail",
+        "reason": "H-craft, H-standin",
+        "refused": null,
+        "standIn": false,
+        "pieces": 24,
+        "overall": {
+          "width": 25,
+          "height": 8,
+          "depth": 8.7
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f20",
+      "source": "corpus",
+      "prompt": "deck stairs",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Deck stairs",
+        "grade": "fail",
+        "reason": "I1: Tread 1 reaches neither the floor nor a wall; I1: Tread 2 reaches neither the floor nor a wall",
+        "refused": null,
+        "standIn": false,
+        "pieces": 15,
+        "overall": {
+          "width": 36.06,
+          "height": 22.875,
+          "depth": 31.725
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f21",
+      "source": "corpus",
+      "prompt": "desk organizer",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Desk organizer 24\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "I22: names \"Table\" but built a simple stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 24,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f22",
+      "source": "corpus",
+      "prompt": "dog bed frame",
+      "old": {
+        "family": "furniture",
+        "program": null,
+        "kind": "furniture",
+        "name": "Dog bed 36\" × 28\"",
+        "grade": "fail",
+        "reason": "noun \"dog bed frame\"; I23: the engine builds this form, but the live path sends it to the learner; I6: step 6 \"Sand every edge and add the cushion\" lights every part",
+        "refused": null,
+        "standIn": false,
+        "pieces": 15,
+        "overall": {
+          "width": 36,
+          "height": 8.5,
+          "depth": 28
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f23",
+      "source": "corpus",
+      "prompt": "dual monitor stand",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Dual Monitor Stand 16\" × 10\" × 5\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 9,
+        "overall": {
+          "width": 16,
+          "height": 5,
+          "depth": 10
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f24",
+      "source": "corpus",
+      "prompt": "ferris wheel",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Ferris wheel",
+        "grade": "fail",
+        "reason": "I1: Axle reaches neither the floor nor a wall; I1: Back spoke 1 reaches neither the floor nor a wall; I1: Front spoke 1 reaches neither the floor nor a wall",
+        "refused": null,
+        "standIn": false,
+        "pieces": 20,
+        "overall": {
+          "width": 18,
+          "height": 18.78,
+          "depth": 8
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f25",
+      "source": "corpus",
+      "prompt": "floor guitar stand",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Floor Guitar Stand 48\" × 24\" × 42\"",
+        "grade": "fail",
+        "reason": "I22: names \"Guitar\" but built a simple stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 9,
+        "overall": {
+          "width": 48,
+          "height": 42,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f26",
+      "source": "corpus",
+      "prompt": "garage shelving 48 wide 72 tall 18 deep",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Storage unit 48\" × 18\" × 72\"",
+        "grade": "fail",
+        "reason": "noun \"garage shelving\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 12,
+        "overall": {
+          "width": 48,
+          "height": 72,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f27",
+      "source": "corpus",
+      "prompt": "garden bench 48 inch",
+      "old": {
+        "family": "seat",
+        "program": "bench",
+        "kind": "closet",
+        "name": "Garden bench 48\" × 16\" × 18\"",
+        "grade": "fail",
+        "reason": "I13: Center support 1 is interior plywood on the ground outdoors; I13: Center support 2 is interior plywood on the ground outdoors",
+        "refused": null,
+        "standIn": false,
+        "pieces": 15,
+        "overall": {
+          "width": 48,
+          "height": 18,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f28",
+      "source": "corpus",
+      "prompt": "jewelry chest",
+      "old": {
+        "family": "floor-carcase",
+        "program": null,
+        "kind": "custom",
+        "name": "Jewelry box",
+        "grade": "fail",
+        "reason": "noun \"jewelry chest\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 10,
+        "overall": {
+          "width": 10,
+          "height": 3.41,
+          "depth": 5.5
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f29",
+      "source": "corpus",
+      "prompt": "key holder wall mounted",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Peg rail 36\" · 6 pegs",
+        "grade": "fail",
+        "reason": "noun \"key holder\"; I6: step 4 \"Clear wall mount — PDF states mount height\" lights every part",
+        "refused": null,
+        "standIn": false,
+        "pieces": 7,
+        "overall": {
+          "width": 36,
+          "height": 5.25,
+          "depth": 4
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f30",
+      "source": "corpus",
+      "prompt": "kids play kitchen",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Kids Play Kitchen",
+        "grade": "fail",
+        "reason": "H-craft, H-standin",
+        "refused": null,
+        "standIn": false,
+        "pieces": 24,
+        "overall": {
+          "width": 25,
+          "height": 8,
+          "depth": 8.7
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f31",
+      "source": "corpus",
+      "prompt": "murphy bed",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Murphy bed",
+        "grade": "fail",
+        "reason": "I1: Bed face reaches neither the floor nor a wall; I1: Bed frame left rail reaches neither the floor nor a wall; I1: Bed frame right rail reaches neither the floor nor a wall; I1: Fold bracket 1 reaches neither the floor",
+        "refused": null,
+        "standIn": false,
+        "pieces": 10,
+        "overall": {
+          "width": 66,
+          "height": 86,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f32",
+      "source": "corpus",
+      "prompt": "napkin holder",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Napkin Holder 24\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 24,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f33",
+      "source": "corpus",
+      "prompt": "outdoor cabinet",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Outdoor cabinet 36\" × 16\" × 30\"",
+        "grade": "fail",
+        "reason": "I13: Back is interior plywood on the ground outdoors; I13: Bottom is interior plywood on the ground outdoors; I13: Left door is interior plywood on the ground outdoors; I13: Left upright is interior plywood on the ground",
+        "refused": null,
+        "standIn": false,
+        "pieces": 12,
+        "overall": {
+          "width": 36,
+          "height": 30,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f34",
+      "source": "corpus",
+      "prompt": "over toilet cabinet",
+      "old": {
+        "family": "straddle",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Over-toilet 27\" × 9\" × 68\"",
+        "grade": "fail",
+        "reason": "noun \"over toilet cabinet\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 7,
+        "overall": {
+          "width": 27,
+          "height": 68,
+          "depth": 9
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f35",
+      "source": "corpus",
+      "prompt": "phone stand",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Phone Stand 16\" × 10\" × 5\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 9,
+        "overall": {
+          "width": 16,
+          "height": 5,
+          "depth": 10
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f36",
+      "source": "corpus",
+      "prompt": "plant stand for a bay window",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Plant Stand For Bay Window 48\" × 24\" × 42\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 9,
+        "overall": {
+          "width": 48,
+          "height": 42,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f37",
+      "source": "corpus",
+      "prompt": "porch swing",
+      "old": {
+        "family": "seat",
+        "program": "bench",
+        "kind": "closet",
+        "name": "Porch swing frame 48\" × 78\"",
+        "grade": "fail",
+        "reason": "I1: Back post reaches neither the floor nor a wall; I1: Back slat 1 reaches neither the floor nor a wall; I1: Back slat 2 reaches neither the floor nor a wall; I1: Back slat 3 reaches neither the floor nor a wall; I1: Ce",
+        "refused": null,
+        "standIn": false,
+        "pieces": 23,
+        "overall": {
+          "width": 48,
+          "height": 78,
+          "depth": 36
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f38",
+      "source": "corpus",
+      "prompt": "sandbox with a lid",
+      "old": {
+        "family": "furniture",
+        "program": null,
+        "kind": "furniture",
+        "name": "Sandbox",
+        "grade": "fail",
+        "reason": "H-craft, H-standin",
+        "refused": null,
+        "standIn": false,
+        "pieces": 76,
+        "overall": {
+          "width": 37,
+          "height": 24.5,
+          "depth": 19
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f39",
+      "source": "corpus",
+      "prompt": "somewhere to put my shoes by the door",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Storage unit 36\" × 16\" × 30\"",
+        "grade": "fail",
+        "reason": "noun \"somewhere to put my shoes\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 6,
+        "overall": {
+          "width": 36,
+          "height": 30,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f40",
+      "source": "corpus",
+      "prompt": "storage cubby 3x3",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Storage unit 3\" × 3\" × 30\"",
+        "grade": "fail",
+        "reason": "noun \"cubby\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 5,
+        "overall": {
+          "width": 3,
+          "height": 30,
+          "depth": 3
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f41",
+      "source": "extra",
+      "prompt": "queen crib with a drawer underneath",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Storage unit 36\" × 16\" × 30\"",
+        "grade": "fail",
+        "reason": "built \"Storage unit 36\" × 16\" × 30\"\", not the asked object",
+        "refused": null,
+        "standIn": false,
+        "pieces": 11,
+        "overall": {
+          "width": 36,
+          "height": 30,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f42",
+      "source": "corpus",
+      "prompt": "coat bench",
+      "old": {
+        "family": "seat",
+        "program": "bench",
+        "kind": "closet",
+        "name": "Coat bench 48\" × 16\" × 72\"",
+        "grade": "fail",
+        "reason": "I3: cut list has 12 pieces, model 20; I7: Hat shelf spans 45\" (limit 33\")",
+        "refused": null,
+        "standIn": false,
+        "pieces": 20,
+        "overall": {
+          "width": 48,
+          "height": 72,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f43",
+      "source": "corpus",
+      "prompt": "step ladder 3 steps",
+      "old": {
+        "family": "ladder",
+        "program": null,
+        "kind": "ladder",
+        "name": "Ladder",
+        "grade": "fail",
+        "reason": "count \"3 steps\" steps=3",
+        "refused": null,
+        "standIn": false,
+        "pieces": 88,
+        "overall": {
+          "width": 19,
+          "height": 96.5,
+          "depth": 8
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f44",
+      "source": "extra",
+      "prompt": "room divider screen 72 tall 60 wide three panels",
+      "old": {
+        "family": "closet",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Room Divider Screen Three Panels 60\" × 1\" × 72\"",
+        "grade": "fail",
+        "reason": "stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 5,
+        "overall": {
+          "width": 60,
+          "height": 72,
+          "depth": 1
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f45",
+      "source": "corpus",
+      "prompt": "peg rack",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Peg Rack 24\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "H-standin",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 24,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f46",
+      "source": "extra",
+      "prompt": "drafting table 48 wide 30 deep that tilts",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Table 48\" × 30\" × 30\"",
+        "grade": "fail",
+        "reason": "tilt was not built; this is a fixed table",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 48,
+          "height": 30,
+          "depth": 30
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f47",
+      "source": "corpus",
+      "prompt": "kids playhouse for a 5 year old",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Kids Playhouse For Year Old 48\" × 48\" × 60\"",
+        "grade": "fail",
+        "reason": "I22: names \"House\" but built a simple stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 20,
+        "overall": {
+          "width": 48,
+          "height": 60,
+          "depth": 48
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f48",
+      "source": "corpus",
+      "prompt": "treehouse",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Treehouse 36\" × 18\" × 36\"",
+        "grade": "fail",
+        "reason": "I22: names \"House\" but built a simple stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 12,
+        "overall": {
+          "width": 36,
+          "height": 36,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f49",
+      "source": "extra",
+      "prompt": "quilt rack 36 wide for folded quilts",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Quilt Rack For Folded Quilts 36\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 36,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "f50",
+      "source": "extra",
+      "prompt": "pot rack to hang over a 36 inch range",
+      "old": {
+        "family": "hung-open",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Pot Rack To Hang Over Range 36\" × 6\" × 12\"",
+        "grade": "fail",
+        "reason": "stand-in",
+        "refused": null,
+        "standIn": true,
+        "pieces": 3,
+        "overall": {
+          "width": 36,
+          "height": 12,
+          "depth": 6
+        }
+      },
+      "neu": null
+    }
+  ],
+  "holdout": [
+    {
+      "prompt": "3 drawer dresser",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Dresser",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 20,
+        "overall": {
+          "width": 36,
+          "height": 36,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "4 foot bookshelf",
+      "old": {
+        "family": "floor-carcase",
+        "program": "bookcase",
+        "kind": "closet",
+        "name": "Bookcase 48\" tall",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 16,
+        "overall": {
+          "width": 36,
+          "height": 48,
+          "depth": 12
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "60\" desk",
+      "old": {
+        "family": "floor-carcase",
+        "program": "desk",
+        "kind": "closet",
+        "name": "Desk 60\" × 24\" × 29\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 40,
+        "overall": {
+          "width": 60,
+          "height": 29,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "TV console 55 inch walnut",
+      "old": {
+        "family": "floor-carcase",
+        "program": "media",
+        "kind": "closet",
+        "name": "Walnut TV console 55\" wide",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 16,
+        "overall": {
+          "width": 55,
+          "height": 22,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "adirondack chair",
+      "old": {
+        "family": "furniture",
+        "program": null,
+        "kind": "furniture",
+        "name": "Adirondack chair",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 21,
+        "overall": {
+          "width": 25.9,
+          "height": 37.9,
+          "depth": 23.9
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "armoire with doors 36 wide 24 deep 72 tall",
+      "old": {
+        "family": "floor-carcase",
+        "program": "wardrobe",
+        "kind": "closet",
+        "name": "Armoire 36\" × 24\" × 72\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 8,
+        "overall": {
+          "width": 36,
+          "height": 72,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "bathroom vanity 30 inch",
+      "old": {
+        "family": "floor-carcase",
+        "program": "vanity",
+        "kind": "closet",
+        "name": "Vanity 30\" wide",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 30,
+          "height": 34,
+          "depth": 21
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "bookcase 36 wide 72 tall 12 deep",
+      "old": {
+        "family": "floor-carcase",
+        "program": "bookcase",
+        "kind": "closet",
+        "name": "Bookcase 36\" × 12\" × 72\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 16,
+        "overall": {
+          "width": 36,
+          "height": 72,
+          "depth": 12
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "bookshelf 36 wide 72 tall out of 1x10 pine",
+      "old": {
+        "family": "floor-carcase",
+        "program": "bookcase",
+        "kind": "closet",
+        "name": "Pine Bookcase 36\" × 72\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 16,
+        "overall": {
+          "width": 36,
+          "height": 72,
+          "depth": 9.25
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "bunk bed twin over twin",
+      "old": {
+        "family": "bunk",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Bunk bed 82\" long × 44\" wide × 65\" tall",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 50,
+        "overall": {
+          "width": 82,
+          "height": 65,
+          "depth": 44
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "chest of drawers 30 wide 44 tall 18 deep with 5 drawers",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Chest 30\" × 18\" × 44\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 30,
+        "overall": {
+          "width": 30,
+          "height": 44,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "closet 72 wide 96 tall 24 deep",
+      "old": {
+        "family": "floor-carcase",
+        "program": "closet",
+        "kind": "closet",
+        "name": "Closet 72\" × 24\" × 96\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 21,
+        "overall": {
+          "width": 72,
+          "height": 96,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "coffee table made from 2x4s",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Coffee table 40\" × 40\" × 18\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 40,
+          "height": 18,
+          "depth": 40
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "dining table 72 by 36",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Dining table 72\" × 36\" × 30\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 72,
+          "height": 30,
+          "depth": 36
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "dresser 36 wide 34 tall 18 deep with 4 drawers",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Dresser 36\" × 18\" × 34\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 25,
+        "overall": {
+          "width": 36,
+          "height": 34,
+          "depth": 18
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "file cabinet 20 wide 30 tall 24 deep with 1 door and 1 drawer",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "File cabinet 20\" × 24\" × 30\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 14,
+        "overall": {
+          "width": 20,
+          "height": 30,
+          "depth": 24
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "craft cabinet 30 wide 60 tall 16 deep with 2 doors and 2 drawers",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Craft cabinet 30\" × 16\" × 60\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 20,
+        "overall": {
+          "width": 30,
+          "height": 60,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "console table 48 long 12 deep",
+      "old": {
+        "family": "table",
+        "program": "table",
+        "kind": "closet",
+        "name": "Console table 48\" × 12\" × 30\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 9,
+        "overall": {
+          "width": 48,
+          "height": 30,
+          "depth": 12
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "black nightstand",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Nightstand 20\" × 16\" × 24\"",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 11,
+        "overall": {
+          "width": 20,
+          "height": 24,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "prompt": "entry shoe rack 24 wide",
+      "old": {
+        "family": "floor-carcase",
+        "program": "storage",
+        "kind": "closet",
+        "name": "Shoe rack 24\" wide",
+        "grade": "pass",
+        "reason": "pass",
+        "refused": null,
+        "standIn": false,
+        "pieces": 7,
+        "overall": {
+          "width": 24,
+          "height": 18,
+          "depth": 12
+        }
+      },
+      "neu": null
+    }
+  ],
+  "canaries": [
+    {
+      "id": "linen",
+      "prompt": "linen closet 31.5 wide 78 tall 16 deep",
+      "old": {
+        "family": "floor-carcase",
+        "program": "closet",
+        "kind": "closet",
+        "name": "Linen 31 1/2\" × 16\" × 78\"",
+        "grade": "canary-pass",
+        "reason": "Linen 31 1/2\" × 16\" × 78\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 11,
+        "overall": {
+          "width": 31.5,
+          "height": 78,
+          "depth": 16
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "pocket-vanity",
+      "prompt": "bathroom pocket vanity (original trapezoid, POCKET_DREAM)",
+      "old": {
+        "family": "floor-carcase",
+        "program": null,
+        "kind": "closet",
+        "name": "Bathroom pocket vanity",
+        "grade": "canary-pass",
+        "reason": "Bathroom pocket vanity",
+        "refused": null,
+        "standIn": false,
+        "pieces": 50,
+        "overall": {
+          "width": 48.875,
+          "height": 104,
+          "depth": 35.5
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "andersen",
+      "prompt": "Andersen 100 Series 36 by 48 double hung window, frame the rough opening",
+      "old": {
+        "family": "opening",
+        "program": null,
+        "kind": "opening",
+        "name": "Andersen 100 Series 36×48 double hung",
+        "grade": "canary-pass",
+        "reason": "Andersen 100 Series 36×48 double hung",
+        "refused": null,
+        "standIn": false,
+        "pieces": 15,
+        "overall": {
+          "width": 46,
+          "height": 98,
+          "depth": 7.5
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "desk-knee",
+      "prompt": "desk 60 inches wide by 30 deep by 29 high with drawers and 24 inch knee space",
+      "old": {
+        "family": "floor-carcase",
+        "program": "desk",
+        "kind": "closet",
+        "name": "Desk 60\" × 30\" × 29\"",
+        "grade": "canary-pass",
+        "reason": "Desk 60\" × 30\" × 29\"",
+        "refused": null,
+        "standIn": false,
+        "pieces": 40,
+        "overall": {
+          "width": 60,
+          "height": 29,
+          "depth": 30
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "eiffel-3ft",
+      "prompt": "3 foot Eiffel Tower from popsicle sticks",
+      "old": {
+        "family": "eiffel",
+        "program": null,
+        "kind": "eiffel",
+        "name": "Eiffel Tower",
+        "grade": "canary-pass",
+        "reason": "Eiffel Tower",
+        "refused": null,
+        "standIn": false,
+        "pieces": 784,
+        "overall": {
+          "width": 15.2,
+          "height": 37.4,
+          "depth": 15.2
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "cat-tree",
+      "prompt": "cat tree",
+      "old": {
+        "family": "figure",
+        "program": null,
+        "kind": "figure",
+        "name": "Cat tree",
+        "grade": "canary-pass",
+        "reason": "Cat tree",
+        "refused": null,
+        "standIn": false,
+        "pieces": 20,
+        "overall": {
+          "width": 20,
+          "height": 48,
+          "depth": 20
+        }
+      },
+      "neu": null
+    },
+    {
+      "id": "step-stool",
+      "prompt": "step stool",
+      "old": {
+        "family": "custom",
+        "program": null,
+        "kind": "custom",
+        "name": "Step stool with 2 steps",
+        "grade": "canary-pass",
+        "reason": "Step stool with 2 steps",
+        "refused": null,
+        "standIn": false,
+        "pieces": 18,
+        "overall": {
+          "width": 16,
+          "height": 18,
+          "depth": 22
+        }
+      },
+      "neu": null
+    }
+  ]
+}

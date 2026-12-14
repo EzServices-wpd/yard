@@ -1,0 +1,319 @@
+/**
+ * Bakeoff for the parts-spec planner. Default path is not involved.
+ *
+ * With XAI_API_KEY and YARD_AI_SPEC=1, each prompt goes through planWithAi.
+ * With no key, or a 401/402 from xAI, this stops the model loop, writes the
+ * old engine's results, and writes experiments/ai-spec/mock-dry-run.json from
+ * recorded specs. That file is labeled MOCK. It is not a model result.
+ *
+ *   npx tsx scripts/ai-spec-bakeoff.ts
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { hasXaiKey } from "../src/lib/ai/xai.server.ts";
+import { checkCompiled } from "../src/lib/yard/aiSpec/check.ts";
+import { compilePartsSpec } from "../src/lib/yard/aiSpec/compile.ts";
+import { planWithAi, PRICE } from "../src/lib/yard/aiSpec/plan.ts";
+import { normalizeSpec } from "../src/lib/yard/aiSpec/schema.ts";
+import { detectHouseFamily } from "../src/lib/yard/family.ts";
+import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
+import type { YardProject } from "../src/lib/yard/types.ts";
+import { offline } from "./eval-lib.ts";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const outDir = join(root, "experiments/ai-spec");
+
+type GateRow = {
+  prompt: string;
+  grade?: string;
+  classes?: string[];
+  header?: string;
+  honor?: { items?: { demand: string; ok: boolean }[] };
+  invariants?: { id: string; msg: string; scored?: boolean }[];
+};
+
+type OldRow = {
+  family: string;
+  program: string | null;
+  kind: string;
+  name: string;
+  grade: string;
+  reason: string;
+  refused: string | null;
+  standIn: boolean;
+  pieces: number;
+  overall: YardProject["overall"];
+};
+
+const prompts = JSON.parse(readFileSync(join(outDir, "prompts.json"), "utf8")) as {
+  fail: { id: string; source: string; prompt: string }[];
+  holdout: string[];
+};
+const canaries = JSON.parse(readFileSync(join(root, "evals/corpus/canaries.json"), "utf8")) as {
+  canaries: { id: string; prompt: string }[];
+};
+const gate = JSON.parse(readFileSync(join(root, "evals/gate.json"), "utf8")) as { prompts: GateRow[] };
+const gateByPrompt = new Map(gate.prompts.map((row) => [row.prompt, row]));
+
+function gateReason(row: GateRow | undefined): string | null {
+  if (!row) return null;
+  const honor = (row.honor?.items ?? []).filter((item) => !item.ok).map((item) => item.demand);
+  const inv = (row.invariants ?? []).filter((item) => item.scored).map((item) => `${item.id}: ${item.msg}`);
+  const text = [...honor, ...inv].join("; ");
+  return text || (row.classes ?? []).join(", ") || row.grade || null;
+}
+
+function oldEngine(prompt: string, mode: "gate" | "canary" = "gate"): OldRow {
+  const project = offline(() => generateFromPrompt(prompt));
+  const house = detectHouseFamily(prompt);
+  const row = gateByPrompt.get(prompt);
+  const notes = (project.notes ?? []).join("\n");
+  const standInNote = /simple (?:panel|wall-hung shelf)/i.test(notes);
+  const genericBox = /^storage unit\b/i.test(project.name) && !/\bstorage unit\b/i.test(prompt);
+  const tiltDropped = /\btilt/i.test(prompt) && !/tilt/i.test(`${project.name}\n${notes}`);
+  const builtPieces = project.panels.length + (project.instances?.length ?? 0);
+  const liveFail = !!project.refused || !!project.standIn || !!project.unmatched || builtPieces < 3 || standInNote || genericBox || tiltDropped;
+  const grade = mode === "canary"
+    ? (liveFail ? "canary-fail" : "canary-pass")
+    : (row?.grade ?? (liveFail ? "fail" : "pass"));
+  const reason = (mode === "canary" ? null : gateReason(row))
+    ?? project.refused
+    ?? (genericBox ? `built "${project.name}", not the asked object` : null)
+    ?? (tiltDropped ? "tilt was not built; this is a fixed table" : null)
+    ?? (project.standIn || standInNote ? "stand-in" : null)
+    ?? (project.unmatched ? "unmatched" : null)
+    ?? (builtPieces < 3 ? "fewer than 3 parts" : null)
+    ?? (mode === "canary" ? project.name : null)
+    ?? project.cardNote
+    ?? "";
+  return {
+    family: project.fitted?.family ?? house?.family ?? project.kind,
+    program: project.fitted?.program ?? null,
+    kind: project.kind,
+    name: project.name,
+    grade,
+    reason: reason.slice(0, 220),
+    refused: project.refused ?? null,
+    standIn: !!project.standIn,
+    pieces: builtPieces,
+    overall: project.overall,
+  };
+}
+
+function clip(text: string, n = 90): string {
+  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
+}
+
+type Scored = { id?: string; source?: string; prompt: string; old: OldRow; neu: null | Record<string, unknown> };
+
+const failRows: Scored[] = [];
+const holdRows: Scored[] = [];
+const canaryRows: Scored[] = [];
+
+console.error(`old engine: ${prompts.fail.length} fail-set, ${prompts.holdout.length} holdout, ${canaries.canaries.length} canaries`);
+for (const row of prompts.fail) {
+  process.stderr.write(`  old ${row.id}\n`);
+  failRows.push({ ...row, old: oldEngine(row.prompt), neu: null });
+}
+for (const prompt of prompts.holdout) {
+  process.stderr.write(`  old holdout\n`);
+  holdRows.push({ prompt, old: oldEngine(prompt), neu: null });
+}
+for (const row of canaries.canaries) {
+  process.stderr.write(`  old canary ${row.id}\n`);
+  canaryRows.push({ id: row.id, prompt: row.prompt, old: oldEngine(row.prompt, "canary"), neu: null });
+}
+
+const key = hasXaiKey();
+let stopped: { status?: number; error: string } | null = key ? null : { error: "XAI_API_KEY is not set. xaiFetch returns \"AI is not available in this environment\". No request was sent." };
+
+if (key) {
+  process.env.YARD_AI_SPEC = "1";
+  process.env.YARD_DAILY_AI_CAP = process.env.YARD_DAILY_AI_CAP ?? "500";
+  const runNew = async (prompt: string) => {
+    const result = await planWithAi(prompt);
+    if (!result.ok && result.stopped) {
+      stopped = { status: result.status, error: result.error ?? result.message };
+      return null;
+    }
+    if (!result.ok) {
+      return {
+        specValid: !!result.spec,
+        declined: !!result.declined,
+        repairs: result.repairs,
+        checksPass: false,
+        partsSane: false,
+        buySane: false,
+        message: result.message,
+        failures: result.failures,
+        latencyMs: result.latencyMs,
+        calls: result.calls,
+        promptTokens: result.usage.prompt_tokens ?? 0,
+        completionTokens: result.usage.completion_tokens ?? 0,
+        costUsd: result.costUsd,
+      };
+    }
+    return {
+      specValid: true,
+      declined: false,
+      repairs: result.repairs,
+      checksPass: true,
+      partsSane: result.check.partsSane,
+      buySane: result.check.buySane,
+      via: result.compiled.via,
+      template: result.spec.template,
+      name: result.compiled.project.name,
+      pieces: result.compiled.project.panels.length,
+      cutLines: result.compiled.plan.cutList.length,
+      buyLines: result.compiled.plan.bom.length,
+      usd: result.compiled.plan.totals.estCostUsd,
+      latencyMs: result.latencyMs,
+      calls: result.calls,
+      promptTokens: result.usage.prompt_tokens ?? 0,
+      completionTokens: result.usage.completion_tokens ?? 0,
+      costUsd: result.costUsd,
+      notes: result.check.notes.slice(0, 4),
+    };
+  };
+  for (const row of [...failRows, ...holdRows, ...canaryRows]) {
+    if (stopped) break;
+    process.stderr.write(`  new ${row.prompt.slice(0, 60)}\n`);
+    row.neu = await runNew(row.prompt);
+  }
+}
+
+const results = {
+  experiment: "ai-spec",
+  label: stopped ? "OLD ENGINE ONLY" : "LIVE MODEL",
+  warning: stopped
+    ? "The new path did not run. neu is null on every row. Do not treat mock-dry-run.json as these results."
+    : null,
+  model: "grok-4.5",
+  provider: "xAI via xaiFetch",
+  pricePerMillionUsd: { input: PRICE.input * 1e6, cachedInput: PRICE.cached * 1e6, output: PRICE.output * 1e6, source: "https://docs.x.ai/developers/models/grok-4.5" },
+  llm: stopped ? { status: "stopped", ...stopped } : { status: "ran" },
+  defaultPathChanged: false,
+  failSet: failRows,
+  holdout: holdRows,
+  canaries: canaryRows,
+};
+
+writeFileSync(join(outDir, "results.json"), JSON.stringify(results, null, 2) + "\n");
+
+const recorded = [
+  {
+    ask: "bookcase 36 wide 12 deep 72 tall with 4 shelves",
+    note: "Recorded spec, not a model reply. Used to show the compiler on a known-good shape.",
+    raw: { title: "Bookcase", template: "bookcase", size: { width: 36, height: 72, depth: 12 }, shelves: 4, stock: "plywood-3-4-4x8", joinery: "screw" },
+  },
+  {
+    ask: "garage shelving 48 wide 72 tall 18 deep",
+    note: "Recorded spec with no divider. The span gate (I7) should reject a 48 inch shelf. Not a model reply.",
+    raw: { title: "Garage shelving", template: "storage", size: { width: 48, height: 72, depth: 18 }, shelves: 4, stock: "plywood-3-4-4x8", joinery: "screw" },
+  },
+  {
+    ask: "garage shelving 48 wide 72 tall 18 deep with 1 divider",
+    note: "Recorded repair of the case above: one divider, so each shelf stays under the span limit. Not a model reply.",
+    raw: { title: "Garage shelving", template: "storage", size: { width: 48, height: 72, depth: 18 }, shelves: 4, dividers: 1, stock: "plywood-3-4-4x8", joinery: "screw" },
+  },
+  {
+    ask: "8 foot folding table",
+    note: "Recorded spec that ignores folding. The check should reject it. Not a model reply.",
+    raw: { title: "Folding table", template: "table", size: { width: 96, height: 30, depth: 36 }, legs: { count: 4, apron: true }, stock: "plywood-3-4-4x8" },
+  },
+];
+
+const mockCases = recorded.map((row) => {
+  const parsed = normalizeSpec(row.raw);
+  if (!parsed.ok) return { ...row, source: "recorded-mock", specValid: false, errors: parsed.errors };
+  const built = compilePartsSpec(parsed.spec, row.ask);
+  if (!built.ok) return { ...row, source: "recorded-mock", specValid: true, compileError: built.error };
+  const check = checkCompiled(parsed.spec, built, row.ask);
+  return {
+    source: "recorded-mock",
+    ask: row.ask,
+    note: row.note,
+    specValid: true,
+    via: built.via,
+    checksPass: check.failures.length === 0,
+    failures: check.failures,
+    partsSane: check.partsSane,
+    buySane: check.buySane,
+    name: built.project.name,
+    pieces: built.project.panels.length,
+    cutLines: built.plan.cutList.length,
+    buyLines: built.plan.bom.map((line) => ({ name: line.name, quantity: line.quantity, estimatedCost: line.estimatedCost ?? null })),
+    usd: built.plan.totals.estCostUsd,
+    steps: built.plan.instructions.length,
+  };
+});
+
+const mock = {
+  label: "MOCK",
+  warning: "Hand-written specs run through the real compiler. No xAI call. Not a bakeoff result. Not a measure of the model.",
+  cases: mockCases,
+};
+writeFileSync(join(outDir, "mock-dry-run.json"), JSON.stringify(mock, null, 2) + "\n");
+
+const header = [
+  "# Parts-spec bakeoff",
+  "",
+  stopped
+    ? `The model path did not run. ${stopped.error}${stopped.status ? ` (HTTP ${stopped.status})` : ""}`
+    : "The model path ran through xaiFetch.",
+  "",
+  "Old-engine columns are real (`generateFromPrompt` on this commit, grade from evals/gate.json when the prompt is in the gate).",
+  "New-path columns are empty when the model did not run. Recorded-spec engine output is in mock-dry-run.json and is labeled MOCK.",
+  "",
+];
+
+function oldCell(row: OldRow): string {
+  return `${row.grade} · ${row.family}${row.program ? `/${row.program}` : ""} · ${clip(row.reason || row.name, 70)}`;
+}
+
+function table(rows: Scored[]): string {
+  const lines = ["| Prompt | Old engine | New path |", "| --- | --- | --- |"];
+  for (const row of rows) {
+    const neu = row.neu ? JSON.stringify(row.neu) : "not run";
+    lines.push(`| ${row.prompt.replace(/\|/g, "/")} | ${oldCell(row.old).replace(/\|/g, "/")} | ${neu} |`);
+  }
+  return lines.join("\n");
+}
+
+const failingToday = failRows.filter((row) => row.old.grade === "fail" || row.old.grade === "partial").length;
+const holdPass = holdRows.filter((row) => row.old.grade === "pass").length;
+const canaryPass = canaryRows.filter((row) => row.old.grade === "canary-pass").length;
+const md = [
+  ...header,
+  `Fail set: ${failingToday} of ${failRows.length} still fail or are the wrong object on this commit.`,
+  `Holdout: ${holdPass} of ${holdRows.length} still pass the gate.`,
+  `Canaries: ${canaryPass} of ${canaryRows.length} still build (live name, not the price freeze).`,
+  "New path: not run. No median latency and no cost, because no model call was made.",
+  "",
+  "Recorded specs in mock-dry-run.json, engine output real, model not involved:",
+  ...mockCases.map((row) => `- ${row.checksPass ? "checks passed" : "checks failed"}: ${row.ask}${row.failures?.length ? ` (${row.failures[0]})` : ""}`),
+  "",
+  "## Fail set",
+  "",
+  table(failRows),
+  "",
+  "## Canaries",
+  "",
+  table(canaryRows),
+  "",
+  "## Holdout (gate pass)",
+  "",
+  table(holdRows),
+  "",
+  "## Mock dry run",
+  "",
+  "See mock-dry-run.json. Those specs were typed by hand.",
+  "",
+].join("\n");
+writeFileSync(join(outDir, "RESULTS.md"), md);
+
+const extras = failRows.filter((row) => row.source === "extra");
+console.error("\nextra prompts:");
+for (const row of extras) console.error(`  ${row.old.grade}\t${row.old.family}\t${row.old.name}\t${row.prompt}`);
+console.error(stopped ? `\nSTOPPED: ${stopped.error}` : "\nmodel path finished");

@@ -1,0 +1,153 @@
+/**
+ * Run the engine's own gates on a compiled parts spec and turn the failures
+ * into short lines a model can repair. Step-writer bugs (a step that lights
+ * every part, a cut-list count that disagrees with the model) are recorded
+ * and not sent back: changing the spec cannot fix them.
+ */
+import { checkBuild, type Violation } from "../invariants";
+import { validateRecipe } from "../recipeBuild";
+import type { Panel } from "../types";
+import type { Compiled } from "./compile";
+import type { PartsSpec } from "./schema";
+
+/** Invariants a spec change can actually answer. */
+const BLOCKING = new Set(["I1", "I7", "I13", "I37"]);
+
+const CANNOT: { re: RegExp; say: string }[] = [
+  { re: /\b(?:folding|fold-down|fold down|murphy)\b/i, say: "a folding or murphy mechanism" },
+  { re: /\b(?:rough opening|double[- ]hung|andersen)\b/i, say: "a window rough opening" },
+  { re: /\b(?:popsicle|craft sticks?)\b/i, say: "a craft-stick model" },
+  { re: /\b(?:eiffel tower|taj mahal|roller coaster|ferris wheel)\b/i, say: "that landmark or machine" },
+  { re: /\btilt(?:s|ing|ed)?\b/i, say: "a tilting top" },
+];
+
+export type SpecCheck = {
+  failures: string[];
+  /** Engine notes that do not block the spec. Included in the bakeoff, not the repair prompt. */
+  notes: string[];
+  violations: Violation[];
+  partsSane: boolean;
+  buySane: boolean;
+  sizeOk: boolean;
+};
+
+function countNamed(panels: Panel[], type: Panel["type"], name: RegExp): number {
+  const byType = panels.filter((p) => p.type === type);
+  if (byType.length) return byType.length;
+  return panels.filter((p) => name.test(p.name)).length;
+}
+
+/** One shelf level can be several panels once a divider splits the bay. Count heights, not pieces. */
+function shelfLevels(panels: Panel[]): number {
+  const shelves = panels.filter((p) => p.type === "shelf");
+  const rows = shelves.length ? shelves : panels.filter((p) => /^shelf\b/i.test(p.name));
+  if (!rows.length) return 0;
+  return new Set(rows.map((p) => Math.round(p.position.y * 8) / 8)).size;
+}
+
+function drawerCount(panels: Panel[]): number {
+  const ids = new Set(panels.map((p) => p.drawerId).filter((id): id is string => !!id));
+  if (ids.size) return ids.size;
+  const fronts = panels.filter((p) => p.type === "drawer" || /^drawer( \d+)?$/i.test(p.name));
+  return fronts.length;
+}
+
+function inches(n: number): string {
+  const eighth = Math.round(n * 8) / 8;
+  return `${eighth}"`;
+}
+
+export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: string): SpecCheck {
+  const failures: string[] = [];
+  const notes: string[] = [];
+  const { project, plan, recipe, canonical } = built;
+
+  if (project.refused) failures.push(project.refused);
+  if (project.displayOnly) failures.push("The engine returned a display-only block, with no cut list.");
+  if (!project.panels.length) failures.push("The engine built no parts.");
+
+  if (recipe && project.panels.length) {
+    const recipeFails = validateRecipe(recipe, { project, count: 1, size: spec.size }, canonical);
+    for (const line of recipeFails) failures.push(line);
+  }
+
+  const sizeOk = (["width", "height", "depth"] as const).every((axis) => Math.abs(project.overall[axis] - spec.size[axis]) <= 2);
+  if (project.panels.length) {
+    for (const axis of ["width", "height", "depth"] as const) {
+      const got = project.overall[axis];
+      const want = spec.size[axis];
+      if (Math.abs(got - want) > 2) failures.push(`Overall ${axis} is ${inches(got)}. The spec asked for ${inches(want)}.`);
+    }
+  }
+
+  if (spec.shelves > 0) {
+    const got = shelfLevels(project.panels);
+    if (got !== spec.shelves) failures.push(`The spec asked for ${spec.shelves} shelves. The build has ${got}.`);
+  }
+  if (spec.dividers > 0) {
+    const got = countNamed(project.panels, "divider", /\bdivider\b/i);
+    if (got !== spec.dividers) failures.push(`The spec asked for ${spec.dividers} dividers. The build has ${got}.`);
+  }
+  if (spec.doors > 0) {
+    const got = countNamed(project.panels, "door", /^door\b/i);
+    if (got !== spec.doors) failures.push(`The spec asked for ${spec.doors} doors. The build has ${got}.`);
+  }
+  if (spec.drawers.count > 0) {
+    const got = drawerCount(project.panels);
+    if (got !== spec.drawers.count) failures.push(`The spec asked for ${spec.drawers.count} drawers. The build has ${got}.`);
+  }
+  if (spec.legs.count === 4) {
+    const legs = project.panels.filter((p) => /\bleg\b/i.test(p.name)).length;
+    if (legs < 4) failures.push(`The spec asked for 4 legs. The build has ${legs}.`);
+  }
+
+  for (const rule of CANNOT) {
+    if (rule.re.test(userPrompt)) {
+      failures.push(`This ask needs ${rule.say}. These moves cannot build it. Set decline to true and name the closest box, table, or frame.`);
+    }
+  }
+
+  const cuts = plan.cutList;
+  const zero = cuts.filter((c) => !(c.lengthIn > 0) || !(c.widthIn > 0) || !(c.thicknessIn > 0));
+  if (project.panels.length && !cuts.length && plan.partsKind !== "whole") failures.push("The cut list is empty.");
+  for (const c of zero.slice(0, 4)) failures.push(`${c.name} has a zero cut (${c.lengthIn} × ${c.widthIn} × ${c.thicknessIn}).`);
+
+  const bom = plan.bom;
+  const badBuy = bom.filter((b) => !(b.quantity > 0) || (b.estimatedCost != null && b.estimatedCost < 0));
+  if (project.panels.length && !bom.length) failures.push("The Buy list is empty.");
+  for (const b of badBuy.slice(0, 4)) failures.push(`Buy line "${b.name}" has a quantity or price that is not usable.`);
+  if (project.panels.length && !plan.instructions.length) failures.push("The plan has no steps.");
+
+  let violations: Violation[] = [];
+  try {
+    violations = checkBuild(project, canonical, plan);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    notes.push(`invariant check threw: ${message.slice(0, 160)}`);
+  }
+  for (const v of violations) {
+    if (BLOCKING.has(v.id)) failures.push(`${v.id}: ${v.msg}`);
+    else notes.push(`${v.id}: ${v.msg}`);
+  }
+
+  const partsSane = project.panels.length >= 3 && cuts.length > 0 && zero.length === 0 && sizeOk && !project.refused;
+  const buySane = bom.length > 0 && badBuy.length === 0 && bom.some((b) => (b.estimatedCost ?? 0) >= 0);
+
+  return {
+    failures: [...new Set(failures)].slice(0, 8),
+    notes: [...new Set(notes)].slice(0, 12),
+    violations,
+    partsSane,
+    buySane,
+    sizeOk,
+  };
+}
+
+/** What to tell the person when the spec still fails after the repair budget. */
+export function cannotBuild(spec: PartsSpec | null, userPrompt: string, failures: string[]): string {
+  const closest = spec?.closest
+    || (spec ? `${spec.title} (${spec.size.width}×${spec.size.depth}×${spec.size.height})` : null)
+    || "a plywood box";
+  const why = spec?.because || failures[0] || "the engine rejected the spec";
+  return `Can't build "${userPrompt}". Closest is ${closest}. ${why}`;
+}
