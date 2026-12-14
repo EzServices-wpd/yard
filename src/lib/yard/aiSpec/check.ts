@@ -8,7 +8,7 @@ import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
-import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
+import { applyAsk, copyCount, resolvedFootprint, stockFromPrompt, type Compiled } from "./compile";
 import { binCount, moveOf } from "./moves";
 import { panelBox, slatBridges } from "./slats";
 import type { PartsSpec } from "./schema";
@@ -141,6 +141,7 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
   failures.push(...completenessGaps(userPrompt, project));
   failures.push(...slatBearingGaps(project));
   failures.push(...stackedPartGaps(project));
+  failures.push(...pegSpacingGaps(project));
   if (project.panels.some((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1 / 16)) {
     failures.push("a part has no thickness");
   }
@@ -248,12 +249,21 @@ export function footprintMisses(prompt: string, project: YardProject): string[] 
     if (have == null) continue;
     if (Math.abs(have - row.value_in) > 2) misses.push(`typed ${axis} is ${row.value_in} inches and the build is ${Math.round(have)} inches`);
   }
-  const unknown = sizes.filter((row) => row.axis === "unknown");
-  if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
-    const want = [unknown[0].value_in, unknown[1].value_in].sort((a, b) => a - b);
+  const resolved = resolvedFootprint(prompt);
+  if (resolved && resolved !== "grid" && resolved !== "stock") {
+    const want = [resolved.width, resolved.depth].sort((a, b) => a - b);
     const have = [width, project.overall.depth].sort((a, b) => a - b);
     if (Math.abs(want[0] - have[0]) > 2 || Math.abs(want[1] - have[1]) > 2) {
-      misses.push(`typed footprint is ${unknown[0].value_in} by ${unknown[1].value_in} inches and the build is ${Math.round(width)} by ${Math.round(project.overall.depth)}`);
+      misses.push(`typed footprint is ${resolved.width} by ${resolved.depth} inches and the build is ${Math.round(width)} by ${Math.round(project.overall.depth)}`);
+    }
+  } else if (!resolved) {
+    const unknown = sizes.filter((row) => row.axis === "unknown");
+    if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
+      const want = [unknown[0].value_in, unknown[1].value_in].sort((a, b) => a - b);
+      const have = [width, project.overall.depth].sort((a, b) => a - b);
+      if (Math.abs(want[0] - have[0]) > 2 || Math.abs(want[1] - have[1]) > 2) {
+        misses.push(`typed footprint is ${unknown[0].value_in} by ${unknown[1].value_in} inches and the build is ${Math.round(width)} by ${Math.round(project.overall.depth)}`);
+      }
     }
   }
   if (/\bl[\s-]?shaped\b|\bcorner\b/i.test(prompt)) misses.push("the ask is L-shaped or a corner and this build is one rectangle");
@@ -311,7 +321,7 @@ export function objectGaps(prompt: string, project: YardProject): string[] {
     { when: /\bswings?\b/i, say: "a swing needs a seat", ok: /\bseat\b/i.test(names) },
     { when: /\bswings?\b/i, say: "a swing needs a back", ok: /\bback\b/i.test(names) },
     { when: /\bswings?\b/i, say: "a swing needs arms or hanger points", ok: /\b(?:arm|hanger|rope)\b/i.test(names) },
-    { when: /bike storage|bicycle storage/i, say: "decline to the engine: bike storage", ok: false },
+    { when: /\b(?:bikes?|bicycles?)\b/i, say: "decline to the engine: bike storage", ok: !/\b(?:store|storing|storage|hold|holds|holding|holder|rack|racks|racking)\b/i.test(prompt) },
     { when: /\bbunk\b/i, say: "decline to the engine: bunk bed", ok: false },
     { when: /\bbed\b/i, say: "decline to the engine: bed with drawers", ok: !(/drawer/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside/i.test(prompt)) },
     { when: /\bcoop\b|chicken tractor|chicken house/i, say: "a coop needs a roof", ok: /\broof\b/i.test(names) },
@@ -332,6 +342,33 @@ export function sharesHost(panel: { name: string }, panels: { name: string }[]):
   if (/\b(?:peg|hook) \d+\b/i.test(panel.name)) return true;
   if (!/\b(?:bar|hanger|hook|peg)\b/i.test(panel.name)) return false;
   return panels.some((other) => other !== panel && /\b(?:rail|board|post)\b/i.test(other.name));
+}
+
+/**
+ * Pegs and hooks have to be spread along their rail. A pile at one end, a stub
+ * rail, or uneven gaps is a check failure. The engine serves. Nothing is rebuilt.
+ */
+export function pegSpacingGaps(project: YardProject): string[] {
+  const pegs = project.panels.filter((panel) => /\b(?:peg|hook) \d+\b/i.test(panel.name));
+  if (pegs.length < 2) return [];
+  const hosts = project.panels.filter((panel) => /\b(?:rail|board)\b/i.test(panel.name) && !/\b(?:peg|hook) \d+\b/i.test(panel.name));
+  const host = hosts.sort((a, b) => Math.max(b.size.width, b.size.height, b.size.depth) - Math.max(a.size.width, a.size.height, a.size.depth))[0];
+  if (!host) return ["decline to the engine: pegs need a rail"];
+  const along = [
+    { len: host.size.width, at: (panel: YardProject["panels"][number]) => panel.position.x },
+    { len: host.size.height, at: (panel: YardProject["panels"][number]) => panel.position.y },
+    { len: host.size.depth, at: (panel: YardProject["panels"][number]) => panel.position.z },
+  ].sort((a, b) => b.len - a.len)[0];
+  if (along.len <= 2) return [`decline to the engine: ${host.name} is a stub rail`];
+  const places = pegs.map(along.at).sort((a, b) => a - b);
+  const span = places[places.length - 1] - places[0];
+  if (span < 1) return ["decline to the engine: pegs are piled at one end of the rail"];
+  if (along.len + 0.25 < span) return [`decline to the engine: ${host.name} is shorter than the pegs`];
+  const gaps: number[] = [];
+  for (let i = 1; i < places.length; i++) gaps.push(places[i] - places[i - 1]);
+  const mid = gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  if (mid > 0 && gaps.some((gap) => gap < mid * 0.45 || gap > mid * 2.2)) return ["decline to the engine: peg gaps are uneven"];
+  return [];
 }
 
 /** Parts that share one position are a stacked duplicate, not a build. */

@@ -186,16 +186,39 @@ export function ambiguousFootprint(prompt: string): boolean {
   return pairReading(prompt) === "ambiguous";
 }
 
+/**
+ * The inch footprint, converted once. Feet nouns are multiplied by 12 here and
+ * nowhere else. A cubby or grid pair is not a size. Stock pairs are not a size.
+ */
+export function resolvedFootprint(prompt: string): { width: number; depth: number } | "grid" | "stock" | null {
+  const reading = pairReading(prompt);
+  if (reading === "grid") return "grid";
+  if (reading === "stock") return "stock";
+  const match = prompt.match(/\b(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\b/i);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const depth = Number(match[2]);
+  if (reading === "feet") return { width: width * 12, depth: depth * 12 };
+  if (reading === "ambiguous") return null;
+  if (width > 16 || depth > 16) return { width, depth };
+  return null;
+}
+
 /** The person's footprint wins over a size the model invented. "10 by 12" on a pergola is feet. */
 export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
-  const grid = cellGrid(prompt);
-  const sizes = grid ? [] : typedSizes(prompt);
+  const resolved = resolvedFootprint(prompt);
+  const grid = resolved === "grid";
+  const sizes = grid || resolved === "stock" ? [] : typedSizes(prompt);
   const size = { ...spec.size };
   let next = spec;
   if (grid) {
-    next = { ...spec, shelves: Math.max(spec.shelves, grid.rows - 1), dividers: Math.max(spec.dividers, grid.cols - 1) };
-    if (size.width <= grid.cols + 1) size.width = grid.cols * 12;
-    if (size.height <= grid.rows + 1) size.height = grid.rows * 12;
+    const cells = cellGrid(prompt);
+    next = { ...spec, shelves: Math.max(spec.shelves, (cells?.rows ?? 2) - 1), dividers: Math.max(spec.dividers, (cells?.cols ?? 2) - 1) };
+    if (cells && size.width <= cells.cols + 1) size.width = cells.cols * 12;
+    if (cells && size.height <= cells.rows + 1) size.height = cells.rows * 12;
+  } else if (resolved && resolved !== "stock") {
+    size.width = resolved.width;
+    size.depth = resolved.depth;
   }
   for (const row of sizes) {
     if (row.axis === "W") size.width = row.value_in;
@@ -203,11 +226,9 @@ export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
     if (row.axis === "H") size.height = row.value_in;
   }
   const unknown = sizes.filter((row) => row.axis === "unknown");
-  if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
-    const feet = pairReading(prompt) === "feet";
-    const scale = (n: number) => feet && n <= 40 ? n * 12 : n;
-    size.width = scale(unknown[0].value_in);
-    size.depth = scale(unknown[1].value_in);
+  if (!resolved && unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
+    size.width = unknown[0].value_in;
+    size.depth = unknown[1].value_in;
   }
   return { ...next, size };
 }

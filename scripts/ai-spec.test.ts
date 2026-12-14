@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, objectGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, askedTitle, boxLikePrompt, cellGrid, compilePartsSpec, legsMeet, pairReading, smallestGlazingSheet, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, cellGrid, compilePartsSpec, legsMeet, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -845,6 +845,26 @@ describe("building moves", () => {
     assert.match(pots.project.panels.map((panel) => panel.name).join(" "), /Overhead rail/);
     const peg = pots.project.panels.find((panel) => /peg/i.test(panel.name));
     assert.ok(peg && Math.max(peg.size.width, peg.size.height, peg.size.depth) >= 2);
+    const coopFoot = applyFootprint(specOf({ title: "Coop", template: "custom", size: { width: 20, height: 48, depth: 20 } }), "3 by 4 coop");
+    assert.equal(coopFoot.size.width, 36);
+    assert.equal(coopFoot.size.depth, 48);
+    assert.deepEqual(resolvedFootprint("3 by 4 coop"), { width: 36, depth: 48 });
+    assert.deepEqual(footprintMisses("3 by 4 coop", { overall: { width: 36, depth: 48, height: 48 }, panels: [] } as never), []);
+    assert.equal(footprintMisses("3x3 cubby", { overall: { width: 36, depth: 12, height: 36 }, panels: [] } as never).some((line) => /3 by 3/.test(line)), false);
+    const piled = pegSpacingGaps({ panels: [
+      { name: "Peg rail", position: { x: 0, y: 0, z: 0 }, size: { width: 36, height: 3.5, depth: 1.5 } },
+      { name: "Peg 1", position: { x: 0.2, y: 1, z: 1 }, size: { width: 0.75, height: 0.75, depth: 2 } },
+      { name: "Peg 2", position: { x: 0.6, y: 1, z: 1 }, size: { width: 0.75, height: 0.75, depth: 2 } },
+    ] } as never);
+    assert.match(piled.join(" "), /decline to the engine/);
+    assert.deepEqual(pegSpacingGaps(coat.project), []);
+    assert.deepEqual(pegSpacingGaps(pots.project), []);
+    const rods = builtMove("fishing rod holder", { width: 36, height: 18, depth: 8 });
+    assert.deepEqual(pegSpacingGaps(rods.project), []);
+    const bar = builtMove("towel bar set", { width: 24, height: 6, depth: 4 });
+    assert.deepEqual(pegSpacingGaps(bar.project), []);
+    assert.ok(objectGaps("something to store my bikes", bar.project).some((line) => /decline to the engine: bike storage/.test(line)));
+    assert.ok(objectGaps("bicycle holder", bar.project).some((line) => /bike storage/.test(line)));
     assert.equal(smallestGlazingSheet(8, 6), "acrylic-sheet");
     assert.equal(smallestGlazingSheet(36, 25), "acrylic-sheet-48x96");
     assert.ok(MODEL_TIMEOUT_MS >= 1000);
