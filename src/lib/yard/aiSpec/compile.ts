@@ -14,6 +14,7 @@ import { buildSpec } from "../spec";
 import { withCasters } from "../typedModifiers";
 import type { HouseAffordance, HouseFamily } from "../family";
 import { buildFitted } from "../fittedBuild";
+import { namedLumberFromPrompt } from "../namedLumberSpecies";
 import { isOutdoorPrompt } from "../outdoor";
 import { detectMaterial } from "../promptHelpers";
 import { buildRecipe } from "../recipeBuild";
@@ -700,9 +701,9 @@ function withHooks(project: YardProject, count: number, prompt: string): YardPro
   const coat = /\bcoat\b/i.test(prompt);
   const pegLen = coat ? 3.5 : 2;
   const railT = 0.75;
-  const host = project.panels.find((panel) => /header|jamb/i.test(panel.name))
-    ?? project.panels.find((panel) => /\b(?:front|back|wall)\b/i.test(panel.name))
-    ?? project.panels[0];
+  const hosts = project.panels.filter((panel) => /header|jamb|front|back|wall/i.test(panel.name) && !/\b(?:peg|hook)\b/i.test(panel.name));
+  const across = (panel: YardProject["panels"][number]) => Math.max(panel.size.width, panel.size.depth);
+  const host = hosts.sort((a, b) => across(b) - across(a))[0] ?? project.panels[0];
   if (!host) return project;
   const y = Math.min(host.position.y + Math.max(0, host.size.height - 3.5), Math.max(host.position.y, project.overall.height - 3.5));
   const railZ = Math.max(0, host.position.z - railT);
@@ -857,25 +858,32 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = withReading(next, prompt, spec);
-  const shaped = retargetSheets(honestBoards(next, prompt), prompt);
+  const shaped = retargetSheets(honestBoards(next, prompt), prompt, !!spec.exterior);
   return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt);
 }
 
 /** Outdoor classes buy exterior sheet goods, even when the noun alone is not in the live outdoor list. */
-export function outdoorClass(prompt: string): boolean {
-  return isOutdoorPrompt(prompt) || /\b(?:cold frames?|cornhole|playhouses?|planters?|swings?|deck stairs|chicken tractors?|sand\s*box(?:es)?)\b/i.test(prompt);
+export function outdoorClass(prompt: string, exterior = false): boolean {
+  return exterior || isOutdoorPrompt(prompt) || /\b(?:cold frames?|cornhole|playhouses?|planters?|swings?|deck stairs|chicken tractors?|sand\s*box(?:es)?|treehouses?|play structures?|\bdecks?\b|fences?|arbou?rs?|trellises?|mailbox posts?)\b/i.test(prompt);
 }
 
-const INTERIOR_SHEET = /^(?:plywood-(?:3-4|1-2|1-4)-)/;
+const PLY_IDS = [
+  "plywood-1-4-2x4", "plywood-1-4-4x8", "plywood-1-4-4x10",
+  "plywood-1-2-2x4", "plywood-1-2-4x8",
+  "plywood-3-4-2x4", "plywood-exterior-3-4-2x4",
+  "plywood-3-4-4x8", "plywood-exterior-3-4-4x8", "plywood-3-4-4x10",
+];
 
-function sheetFace(panel: YardProject["panels"][number]): number {
-  const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
-  return faces[1] * faces[2];
-}
-
-function fitsProjectPanel(panel: YardProject["panels"][number]): boolean {
-  const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
-  return faces[2] <= 48.1 && faces[1] <= 24.1 && Math.abs(faces[0] - 0.75) < 0.2;
+/** Smallest catalog sheet of this thickness. Under a quarter of a 4x8, that is the project panel. */
+export function sheetForThickness(thin: number, long: number, short: number, outdoor: boolean): string {
+  const items = PLY_IDS.map((id) => getCatalogItem(id)).filter((item): item is NonNullable<typeof item> => !!item);
+  let pool = items.filter((item) => Math.abs((item.dims.thickness ?? 0) - thin) <= 0.08);
+  const exterior = pool.filter((item) => item.id.includes("exterior"));
+  if (outdoor && exterior.length) pool = exterior;
+  if (!outdoor) pool = pool.filter((item) => !item.id.includes("exterior"));
+  const fits = pool.filter((item) => sheetFits(long, short, item.dims.length ?? 0, item.dims.width ?? 0));
+  const ranked = (fits.length ? fits : pool).sort((a, b) => (a.dims.length ?? 0) * (a.dims.width ?? 0) - (b.dims.length ?? 0) * (b.dims.width ?? 0));
+  return ranked[0]?.id ?? (outdoor ? "plywood-exterior-3-4-4x8" : "plywood-3-4-4x8");
 }
 
 /** A lumber cut keeps the board's thickness. A wide face becomes plywood instead of an edge-glued board. */
@@ -889,11 +897,7 @@ function honestBoards(project: YardProject, prompt: string): YardProject {
       const ranked = [...keys].sort((a, b) => panel.size[a] - panel.size[b]);
       const thinKey = ranked[0];
       const midKey = ranked[1];
-      if (panel.materialId.startsWith("plywood-")) {
-        const thick = stockSection(panel.materialId).thick;
-        if (Math.abs(panel.size[thinKey] - thick) < 0.2) return panel;
-        return { ...panel, size: { ...panel.size, [thinKey]: thick } };
-      }
+      if (panel.materialId.startsWith("plywood-")) return panel;
       if (!panel.materialId.startsWith("lumber-")) return panel;
       const wideFace = /\b(?:top|bottom|side|back|front|shelf|door|floor|wall|roof|lid)\b/i.test(panel.name) && panel.size[midKey] > 24.5;
       if (wideFace) {
@@ -909,22 +913,15 @@ function honestBoards(project: YardProject, prompt: string): YardProject {
   };
 }
 
-/** Outdoor plywood is the exterior sheet. A box under about a square foot buys the project panel, not a 4x8. */
-function retargetSheets(project: YardProject, prompt: string): YardProject {
-  const plywood = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
-  const area = plywood.reduce((sum, panel) => sum + sheetFace(panel), 0);
-  const small = area > 0 && area < 144 && plywood.every(fitsProjectPanel);
-  const outdoor = outdoorClass(prompt);
-  if (!outdoor && !small) return project;
+/** Each plywood part is the smallest sheet of its own thickness. A small cut is a project panel, not a 4x8. */
+function retargetSheets(project: YardProject, prompt: string, exterior = false): YardProject {
+  const outdoor = outdoorClass(prompt, exterior);
   return {
     ...project,
     panels: project.panels.map((panel) => {
-      if (!panel.materialId.startsWith("plywood-")) return panel;
-      const thin = Math.min(panel.size.width, panel.size.height, panel.size.depth);
-      if (Math.abs(thin - 0.75) > 0.2) return panel;
-      if (outdoor) return { ...panel, materialId: small ? "plywood-exterior-3-4-2x4" : "plywood-exterior-3-4-4x8" };
-      if (small && INTERIOR_SHEET.test(panel.materialId)) return { ...panel, materialId: "plywood-3-4-2x4" };
-      return panel;
+      if (!panel.materialId.startsWith("plywood-") || /\b(?:foot|glide)\b/i.test(panel.name)) return panel;
+      const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+      return { ...panel, materialId: sheetForThickness(faces[0], faces[2], faces[1], outdoor) };
     }),
   };
 }
@@ -1006,8 +1003,10 @@ function alignBuyToCuts(plan: BuildPlan): BuildPlan {
     const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
     const sheet = item?.formFactor === "sheet" || /plywood|acrylic|poly/i.test(line.catalogId ?? "");
     if (!sheet || (line.catalogId && ids.includes(line.catalogId))) return line;
+    const thick = item?.dims.thickness ?? 0;
+    const sameThick = (id: string) => Math.abs((getCatalogItem(id)?.dims.thickness ?? -1) - thick) <= 0.08;
     const match = ids.find((id) => getCatalogItem(id)?.name === line.name)
-      ?? ids.find((id) => /plywood/.test(id) && /plywood/.test(line.catalogId ?? ""))
+      ?? ids.find((id) => sameThick(id) && /plywood/.test(id) && /plywood/.test(line.catalogId ?? ""))
       ?? ids.find((id) => /poly|acrylic/.test(id) && /poly|acrylic/.test(line.catalogId ?? line.name));
     if (!match) return line;
     const next = getCatalogItem(match);
@@ -1044,10 +1043,46 @@ function alignBuyToCuts(plan: BuildPlan): BuildPlan {
   return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
 }
 
-/** A spec that costs more than twice the engine, without an asked-for extra, is not served. */
-export function overEngineCost(specCost: number, engineCost: number, prompt: string): boolean {
+/** Twice the engine's price, only when that engine build itself grades pass. */
+export function overEngineCost(specCost: number, engineCost: number, prompt: string, enginePasses: boolean): boolean {
+  if (!enginePasses) return false;
   if (!(engineCost > 0) || !(specCost > engineCost * 2 + 0.5)) return false;
   return !/\b(?:lid|casters?|drawers?|hardware cloth|mesh|vise)\b/i.test(prompt);
+}
+
+/** A full sheet bought for a cut that would fit a smaller one of the same thickness. */
+export function sheetOverbuy(plan: BuildPlan): string | null {
+  const byThick = new Map<number, { cut: number; buy: number; boughtBig: boolean; fitsPanel: boolean }>();
+  const bucket = (thick: number) => {
+    const key = Math.round(thick * 100);
+    const row = byThick.get(key) ?? { cut: 0, buy: 0, boughtBig: false, fitsPanel: true };
+    byThick.set(key, row);
+    return row;
+  };
+  const fitsPanel = (length: number, width: number) => (length <= 48.1 && width <= 24.1) || (length <= 24.1 && width <= 48.1);
+  for (const cut of plan.cutList) {
+    const item = getCatalogItem(cutStockId(cut));
+    if (!item || item.formFactor !== "sheet" || /foot|glide/i.test(cut.name)) continue;
+    const row = bucket(item.dims.thickness ?? 0.75);
+    row.cut += cut.lengthIn * cut.widthIn * Math.max(1, cut.quantity);
+    if (!fitsPanel(cut.lengthIn, cut.widthIn)) row.fitsPanel = false;
+  }
+  for (const line of plan.bom) {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    if (!item || item.formFactor !== "sheet") continue;
+    const row = bucket(item.dims.thickness ?? 0.75);
+    const face = (item.dims.length ?? 0) * (item.dims.width ?? 0);
+    row.buy += face * Math.max(1, line.quantity);
+    if ((item.dims.length ?? 0) >= 90 && (item.dims.width ?? 0) >= 40) row.boughtBig = true;
+  }
+  const fourByEight = 48 * 96;
+  for (const [key, row] of byThick) {
+    if (!(row.cut > 0)) continue;
+    const wastefulSheet = row.boughtBig && row.fitsPanel && row.cut < fourByEight * 0.25;
+    const extraSheets = row.fitsPanel && row.buy > row.cut * 2.5 + 1 && row.buy > fourByEight * 0.6;
+    if (wastefulSheet || extraSheets) return `the ${key / 100}" sheet Buy is larger than the cuts`;
+  }
+  return null;
 }
 
 /** Hardware the class needs, on the Buy. Compiler notes never reach the person. */
@@ -1109,33 +1144,6 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
       }),
     };
   }
-  const plywood = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
-  const sheetArea = plywood.reduce((sum, panel) => sum + sheetFace(panel), 0);
-  if (sheetArea > 0 && sheetArea < 144 && plywood.every((panel) => {
-    const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
-    return faces[2] <= 48.1 && faces[1] <= 24.1;
-  })) {
-    const id = outdoorClass(prompt) ? "plywood-exterior-3-4-2x4" : "plywood-3-4-2x4";
-    const item = getCatalogItem(id);
-    project = {
-      ...project,
-      panels: project.panels.map((panel) => panel.materialId.startsWith("plywood-") && Math.abs(Math.min(panel.size.width, panel.size.height, panel.size.depth) - 0.75) < 0.2 ? { ...panel, materialId: id } : panel),
-    };
-    plan = {
-      ...plan,
-      cutList: plan.cutList.map((cut) => {
-        const stock = cutStockId(cut);
-        if (!stock.startsWith("plywood-")) return cut;
-        return { ...cut, id: cut.id.replace(stock, id), material: item?.name ?? cut.material };
-      }),
-      bom: plan.bom.map((line) => {
-        const bought = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
-        if (!bought || bought.formFactor !== "sheet" || !/plywood/i.test(line.catalogId ?? "")) return line;
-        if ((bought.dims.length ?? 0) < 90) return line;
-        return { ...line, catalogId: id, name: item?.name ?? line.name, estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * line.quantity : line.estimatedCost };
-      }),
-    };
-  }
   const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
   const lidAsked = /\blid\b/i.test(prompt) || /cold frame|deck box/i.test(prompt);
   let bom = plan.bom.filter((line) => lidAsked && hasLid ? true : !/piano hinge|lid stay/i.test(line.name));
@@ -1160,9 +1168,13 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     if (!bom.some((line) => /bag|bin/i.test(line.name))) bom = [...bom, { name: "Canvas laundry bag", quantity: bags, unit: "each", estimatedCost: 8 * bags, searchQuery: "canvas laundry bag" }];
   }
   const buyText = bom.map((line) => `${line.name} ${line.catalogId ?? ""}`).join(" ");
+  const species = namedLumberFromPrompt(prompt);
+  const notes = [...(project.notes ?? [])];
+  if (species && !new RegExp(species.id, "i").test(buyText)) notes.push(`Asked for ${species.display}. The Buy is the stock listed, not ${species.display.toLowerCase()}.`);
   project = {
     ...project,
-    notes: (project.notes ?? []).filter((note) => {
+    notes: notes.filter((note) => {
+      if (/^Asked for /i.test(note)) return true;
       const words = note.match(/\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/gi) ?? [];
       return words.every((word) => new RegExp(word, "i").test(buyText));
     }),

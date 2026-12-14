@@ -88,6 +88,8 @@ export const PartsSpecSchema = z.object({
   openTop: z.boolean().optional(),
   /** A floor panel. Omit it to let those same nouns default to no floor. */
   floor: z.boolean().optional(),
+  /** The model says this build lives outdoors. */
+  exterior: z.boolean().optional(),
   /** Inches of open knee on a desk. Absent unless it is a number above 8. */
   kneeIn: z.number().gt(8).max(48).optional(),
   /**
@@ -118,6 +120,7 @@ export type PartsSpec = {
   casters?: boolean;
   openTop?: boolean;
   floor?: boolean;
+  exterior?: boolean;
   kneeIn?: number;
   decline: boolean;
   closest?: string;
@@ -179,6 +182,8 @@ export function loosenSpec(raw: unknown): unknown {
   else out.openTop = asBool(out.openTop);
   if (absent(out.floor)) delete out.floor;
   else out.floor = asBool(out.floor);
+  if (absent(out.exterior)) delete out.exterior;
+  else out.exterior = asBool(out.exterior);
 
   if (isNone(out.decline)) out.decline = false;
   else out.decline = asBool(out.decline);
@@ -256,6 +261,7 @@ export function normalizeSpec(raw: unknown): { ok: true; spec: PartsSpec } | { o
     ...(s.casters != null ? { casters: !!s.casters } : {}),
     ...(s.openTop != null ? { openTop: !!s.openTop } : {}),
     ...(s.floor != null ? { floor: !!s.floor } : {}),
+    ...(s.exterior != null ? { exterior: !!s.exterior } : {}),
     ...(s.kneeIn != null ? { kneeIn: s.kneeIn } : {}),
     decline: !!s.decline,
     ...(s.closest ? { closest: s.closest } : {}),

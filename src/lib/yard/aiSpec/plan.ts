@@ -11,7 +11,7 @@ import { generateFromPrompt } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
 import { checkCompiled, cannotBuild, confidentlyCovered, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
-import { compilePartsSpec, customBoxDeclined, overEngineCost, type Compiled } from "./compile";
+import { compilePartsSpec, customBoxDeclined, overEngineCost, sheetOverbuy, type Compiled } from "./compile";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal, type Demands } from "./grade";
 import { judgeHints, shapedNoun } from "./moves";
 import { typedDemands } from "../../../../scripts/eval-gate-typed";
@@ -488,8 +488,12 @@ export async function planHybrid(prompt: string, opts: {
   if (specGrade === "fail" && ai.check.failures.length) {
     return { served: "engine", reason: `spec graded fail and a hard check failed: ${ai.check.failures[0]}`, project, plan, ai, judge: null, grades };
   }
-  if (overEngineCost(ai.compiled.plan.totals.estCostUsd, plan.totals.estCostUsd, prompt)) {
+  if (overEngineCost(ai.compiled.plan.totals.estCostUsd, plan.totals.estCostUsd, prompt, engineGrade === "pass")) {
     return { served: "engine", reason: "decline to the engine: the spec costs more than twice the engine", project, plan, ai, judge: null, grades };
+  }
+  if (engineGrade !== "pass") {
+    const waste = sheetOverbuy(ai.compiled.plan);
+    if (waste) return { served: "engine", reason: `decline to the engine: ${waste}`, project, plan, ai, judge: null, grades };
   }
   if (!gradeAtLeast(specGrade as "pass" | "partial" | "fail", engineGrade as "pass" | "partial" | "fail")) {
     return { served: "engine", reason: `spec grade ${specGrade} is below the engine's ${engineGrade}`, project, plan, ai, judge: null, grades };
