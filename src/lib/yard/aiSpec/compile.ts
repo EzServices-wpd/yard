@@ -23,6 +23,7 @@ import { allowSpanIn, SPAN_TOL } from "../spanCheck";
 import type { BuildPlan, FittedProgram, FittedSpec, YardProject } from "../types";
 import { moveOf, moveRecipe, shapedNoun } from "./moves";
 import { STOCKS, type PartsSpec } from "./schema";
+import { typedSizes } from "../../../../scripts/eval-gate-typed";
 
 /** Framing the catalog already sells for outdoor structure. The 4x4 is the pressure-treated post. */
 export const OUTDOOR_BOARD = "lumber-2x6-8" as const;
@@ -107,8 +108,9 @@ export function customBoxDeclined(spec: PartsSpec, prompt: string): boolean {
   return shapedNoun(prompt);
 }
 
-/** Pair → 2. "Set of N" → N, at most 4. */
+/** Pair → 2. "Set of N" → N, at most 4. A cornhole set is two boards. */
 export function copyCount(prompt: string): number {
+  if (/\bcornhole\b/i.test(prompt)) return 2;
   const set = prompt.match(/\bset of (\d+)\b/i);
   if (set) return Math.min(4, Math.max(1, Math.round(Number(set[1]))));
   if (/\bpair\b/i.test(prompt)) return 2;
@@ -118,12 +120,32 @@ export function copyCount(prompt: string): number {
 /** Fill open-top, floor, and caster defaults from the words when the spec left them out. */
 export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
   const open = OPEN_BOX.test(prompt) && !/cold frame/i.test(prompt);
+  const lidAsked = /\blid\b/i.test(prompt) || /deck box/i.test(prompt);
   return {
     ...spec,
     openTop: spec.openTop ?? open,
     floor: true,
+    lid: /cold frame/i.test(prompt) ? false : lidAsked,
     casters: spec.casters ?? ROLLING.test(prompt),
+    carcass: open && !/\b(?:no|open|without a) back\b/i.test(prompt) ? { ...spec.carcass, back: true } : spec.carcass,
   };
+}
+
+/** The person's footprint wins over a size the model invented. "10 by 12" on a pergola is feet. */
+export function applyFootprint(spec: PartsSpec, prompt: string): PartsSpec {
+  const sizes = typedSizes(prompt);
+  const size = { ...spec.size };
+  for (const row of sizes) {
+    if (row.axis === "W") size.width = row.value_in;
+    if (row.axis === "D" || row.axis === "L") size.depth = row.value_in;
+    if (row.axis === "H") size.height = row.value_in;
+  }
+  const unknown = sizes.filter((row) => row.axis === "unknown");
+  if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
+    size.width = unknown[0].value_in;
+    size.depth = unknown[1].value_in;
+  }
+  return { ...spec, size };
 }
 
 const TITLE_DROP = /\b(?:wide|tall|high|deep|long|inch(?:es)?|foot|feet|ft|in|from|made|with|and|for|the|a|an|my|of|to|on|pair|set|out|by|that|this)\b/gi;
@@ -541,11 +563,38 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = withReading(next, prompt);
-  return { project: next, plan: buildPlan(next) };
+  return { project: next, plan: fitSheetBuy(next, buildPlan(next)) };
+}
+
+/** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */
+export function fitSheetBuy(project: YardProject, plan: BuildPlan): BuildPlan {
+  const bom = plan.bom.map((line) => {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    if (!item || item.formFactor !== "sheet") return line;
+    const sheet = (item.dims.length ?? 96) * (item.dims.width ?? 48);
+    if (!(sheet > 0) || sheet >= 48 * 96 * 0.9) return line;
+    let area = 0;
+    for (const panel of project.panels) {
+      if (panel.materialId !== item.id) continue;
+      const face = panel.blank
+        ? panel.blank.lengthIn * panel.blank.widthIn
+        : [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b).slice(1).reduce((prod, n) => prod * n, 1);
+      area += face;
+    }
+    if (!(area > 0)) return line;
+    const quantity = Math.max(1, Math.ceil(area / sheet));
+    return {
+      ...line,
+      quantity,
+      unit: quantity === 1 ? "sheet" : "sheets",
+      estimatedCost: item.unitCostUsd != null ? item.unitCostUsd * quantity : line.estimatedCost,
+    };
+  });
+  return { ...plan, bom };
 }
 
 export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled | CompileFailure {
-  const spec = applyAsk(resolveStock(spec0, userPrompt), userPrompt);
+  const spec = applyFootprint(applyAsk(resolveStock(spec0, userPrompt), userPrompt), userPrompt);
   const problem = openingProblem(spec);
   if (problem) return { ok: false, error: problem };
   const canonical = canonicalPrompt(spec, userPrompt);

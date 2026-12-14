@@ -4,11 +4,11 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
+import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
 import { askedTitle, boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild } from "../src/lib/yard/aiSpec/grade.ts";
-import { judgeHints, moveOf } from "../src/lib/yard/aiSpec/moves.ts";
-import { JUDGE_SYSTEM, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
+import { judgeHints, moveOf, moveSection } from "../src/lib/yard/aiSpec/moves.ts";
+import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
 import { normalizeSpec, type PartsSpec } from "../src/lib/yard/aiSpec/schema.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
 import { raiseHarnessCap, recordedAi, sampleRows, summarizeGate } from "./ai-spec-gate.ts";
@@ -231,18 +231,16 @@ describe("serve guard and typed features", () => {
     assert.equal(deck.ok, true);
   });
 
-  it("re-asks once when a decline names a template that fits", async () => {
+  it("builds a declined spec when closest is a covering template, and does not re-ask", async () => {
     let calls = 0;
     const out = await planWithAi("deck box 20 wide", {
       complete: async () => {
         calls += 1;
-        if (calls === 1) {
-          return { ok: true, text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 }, decline: true, closest: "storage" }) };
-        }
-        return { ok: true, text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 } }) };
+        return { ok: true, text: JSON.stringify({ title: "Deck box", template: "custom", size: { width: 20, height: 16, depth: 14 }, decline: true, closest: "storage" }) };
       },
     });
-    assert.equal(calls, 2);
+    assert.equal(calls, 1);
+    assert.equal(coveringClosest("storage"), true);
     assert.equal(out.ok, true);
     let rockets = 0;
     await planWithAi("model rocket", {
@@ -366,7 +364,7 @@ describe("hybrid fallback", () => {
       enginePasses: false,
       complete: async () => ({
         ok: true,
-        text: JSON.stringify({ ...bookcase, title: "Phone stand", template: "custom", decline: true, closest: "a shelf", because: "too small" }),
+        text: JSON.stringify({ ...bookcase, title: "Phone stand", template: "custom", decline: true, closest: "nothing like it", because: "too small" }),
         usage: { prompt_tokens: 20, completion_tokens: 20 },
       }),
     });
@@ -554,6 +552,10 @@ describe("building moves", () => {
     assert.match(judgeHints("pergola"), /rafters/);
     assert.match(judgeHints("bench"), /seat/);
     assert.match(judgeHints("firewood rack"), /open frame/);
+    assert.match(PLANNER_SYSTEM, /chicken coop/);
+    assert.match(PLANNER_SYSTEM, /dog house/);
+    assert.match(judgeMustHaves("rolling chest with a vise"), /rolling/);
+    assert.match(judgeMustHaves("rolling chest with a vise"), /vise/);
   });
 
   it("raises the harness cap, grades with given demands, and records an unserved AI build", () => {
@@ -578,5 +580,77 @@ describe("building moves", () => {
     assert.equal(row?.name, built.project.name);
     assert.ok((row?.parts.length ?? 0) > 0);
     assert.equal(recordedAi({ ok: false }), null);
+  });
+
+  it("keeps a gable to two thin roofs, a front opening, and one mesh run", () => {
+    const play = builtMove("playhouse", { width: 96, height: 96, depth: 72 });
+    const roofs = play.project.panels.filter((panel) => /roof/i.test(panel.name));
+    assert.equal(roofs.length, 2);
+    for (const roof of roofs) {
+      const thin = Math.min(roof.size.width, roof.size.height, roof.size.depth);
+      assert.ok(thin <= 1, `${roof.name} is ${thin} thick`);
+    }
+    assert.ok(play.project.panels.length < 16);
+    assert.match(play.project.panels.map((panel) => panel.name).join(" "), /jamb|header/i);
+    const meshed = builtMove("chicken coop with hardware cloth", { width: 20, height: 24, depth: 16 });
+    assert.equal(meshed.project.panels.filter((panel) => panel.name === "Mesh").length, 1);
+  });
+
+  it("derives board sections, slat pitch, stringer width, base rails, and two holed cornhole boards", () => {
+    assert.equal(moveSection("lumber-4x4-8").thick, 3.5);
+    const bed = builtMove("platform bed", { width: 64, height: 36, depth: 80 });
+    const post = bed.project.panels.find((panel) => panel.name === "Post 1");
+    assert.ok(post);
+    const postMid = [post!.size.width, post!.size.height, post!.size.depth].sort((a, b) => a - b)[1];
+    assert.ok(Math.abs(postMid - 3.5) < 0.2);
+    const slats = bed.project.panels.filter((panel) => /^Slat /.test(panel.name));
+    const pitch = 3.5;
+    assert.equal(slats.length, Math.max(3, Math.floor((80 - 2 * 3.5) / pitch)));
+    const stairs = builtMove("deck stairs", { width: 36, height: 36, depth: 30 });
+    for (const panel of stairs.project.panels.filter((panel) => /stringer/i.test(panel.name))) {
+      const mid = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b)[1];
+      assert.ok(mid <= 11.25 + 0.2, `${panel.name} mid ${mid}`);
+      assert.ok(panel.materialId.startsWith("lumber-"));
+    }
+    const rack = builtMove("firewood rack", { width: 48, height: 48, depth: 16 });
+    assert.ok(rack.project.panels.some((panel) => /base rail/i.test(panel.name)));
+    const board = builtMove("cornhole board", { width: 24, height: 18, depth: 48 });
+    const decks = board.project.panels.filter((panel) => /deck/i.test(panel.name));
+    assert.equal(decks.length, 2);
+    for (const deck of decks) assert.ok(deck.polygon?.holes?.some((hole) => Math.abs(hole.r * 2 - 6) < 0.5));
+  });
+
+  it("uses the typed footprint, and a sheet Buy follows the nested area", () => {
+    const pergola = builtMove("pergola 10 by 12", { width: 96, height: 96, depth: 72 });
+    assert.ok(Math.abs(pergola.project.overall.width - 120) < 2);
+    assert.ok(Math.abs(pergola.project.overall.depth - 144) < 2);
+    const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
+    const acrylic = frame.plan.bom.find((line) => line.catalogId === "acrylic-sheet");
+    assert.ok(acrylic);
+    assert.ok((acrylic?.quantity ?? 99) < 13, `acrylic sheets ${acrylic?.quantity}`);
+    const area = frame.project.panels.filter((panel) => panel.materialId === "acrylic-sheet").reduce((sum, panel) => {
+      const face = panel.blank ? panel.blank.lengthIn * panel.blank.widthIn : [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b).slice(1).reduce((prod, n) => prod * n, 1);
+      return sum + face;
+    }, 0);
+    assert.equal(acrylic?.quantity, Math.max(1, Math.ceil(area / (12 * 9))));
+    const shaped = footprintMisses("L-shaped desk 48 wide", { ...pergola.project, overall: { width: 48, height: 30, depth: 24 } });
+    assert.ok(shaped.some((line) => /L-shaped|corner/.test(line)));
+  });
+
+  it("requires a box's four walls, an open beehive, and a wall-mounted towel bar", () => {
+    const sandbox = builtMove("sandbox with a lid", { width: 20, height: 12, depth: 16 });
+    const names = sandbox.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(names, /Left/);
+    assert.match(names, /Right/);
+    assert.match(names, /Back/);
+    assert.match(names, /Front/);
+    assert.match(names, /Bottom/);
+    const hive = builtMove("beehive", { width: 20, height: 24, depth: 16 });
+    assert.equal(hive.project.panels.some((panel) => /\b(?:wall|top|bottom)\b/i.test(panel.name)), false);
+    assert.ok(hive.project.panels.some((panel) => /frame/i.test(panel.name)));
+    const bar = builtMove("towel bar", { width: 24, height: 6, depth: 4 });
+    assert.ok(bar.project.panels.some((panel) => /bar/i.test(panel.name)));
+    assert.equal(bar.project.panels.some((panel) => /post/i.test(panel.name)), false);
+    assert.deepEqual(completenessGaps("towel bar", bar.project), []);
   });
 });

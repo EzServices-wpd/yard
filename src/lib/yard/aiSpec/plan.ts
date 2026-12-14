@@ -13,7 +13,8 @@ import type { BuildPlan, YardProject } from "../types";
 import { checkCompiled, cannotBuild, confidentlyCovered, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, type Compiled } from "./compile";
 import { gradeAtLeast, gradeBuild, type Demands } from "./grade";
-import { judgeHints, moveOf, shapedNoun } from "./moves";
+import { judgeHints, shapedNoun } from "./moves";
+import { typedDemands } from "../../../../scripts/eval-gate-typed";
 import { JOINERY, normalizeSpec, STOCKS, TEMPLATES, type PartsSpec } from "./schema";
 
 export const MAX_REPAIRS = 3;
@@ -75,7 +76,8 @@ export const PLANNER_SYSTEM = [
   "Honor the stock the person named: 2x4 is lumber-2x4-8, 1x10 pine is lumber-1x10-8, 1/2 plywood is plywood-1-2-4x8, 3/4 plywood is plywood-3-4-4x8. Outdoors use lumber-2x6-8 or lumber-4x4-8, never interior plywood.",
   "A top or shelf wider than about 36 inches needs supports: 1. A coat rack, peg rail, or key holder is a wall board with hooks. A chest lid sets lid true. Legs under a box set legs.count to 4.",
   "These are real builds, not declines: deck box, outdoor toy box, outdoor cabinet, sandbox with a lid, coffee table with storage, island with casters, 1/2 inch plywood dresser, black walnut bookshelf, queen bed with drawers, a place for my dog to sleep.",
-  "A birdhouse, dog house, coop, chicken tractor, or playhouse is a gable-roof box with an entrance. A cold frame is a low box with a sloped lid. Stairs and ladders are stringers and treads. A stool is a seat, four legs, and stretchers. A pergola or arbor is posts and rafters, not a solid roof. A bed is rails, slats, and a headboard. Cornhole is a deck on legs, higher at the back. A towel or quilt rack is posts and bars.",
+  "A birdhouse, dog house, coop, chicken tractor, or playhouse is a gable-roof box with an entrance. Do not invent extra rooms or a pile of panels. Example for a chicken coop 4 by 6: {\"title\":\"Chicken coop\",\"template\":\"custom\",\"size\":{\"width\":72,\"height\":60,\"depth\":48},\"decline\":false}. Example for a dog house: {\"title\":\"Dog house\",\"template\":\"custom\",\"size\":{\"width\":36,\"height\":32,\"depth\":28},\"decline\":false}.",
+  "A cold frame is a low box with a sloped lid. Stairs and ladders are stringers and treads. A stool is a seat, four legs, and stretchers. A pergola or arbor is posts and rafters, not a solid roof. A bed is rails, slats, and a headboard. Cornhole is two boards with a hole, on legs, higher at the back. A towel bar hangs on the wall. A towel or quilt rack is posts and bars.",
   "Decline on the first reply only for a rocket, launcher, ferris wheel, monument, candle holder, or napkin holder. A lidded box, an outdoor box, a castered box, and a box with drawers are fine.",
   "On the first reply only: if the ask needs a fold, a tilt, a window opening, a craft-stick model, or a landmark, set decline true. On a repair, fix the spec. Do not decline.",
   "Reply with one JSON object only. No markdown.",
@@ -178,7 +180,6 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
   let spec: PartsSpec | null = null;
   let previous = "";
   let calls = 0;
-  let reasked = false;
   const cap = opts.budgetUsd;
 
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
@@ -230,14 +231,8 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
     if (!spec.decline && customBoxDeclined(spec, prompt)) {
       spec = { ...spec, decline: true, closest: spec.closest ?? "a box", because: spec.because ?? "That is not a box these moves can build." };
     }
-    if (spec.decline && !reasked) {
-      const again = !!spec.closest && !shapedNoun(prompt) && (moveOf(prompt) != null || /bookcase|cabinet|desk|table|bench|closet|wardrobe|vanity|storage|shelf|box|chest|dresser/i.test(spec.closest));
-      if (again) {
-        reasked = true;
-        previous = reply.text;
-        failures = [`You declined, but ${spec.closest} fits this ask. Return a spec that builds it. Do not decline.`];
-        continue;
-      }
+    if (spec.decline && coveringClosest(spec.closest) && !shapedNoun(prompt)) {
+      spec = { ...spec, decline: false };
     }
     if (spec.decline) {
       return {
@@ -312,6 +307,23 @@ export const JUDGE_SYSTEM = [
 ].join(" ");
 const JUDGE = JUDGE_SYSTEM;
 
+/** A decline whose closest pick is a box, a lid, casters, or a peg rail is still a build. The guard and the judge decide. */
+export function coveringClosest(closest: string | undefined): boolean {
+  if (!closest) return false;
+  return /\b(?:box(?:es)?|bins?|crates?|chests?|cabinets?|dressers?|shel(?:f|ves)|planters?|carts?|islands?|tables?|benches|beds?|lids?|casters?|pegs?|rails?|hooks?|racks?|holders?|vises?|workbench|storage)\b/i.test(closest);
+}
+
+/** Typed features the judge must treat as present or absent, not optional flavor. */
+export function judgeMustHaves(prompt: string): string {
+  const demands = typedDemands(prompt);
+  const bits = [
+    ...demands.features.map((row) => row.value),
+    ...demands.material.map((row) => row.value),
+    ...demands.counts.map((row) => `${row.n} ${row.thing}`),
+  ];
+  return bits.length ? `Must have: ${bits.join(", ")}.` : "";
+}
+
 export function judgeSummary(project: YardProject, plan: BuildPlan): string {
   const parts = project.panels.slice(0, 24).map((panel) => `${panel.name} (${panel.materialId})`).join("; ");
   const buy = plan.bom.slice(0, 12).map((line) => `${line.quantity} ${line.name}`).join("; ");
@@ -321,7 +333,7 @@ export function judgeSummary(project: YardProject, plan: BuildPlan): string {
 export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
   const reply = await xaiComplete([
     { role: "system", content: JUDGE },
-    { role: "user", content: `${prompt}\n${judgeHints(prompt)}\n${summary}` },
+    { role: "user", content: [prompt, judgeHints(prompt), judgeMustHaves(prompt), summary].filter(Boolean).join("\n") },
   ]);
   if (!reply.ok) return { real: false, reason: reply.error };
   const parsed = parseModelJson(reply.text) as { real?: boolean; reason?: string } | null;

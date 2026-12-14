@@ -3,6 +3,8 @@
  * the existing recipe compiler already checks, nests, prices, and draws.
  * Angles are the part layout (a high back, a sloped lid, a gable), not a new geometry engine.
  */
+import { getCatalogItem } from "../catalog";
+import { isOutdoorPrompt } from "../outdoor";
 import type { Recipe, RecipePart } from "../recipes";
 import type { PartsSpec } from "./schema";
 
@@ -17,7 +19,9 @@ export type Move =
   | "cornhole"
   | "a-frame"
   | "bar-rail"
-  | "firewood";
+  | "wall-bar"
+  | "firewood"
+  | "beehive";
 
 const SHAPED = /\b(?:rockets?|launchers?|marshmallow|ferris|eiffel|taj mahal|roller coasters?|candles?|napkins?|catapults?|beehives?|bee hives?)\b/i;
 
@@ -36,9 +40,24 @@ export function moveOf(prompt: string): Move | null {
   if (/\bbed\b/.test(p) && !/dog bed|flower bed|seed bed|bedside/.test(p)) return "bed";
   if (/cornhole/.test(p)) return "cornhole";
   if (/guitar stand|\beasel\b/.test(p)) return "a-frame";
+  if (/beehive|bee hive/.test(p)) return "beehive";
   if (/firewood/.test(p)) return "firewood";
-  if (/towel|quilt|blanket/.test(p) && /rack|rail|ladder/.test(p) && !/wall/.test(p)) return "bar-rail";
+  if (/towel bar|quilt bar|blanket bar/.test(p) || (/wall/.test(p) && /towel|quilt|blanket/.test(p))) return "wall-bar";
+  if (/towel|quilt|blanket/.test(p) && /rack|rail|ladder/.test(p)) return "bar-rail";
   return null;
+}
+
+/** Real board or sheet section. A 4x4 is 3.5 by 3.5. A sheet's face is its thickness. */
+export function moveSection(id: string): { thick: number; face: number; length: number } {
+  const item = getCatalogItem(id);
+  if (!item) return { thick: 0.75, face: 0.75, length: 96 };
+  if (item.formFactor === "sheet") {
+    const t = item.dims.thickness ?? 0.75;
+    return { thick: t, face: t, length: item.dims.length ?? 96 };
+  }
+  const a = item.dims.height ?? item.dims.thickness ?? 0.75;
+  const b = item.dims.width ?? a;
+  return { thick: Math.min(a, b), face: Math.max(a, b), length: item.dims.length ?? 96 };
 }
 
 export function judgeHints(prompt: string): string {
@@ -51,8 +70,10 @@ export function judgeHints(prompt: string): string {
   if (/stair|ladder|step stool/i.test(prompt)) lines.push("This needs stringers and treads or rungs.");
   if (/\bstool\b/i.test(prompt)) lines.push("A stool needs a seat, legs, and stretchers.");
   if (/\bbed\b|\bbunk\b/i.test(prompt)) lines.push("A bed needs rails, slats, and a headboard. A bunk stacks two frames and adds a ladder and a guard.");
-  if (/cornhole/i.test(prompt)) lines.push("Cornhole is a deck on legs, higher at the back.");
-  if (/towel|quilt/i.test(prompt)) lines.push("A towel or quilt rack is posts and bars, unless the person said it hangs on a wall.");
+  if (/towel bar|quilt bar/i.test(prompt)) lines.push("A towel bar is bars on a wall, not a rack standing on the floor.");
+  else if (/towel|quilt/i.test(prompt)) lines.push("A towel or quilt rack is posts and bars, unless the person said it hangs on a wall.");
+  if (/cornhole/i.test(prompt)) lines.push("Cornhole is two boards, each with a 6 inch hole.");
+  if (/beehive|bee hive/i.test(prompt)) lines.push("A beehive is open frames, not a closed box.");
   return lines.join(" ");
 }
 
@@ -81,67 +102,75 @@ function shell(spec: PartsSpec, parts: RecipePart[], defining: string[], extra: 
   };
 }
 
-function gable(spec: PartsSpec): Recipe {
+const SKIN = "plywood-3-4-4x8";
+
+function gable(spec: PartsSpec, prompt: string): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
-  const T = 0.75;
+  const skin = isOutdoorPrompt(prompt) ? "lumber-2x6-8" : SKIN;
+  const T = moveSection(skin).thick;
   const eave = Math.max(H * 0.55, T * 4);
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
-  const opening = Math.min(W * 0.45, W - 4 * T);
+  const opening = Math.min(W * 0.45, Math.max(T * 4, W - 4 * T));
   const jamb = (W - opening) / 2;
   const doorH = Math.max(T * 2, eave * 0.62);
   const parts: RecipePart[] = [
-    { role: "floor", name: "Floor", kind: "panel", stock: spec.stock, box: s(0, 0, 0, W, T, D) },
-    { role: "wall", name: "Left wall", kind: "panel", stock: spec.stock, box: s(0, 0, 0, T, eave, D), on: ["Floor"] },
-    { role: "wall", name: "Right wall", kind: "panel", stock: spec.stock, box: s(W - T, 0, 0, T, eave, D), on: ["Floor"] },
-    { role: "wall", name: "Back wall", kind: "panel", stock: spec.stock, box: s(T, 0, 0, W - 2 * T, eave, T), on: ["Floor"] },
-    { role: "jamb", name: "Left jamb", kind: "panel", stock: spec.stock, box: s(0, 0, D - T, jamb, doorH, T), on: ["Floor"] },
-    { role: "jamb", name: "Right jamb", kind: "panel", stock: spec.stock, box: s(W - jamb, 0, D - T, jamb, doorH, T), on: ["Floor"] },
-    { role: "header", name: "Door header", kind: "panel", stock: spec.stock, box: s(0, doorH, D - T, W, Math.max(T, eave - doorH), T), on: ["Left jamb", "Right jamb"] },
-    { role: "roof", name: "Left roof", kind: "panel", stock: spec.stock, box: s(0, eave - T, 0, W / 2 + T / 2, H - eave + T, D), on: ["Left wall"] },
-    { role: "roof", name: "Right roof", kind: "panel", stock: spec.stock, box: s(W / 2 - T / 2, eave - T, 0, W / 2 + T / 2, H - eave + T, D), on: ["Right wall"] },
+    { role: "floor", name: "Floor", kind: "panel", stock: skin, box: s(0, 0, 0, W, T, D) },
+    { role: "wall", name: "Left wall", kind: "panel", stock: skin, box: s(0, 0, 0, T, eave, D), on: ["Floor"] },
+    { role: "wall", name: "Right wall", kind: "panel", stock: skin, box: s(W - T, 0, 0, T, eave, D), on: ["Floor"] },
+    { role: "wall", name: "Back wall", kind: "panel", stock: skin, box: s(T, 0, 0, W - 2 * T, eave, T), on: ["Floor"] },
+    { role: "jamb", name: "Left jamb", kind: "panel", stock: skin, box: s(0, 0, D - T, jamb, doorH, T), on: ["Floor"] },
+    { role: "jamb", name: "Right jamb", kind: "panel", stock: skin, box: s(W - jamb, 0, D - T, jamb, doorH, T), on: ["Floor"] },
+    { role: "header", name: "Door header", kind: "panel", stock: skin, box: s(0, doorH, D - T, W, Math.max(T, eave - doorH), T), on: ["Left jamb", "Right jamb"] },
+    { role: "roof", name: "Left roof", kind: "panel", stock: skin, box: s(0, eave - T, 0, W / 2 + T / 2, T, D), on: ["Left wall"] },
+    { role: "roof", name: "Right roof", kind: "panel", stock: skin, box: s(W / 2 - T / 2, eave - T, 0, W / 2 + T / 2, T, D), on: ["Right wall"] },
   ];
-  return shell(spec, parts, ["floor", "wall", "roof"]);
+  if (/\b(?:mesh|hardware cloth|chicken wire|wire cloth)\b/i.test(prompt)) {
+    parts.push({ role: "mesh", name: "Mesh", kind: "panel", stock: skin, box: s(jamb, T, D - T, opening, Math.max(T, doorH - T), T), on: ["Left jamb", "Right jamb"] });
+  }
+  return shell({ ...spec, stock: skin, title: spec.title || "Gable" }, parts, ["floor", "wall", "roof"], { outdoor: isOutdoorPrompt(prompt) });
 }
 
 function coldFrame(spec: PartsSpec): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
-  const T = 0.75;
+  const T = moveSection(SKIN).thick;
   const frontH = Math.max(H * 0.45, T * 3);
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const parts: RecipePart[] = [
-    { role: "floor", name: "Floor", kind: "panel", stock: spec.stock, box: s(0, 0, 0, W, T, D) },
-    { role: "wall", name: "Left wall", kind: "panel", stock: spec.stock, box: s(0, 0, 0, T, H, D), on: ["Floor"] },
-    { role: "wall", name: "Right wall", kind: "panel", stock: spec.stock, box: s(W - T, 0, 0, T, H, D), on: ["Floor"] },
-    { role: "wall", name: "Back wall", kind: "panel", stock: spec.stock, box: s(T, 0, 0, W - 2 * T, H, T), on: ["Floor"] },
-    { role: "wall", name: "Front wall", kind: "panel", stock: spec.stock, box: s(T, 0, D - T, W - 2 * T, frontH, T), on: ["Floor"] },
-    { role: "lid", name: "Lid", kind: "panel", stock: spec.stock, box: s(0, frontH, 0, W, T, D), on: ["Front wall", "Back wall"] },
+    { role: "floor", name: "Floor", kind: "panel", stock: SKIN, box: s(0, 0, 0, W, T, D) },
+    { role: "wall", name: "Left wall", kind: "panel", stock: SKIN, box: s(0, 0, 0, T, H, D), on: ["Floor"] },
+    { role: "wall", name: "Right wall", kind: "panel", stock: SKIN, box: s(W - T, 0, 0, T, H, D), on: ["Floor"] },
+    { role: "wall", name: "Back wall", kind: "panel", stock: SKIN, box: s(T, 0, 0, W - 2 * T, H, T), on: ["Floor"] },
+    { role: "wall", name: "Front wall", kind: "panel", stock: SKIN, box: s(T, 0, D - T, W - 2 * T, frontH, T), on: ["Floor"] },
+    { role: "lid", name: "Lid", kind: "panel", stock: SKIN, box: s(0, frontH, 0, W, T, D), on: ["Front wall", "Back wall"] },
   ];
-  return shell(spec, parts, ["floor", "wall", "lid"], { moving: [{ part: "Lid", motion: "hinge" }] });
+  return shell({ ...spec, stock: SKIN, title: "Cold frame" }, parts, ["floor", "wall", "lid"], { moving: [{ part: "Lid", motion: "hinge" }] });
 }
 
 function stairs(spec: PartsSpec): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
-  const T = 1.5;
-  const n = Math.max(2, Math.min(8, spec.shelves || 3));
+  const board = moveSection("lumber-2x12-8");
+  const hanger = moveSection("lumber-2x4-8");
+  const treadT = moveSection(SKIN).thick;
+  const n = Math.max(2, Math.min(8, spec.shelves || Math.round(H / 10) || 3));
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
+  const runLen = Math.min(D, board.length);
   const parts: RecipePart[] = [
-    { role: "stringer", name: "Left stringer", kind: "panel", stock: "lumber-2x6-8", box: s(0, 0, 0, T, H, D) },
-    { role: "stringer", name: "Right stringer", kind: "panel", stock: "lumber-2x6-8", box: s(W - T, 0, 0, T, H, D) },
+    { role: "stringer", name: "Left stringer", kind: "member", stock: "lumber-2x12-8", box: s(0, 0, 0, board.thick, board.face, runLen) },
+    { role: "stringer", name: "Right stringer", kind: "member", stock: "lumber-2x12-8", box: s(W - board.thick, 0, 0, board.thick, board.face, runLen) },
   ];
-  const rise = (H - T) / n;
-  const run = (D - T) / n;
+  const rise = (H - treadT) / n;
+  const run = (D - board.thick) / n;
   for (let i = 0; i < n; i++) {
-    parts.push({
-      role: "tread",
-      name: `Tread ${i + 1}`,
-      kind: "panel",
-      stock: "lumber-2x6-8",
-      box: s(T, rise * (i + 1), run * i, W - 2 * T, T, Math.max(run, T)),
-      on: ["Left stringer", "Right stringer"],
-    });
+    const y = rise * (i + 1);
+    const z = run * i;
+    parts.push(
+      { role: "hanger", name: `Left hanger ${i + 1}`, kind: "member", stock: "lumber-2x4-8", box: s(0, 0, z, hanger.thick, y, hanger.face), on: ["Left stringer"] },
+      { role: "hanger", name: `Right hanger ${i + 1}`, kind: "member", stock: "lumber-2x4-8", box: s(W - hanger.thick, 0, z, hanger.thick, y, hanger.face), on: ["Right stringer"] },
+      { role: "tread", name: `Tread ${i + 1}`, kind: "panel", stock: SKIN, box: s(board.thick, y, z, W - 2 * board.thick, treadT, Math.max(run, treadT)), on: [`Left hanger ${i + 1}`, `Right hanger ${i + 1}`] },
+    );
   }
   return shell(spec, parts, ["stringer", "tread"]);
 }
@@ -180,9 +209,22 @@ function pergola(spec: PartsSpec): Recipe {
   ];
   const n = 5;
   const gap = (W - n * T) / (n + 1);
+  const limit = moveSection("lumber-2x4-8").length;
+  const runs: [number, number][] = [];
+  if (D <= limit) runs.push([0, D]);
+  else {
+    const count = Math.ceil(D / limit);
+    const step = (D - 6) / count;
+    for (let i = 0; i < count; i++) runs.push([i * step, Math.min(D, i * step + step + 6)]);
+  }
   for (let i = 0; i < n; i++) {
     const x = gap * (i + 1) + T * i;
-    parts.push({ role: "rafter", name: `Rafter ${i + 1}`, kind: "panel", stock: "lumber-2x4-8", box: s(x, H - T * 2, 0, T, T, D), on: ["Front beam", "Back beam"] });
+    runs.forEach(([z0, z1], j) => {
+      const on = [z0 < T ? "Front beam" : "", z1 > D - T ? "Back beam" : ""].filter(Boolean);
+      if (!on.length) on.push(`Rafter ${i + 1} run 1`);
+      const name = runs.length === 1 ? `Rafter ${i + 1}` : `Rafter ${i + 1} run ${j + 1}`;
+      parts.push({ role: "rafter", name, kind: "panel", stock: "lumber-2x4-8", box: s(x, H - T * 2, z0, T, T, z1 - z0), on });
+    });
   }
   return shell(spec, parts, ["post", "beam", "rafter"]);
 }
@@ -190,35 +232,38 @@ function pergola(spec: PartsSpec): Recipe {
 function bed(spec: PartsSpec, bunk: boolean): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
-  const T = 1.5;
+  const post = moveSection("lumber-4x4-8");
+  const rail = moveSection("lumber-2x4-8");
+  const slat = moveSection("lumber-1x4-8");
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const railY = bunk ? H * 0.28 : H * 0.35;
   const parts: RecipePart[] = [
-    { role: "post", name: "Post 1", kind: "panel", stock: "lumber-4x4-8", box: s(0, 0, 0, T, H, T) },
-    { role: "post", name: "Post 2", kind: "panel", stock: "lumber-4x4-8", box: s(W - T, 0, 0, T, H, T) },
-    { role: "post", name: "Post 3", kind: "panel", stock: "lumber-4x4-8", box: s(0, 0, D - T, T, H, T) },
-    { role: "post", name: "Post 4", kind: "panel", stock: "lumber-4x4-8", box: s(W - T, 0, D - T, T, H, T) },
-    { role: "rail", name: "Left rail", kind: "panel", stock: "lumber-2x4-8", box: s(0, railY, T, T, T, D - 2 * T), on: ["Post 1", "Post 3"] },
-    { role: "rail", name: "Right rail", kind: "panel", stock: "lumber-2x4-8", box: s(W - T, railY, T, T, T, D - 2 * T), on: ["Post 2", "Post 4"] },
-    { role: "headboard", name: "Headboard", kind: "panel", stock: spec.stock, box: s(0, railY, 0, W, H - railY, T), on: ["Post 1", "Post 2"] },
-    { role: "footboard", name: "Footboard", kind: "panel", stock: spec.stock, box: s(0, railY, D - T, W, Math.max(T * 2, (H - railY) * 0.45), T), on: ["Post 3", "Post 4"] },
+    { role: "post", name: "Post 1", kind: "member", stock: "lumber-4x4-8", box: s(0, 0, 0, post.thick, H, post.face) },
+    { role: "post", name: "Post 2", kind: "member", stock: "lumber-4x4-8", box: s(W - post.thick, 0, 0, post.thick, H, post.face) },
+    { role: "post", name: "Post 3", kind: "member", stock: "lumber-4x4-8", box: s(0, 0, D - post.face, post.thick, H, post.face) },
+    { role: "post", name: "Post 4", kind: "member", stock: "lumber-4x4-8", box: s(W - post.thick, 0, D - post.face, post.thick, H, post.face) },
+    { role: "rail", name: "Left rail", kind: "member", stock: "lumber-2x4-8", box: s(0, railY, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 1", "Post 3"] },
+    { role: "rail", name: "Right rail", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick, railY, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 2", "Post 4"] },
+    { role: "headboard", name: "Headboard", kind: "panel", stock: SKIN, box: s(0, railY, 0, W, H - railY, moveSection(SKIN).thick), on: ["Post 1", "Post 2"] },
+    { role: "footboard", name: "Footboard", kind: "panel", stock: SKIN, box: s(0, railY, D - moveSection(SKIN).thick, W, Math.max(rail.face, (H - railY) * 0.45), moveSection(SKIN).thick), on: ["Post 3", "Post 4"] },
   ];
-  const slats = 5;
-  const slatW = T;
-  const gap = (D - 2 * T - slats * slatW) / (slats + 1);
+  const pitch = 3.5;
+  const span = Math.max(pitch, D - 2 * post.face);
+  const slats = Math.max(3, Math.floor(span / pitch));
+  const step = span / slats;
   for (let i = 0; i < slats; i++) {
-    const z = T + gap * (i + 1) + slatW * i;
-    parts.push({ role: "slat", name: `Slat ${i + 1}`, kind: "panel", stock: "lumber-1x4-8", box: s(0, railY, z, W, T, slatW), on: ["Left rail", "Right rail"] });
+    const z = post.face + step * i + Math.max(0, (step - slat.face) / 2);
+    parts.push({ role: "slat", name: `Slat ${i + 1}`, kind: "member", stock: "lumber-1x4-8", box: s(0, railY + rail.face - slat.thick, z, W, slat.thick, Math.min(slat.face, step)), on: ["Left rail", "Right rail"] });
   }
   if (bunk) {
     const y = H * 0.62;
     parts.push(
-      { role: "rail", name: "Upper left rail", kind: "panel", stock: "lumber-2x4-8", box: s(0, y, T, T, T, D - 2 * T), on: ["Post 1", "Post 3"] },
-      { role: "rail", name: "Upper right rail", kind: "panel", stock: "lumber-2x4-8", box: s(W - T, y, T, T, T, D - 2 * T), on: ["Post 2", "Post 4"] },
-      { role: "guard", name: "Guard rail", kind: "panel", stock: "lumber-2x4-8", box: s(0, y + T * 2, 0, T, T, Math.max(T * 2, D * 0.6)), on: ["Post 1"] },
-      { role: "stringer", name: "Ladder stringer", kind: "panel", stock: "lumber-2x4-8", box: s(W - T * 2, 0, D - T * 2, T * 2, y, T * 2), on: ["Post 4"] },
-      { role: "tread", name: "Ladder tread 1", kind: "panel", stock: "lumber-2x4-8", box: s(W - T * 2, y * 0.33, D - T * 2, T * 2, T, T * 2), on: ["Ladder stringer", "Post 4"] },
-      { role: "tread", name: "Ladder tread 2", kind: "panel", stock: "lumber-2x4-8", box: s(W - T * 2, y * 0.66, D - T * 2, T * 2, T, T * 2), on: ["Ladder stringer", "Post 4"] },
+      { role: "rail", name: "Upper left rail", kind: "member", stock: "lumber-2x4-8", box: s(0, y, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 1", "Post 3"] },
+      { role: "rail", name: "Upper right rail", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick, y, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 2", "Post 4"] },
+      { role: "guard", name: "Guard rail", kind: "member", stock: "lumber-2x4-8", box: s(0, y + rail.face, 0, rail.thick, rail.face, Math.max(rail.face, D * 0.6)), on: ["Post 1"] },
+      { role: "stringer", name: "Ladder stringer", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick * 2, 0, D - post.face, rail.thick, y, rail.face), on: ["Post 4"] },
+      { role: "tread", name: "Ladder tread 1", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick * 2, y * 0.33, D - post.face, rail.thick * 2, rail.thick, rail.face), on: ["Ladder stringer", "Post 4"] },
+      { role: "tread", name: "Ladder tread 2", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick * 2, y * 0.66, D - post.face, rail.thick * 2, rail.thick, rail.face), on: ["Ladder stringer", "Post 4"] },
     );
   }
   return shell(spec, parts, ["rail", "slat", "headboard"]);
@@ -236,7 +281,7 @@ function cornhole(spec: PartsSpec): Recipe {
     { role: "leg", name: "Front leg 2", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg, 0, 0, leg, front, leg) },
     { role: "leg", name: "Back leg 1", kind: "panel", stock: "lumber-2x2-8", box: s(0, 0, D - leg, leg, H - T, leg) },
     { role: "leg", name: "Back leg 2", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg, 0, D - leg, leg, H - T, leg) },
-    { role: "deck", name: "Deck", kind: "panel", stock: "plywood-3-4-4x8", box: s(0, front, 0, W, T, D), on: ["Front leg 1", "Front leg 2", "Back leg 1", "Back leg 2"] },
+    { role: "deck", name: "Deck", kind: "panel", stock: "plywood-3-4-4x8", box: s(0, front, 0, W, T, D), on: ["Front leg 1", "Front leg 2", "Back leg 1", "Back leg 2"], holes: { count: 1, dia: 6 } },
   ];
   return shell(spec, parts, ["deck", "leg"], { notes: ["The deck sits on short front legs and tall back legs, so it slopes up toward the back."] });
 }
@@ -274,16 +319,56 @@ function barRail(spec: PartsSpec): Recipe {
   return shell(spec, parts, ["post", "bar"]);
 }
 
+function wallBar(spec: PartsSpec): Recipe {
+  const size = spec.size;
+  const { width: W, height: H, depth: D } = size;
+  const board = moveSection(SKIN);
+  const bar = moveSection("dowel-1-36");
+  const T = board.thick;
+  const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
+  const parts: RecipePart[] = [
+    { role: "board", name: "Board", kind: "panel", stock: SKIN, box: s(0, 0, 0, W, H, T) },
+  ];
+  for (let i = 0; i < 2; i++) {
+    const y = H * (0.4 + i * 0.25);
+    parts.push({ role: "bar", name: `Bar ${i + 1}`, kind: "panel", stock: "dowel-1-36", box: s(T, y, T, W - 2 * T, bar.thick || 1, Math.min(D - T, 1)), on: ["Board"] });
+  }
+  return shell(spec, parts, ["board", "bar"], { wall: true });
+}
+
+function beehive(spec: PartsSpec): Recipe {
+  const size = spec.size;
+  const { width: W, height: H, depth: D } = size;
+  const board = moveSection("lumber-1x4-8");
+  const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
+  const parts: RecipePart[] = [
+    { role: "post", name: "Post 1", kind: "member", stock: "lumber-1x4-8", box: s(0, 0, 0, board.thick, H, board.face) },
+    { role: "post", name: "Post 2", kind: "member", stock: "lumber-1x4-8", box: s(W - board.thick, 0, 0, board.thick, H, board.face) },
+    { role: "post", name: "Post 3", kind: "member", stock: "lumber-1x4-8", box: s(0, 0, D - board.face, board.thick, H, board.face) },
+    { role: "post", name: "Post 4", kind: "member", stock: "lumber-1x4-8", box: s(W - board.thick, 0, D - board.face, board.thick, H, board.face) },
+  ];
+  for (const [name, y] of [["Lower frame", H * 0.3], ["Upper frame", H * 0.7]] as const) {
+    parts.push(
+      { role: "frame", name: `${name} front`, kind: "member", stock: "lumber-1x4-8", box: s(0, y, 0, W, board.face, board.thick), on: ["Post 1", "Post 2"] },
+      { role: "frame", name: `${name} back`, kind: "member", stock: "lumber-1x4-8", box: s(0, y, D - board.thick, W, board.face, board.thick), on: ["Post 3", "Post 4"] },
+    );
+  }
+  return shell(spec, parts, ["post", "frame"], { notes: ["Open frames. No solid walls and no solid top."] });
+}
+
 function firewood(spec: PartsSpec): Recipe {
   const size = spec.size;
   const { width: W, height: H, depth: D } = size;
-  const T = 1.5;
+  const board = moveSection("lumber-2x4-8");
+  const T = board.thick;
+  const face = board.face;
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const parts: RecipePart[] = [
-    { role: "post", name: "Post 1", kind: "panel", stock: "lumber-2x4-8", box: s(0, 0, 0, T, H, T) },
-    { role: "post", name: "Post 2", kind: "panel", stock: "lumber-2x4-8", box: s(W - T, 0, 0, T, H, T) },
-    { role: "post", name: "Post 3", kind: "panel", stock: "lumber-2x4-8", box: s(0, 0, D - T, T, H, T) },
-    { role: "post", name: "Post 4", kind: "panel", stock: "lumber-2x4-8", box: s(W - T, 0, D - T, T, H, T) },
+    { role: "post", name: "Post 1", kind: "member", stock: "lumber-2x4-8", box: s(0, 0, 0, T, H, face) },
+    { role: "post", name: "Post 2", kind: "member", stock: "lumber-2x4-8", box: s(W - T, 0, 0, T, H, face) },
+    { role: "post", name: "Post 3", kind: "member", stock: "lumber-2x4-8", box: s(0, 0, D - face, T, H, face) },
+    { role: "post", name: "Post 4", kind: "member", stock: "lumber-2x4-8", box: s(W - T, 0, D - face, T, H, face) },
+    { role: "rail", name: "Base rail", kind: "member", stock: "lumber-2x4-8", box: s(0, 0, 0, W, T, T), on: ["Post 1", "Post 2"] },
     { role: "rail", name: "Left rail", kind: "panel", stock: "lumber-2x4-8", box: s(0, H * 0.25, T, T, T, D - 2 * T), on: ["Post 1", "Post 3"] },
     { role: "rail", name: "Right rail", kind: "panel", stock: "lumber-2x4-8", box: s(W - T, H * 0.25, T, T, T, D - 2 * T), on: ["Post 2", "Post 4"] },
     { role: "rail", name: "Top rail", kind: "panel", stock: "lumber-2x4-8", box: s(0, H - T, T, W, T, T), on: ["Post 1", "Post 2"] },
@@ -293,7 +378,7 @@ function firewood(spec: PartsSpec): Recipe {
 
 export function moveRecipe(spec: PartsSpec, prompt: string): Recipe | null {
   switch (moveOf(prompt)) {
-    case "gable": return gable(spec);
+    case "gable": return gable(spec, prompt);
     case "cold-frame": return coldFrame(spec);
     case "stairs": return stairs(spec);
     case "stool": return stool(spec);
@@ -303,7 +388,9 @@ export function moveRecipe(spec: PartsSpec, prompt: string): Recipe | null {
     case "cornhole": return cornhole(spec);
     case "a-frame": return aFrame(spec);
     case "bar-rail": return barRail(spec);
+    case "wall-bar": return wallBar(spec);
     case "firewood": return firewood(spec);
+    case "beehive": return beehive(spec);
     default: return null;
   }
 }

@@ -7,7 +7,8 @@
 import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
-import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
+import { typedSizes } from "../../../../scripts/eval-gate-typed";
+import { applyAsk, applyFootprint, copyCount, stockFromPrompt, type Compiled } from "./compile";
 import { moveOf } from "./moves";
 import type { PartsSpec } from "./schema";
 
@@ -84,10 +85,11 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     }
   }
 
+  const asked = applyFootprint(spec, userPrompt);
   const wantSize = {
-    width: copies * spec.size.width + (copies - 1) * 2,
-    height: spec.size.height + (spec.casters ? 3 : 0),
-    depth: spec.size.depth,
+    width: copies * asked.size.width + (copies - 1) * 2,
+    height: asked.size.height + (asked.casters ? 3 : 0),
+    depth: asked.size.depth,
   };
   const sizeOk = (["width", "height", "depth"] as const).every((axis) => Math.abs(project.overall[axis] - wantSize[axis]) <= 2);
   if (project.panels.length) {
@@ -130,6 +132,9 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     if (slats !== spec.slats) failures.push(`The spec asked for ${spec.slats} slats. The build has ${slats}.`);
   }
   if (!moved && spec.lid && !project.panels.some((p) => /\blid\b/i.test(p.name))) failures.push("The spec asked for a hinged lid. The build has none.");
+  failures.push(...footprintMisses(userPrompt, project));
+  failures.push(...completenessGaps(userPrompt, project));
+
   const wideLumber = project.panels.filter((panel) => {
     if (!panel.materialId.startsWith("lumber-")) return false;
     if (!/\b(?:top|bottom|side|back|front|shelf|door|floor|wall|roof|lid)\b/i.test(panel.name)) return false;
@@ -211,6 +216,60 @@ export function confidentlyCovered(spec: PartsSpec, check: SpecCheck, prompt: st
   const typed = stockFromPrompt(prompt);
   if (typed && project.primaryMaterialId !== typed && !project.panels.some((p) => p.materialId === typed)) return false;
   return true;
+}
+
+/** Typed footprint and shape against the build. A miss is a repair, then a fallback. */
+export function footprintMisses(prompt: string, project: YardProject): string[] {
+  const misses: string[] = [];
+  const sizes = typedSizes(prompt);
+  const copies = copyCount(prompt);
+  const width = copies > 1 ? (project.overall.width - (copies - 1) * 2) / copies : project.overall.width;
+  const got: Record<string, number> = { W: width, D: project.overall.depth, H: project.overall.height, L: project.overall.depth };
+  for (const row of sizes) {
+    if (row.axis === "unknown") continue;
+    const axis = row.axis === "L" ? "D" : row.axis;
+    const have = got[axis];
+    if (have == null) continue;
+    if (Math.abs(have - row.value_in) > 2) misses.push(`typed ${axis} is ${row.value_in} inches and the build is ${Math.round(have)} inches`);
+  }
+  const unknown = sizes.filter((row) => row.axis === "unknown");
+  if (unknown.length >= 2 && !sizes.some((row) => row.axis === "W" || row.axis === "D" || row.axis === "L")) {
+    const want = [unknown[0].value_in, unknown[1].value_in].sort((a, b) => a - b);
+    const have = [width, project.overall.depth].sort((a, b) => a - b);
+    if (Math.abs(want[0] - have[0]) > 2 || Math.abs(want[1] - have[1]) > 2) {
+      misses.push(`typed footprint is ${unknown[0].value_in} by ${unknown[1].value_in} inches and the build is ${Math.round(width)} by ${Math.round(project.overall.depth)}`);
+    }
+  }
+  if (/\bl[\s-]?shaped\b|\bcorner\b/i.test(prompt)) misses.push("the ask is L-shaped or a corner and this build is one rectangle");
+  return misses;
+}
+
+/** Parts the object class requires, checked before a judge is asked. */
+export function completenessGaps(prompt: string, project: YardProject): string[] {
+  const names = project.panels.map((panel) => panel.name).join("\n");
+  const gaps: string[] = [];
+  const box = /\b(?:planters?|sandbox|sand box|\bbins?\b)\b/i.test(prompt) && moveOf(prompt) == null;
+  if (box) {
+    if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a box needs a floor");
+    if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names)) gaps.push("a box needs two side walls");
+    if (!/\bback\b/i.test(names)) gaps.push("a box needs a back wall");
+    if (!/\b(?:front|jamb|header|door)\b/i.test(names)) gaps.push("a box needs a front wall");
+  }
+  if (moveOf(prompt) === "gable" && !/\b(?:front|jamb|header)\b/i.test(names)) gaps.push("a gable box needs a front wall with an entrance");
+  const roofs = project.panels.filter((panel) => /\broof\b/i.test(panel.name));
+  if (moveOf(prompt) === "gable" && roofs.length !== 2) gaps.push("a gable roof is two panels");
+  const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
+  const lidAsked = /\blid\b/i.test(prompt) || /deck box/i.test(prompt);
+  if ((/cold frame/i.test(prompt) || lidAsked) && !hasLid) gaps.push("this object needs a lid");
+  if (hasLid && /birdhouse|dog house|\bcoop\b|pergola|beehive|bee hive|firewood/i.test(prompt)) gaps.push("this object does not take a lid");
+  if (/cornhole/i.test(prompt)) {
+    const decks = project.panels.filter((panel) => /\bdeck\b/i.test(panel.name));
+    if (decks.length < 2) gaps.push("cornhole is two boards");
+    if (!decks.every((panel) => panel.polygon?.holes?.some((hole) => Math.abs(hole.r * 2 - 6) < 0.5) || /\b6\b/.test(panel.cutNote ?? ""))) gaps.push("each cornhole board needs a 6 inch hole");
+  }
+  if (/beehive|bee hive/i.test(prompt) && /\b(?:wall|top|bottom|side)\b/i.test(names)) gaps.push("a beehive is open frames, not a closed box");
+  if (/towel bar|quilt bar/i.test(prompt) && (/\bpost\b/i.test(names) || !/\bbar\b/i.test(names))) gaps.push("a towel bar is bars on a wall, not a floor rack");
+  return gaps;
 }
 
 /** What to tell the person when the spec still fails after the repair budget. */
