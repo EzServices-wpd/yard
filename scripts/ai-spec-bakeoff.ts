@@ -1,7 +1,7 @@
 /**
  * Bakeoff for the parts-spec planner. Default path is not involved.
  *
- * With XAI_API_KEY and YARD_AI_SPEC=1, each prompt goes through planWithAi.
+ * With the xAI key set and YARD_AI_SPEC=1, each prompt goes through planWithAi.
  * With no key, or a 401/402 from xAI, this stops the model loop, writes the
  * old engine's results, and writes experiments/ai-spec/mock-dry-run.json from
  * recorded specs. That file is labeled MOCK. It is not a model result.
@@ -126,7 +126,7 @@ for (const row of canaries.canaries) {
 }
 
 const key = hasXaiKey();
-let stopped: { status?: number; error: string } | null = key ? null : { error: "XAI_API_KEY is not set. xaiFetch returns \"AI is not available in this environment\". No request was sent." };
+let stopped: { status?: number; error: string } | null = key ? null : { error: "No xAI key is set. The capped helper reports that AI is not available in this environment. No request was sent." };
 
 if (key) {
   process.env.YARD_AI_SPEC = "1";
