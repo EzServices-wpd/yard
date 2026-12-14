@@ -77,7 +77,8 @@ export const PLANNER_SYSTEM = [
   "A top or shelf wider than about 36 inches needs supports: 1. A coat rack, peg rail, or key holder is a wall board with hooks. A chest lid sets lid true. Legs under a box set legs.count to 4.",
   "These are real builds, not declines: deck box, outdoor toy box, outdoor cabinet, sandbox with a lid, coffee table with storage, island with casters, 1/2 inch plywood dresser, black walnut bookshelf, queen bed with drawers, a place for my dog to sleep.",
   "A birdhouse, dog house, coop, chicken tractor, or playhouse is a gable-roof box with an entrance. Do not invent extra rooms or a pile of panels. Example for a chicken coop 4 by 6: {\"title\":\"Chicken coop\",\"template\":\"custom\",\"size\":{\"width\":72,\"height\":60,\"depth\":48},\"decline\":false}. Example for a dog house: {\"title\":\"Dog house\",\"template\":\"custom\",\"size\":{\"width\":36,\"height\":32,\"depth\":28},\"decline\":false}.",
-  "A cold frame is a low box with a sloped lid. Stairs and ladders are stringers and treads. A stool is a seat, four legs, and stretchers. A pergola or arbor is posts and rafters, not a solid roof. A bed is rails, slats, and a headboard. Cornhole is two boards with a hole, on legs, higher at the back. A towel bar hangs on the wall. A towel or quilt rack is posts and bars.",
+  "A cold frame is a low box with a sloped lid and no floor. Stairs are stringers and treads with a rise of about 7 inches. A towel or blanket ladder is two rails and rungs. A stool is a seat, four legs, and stretchers. A pergola or arbor is posts and rafters, not a solid roof. A bed is rails, slats, and a headboard. Cornhole is two boards with a hole. A towel bar hangs on the wall.",
+  "A hive body is four walls with no top and no bottom. Example: {\"title\":\"Hive body\",\"template\":\"custom\",\"size\":{\"width\":20,\"height\":10,\"depth\":16},\"decline\":false}. A phone stand is a sloped back and a lip, not a box. Example: {\"title\":\"Phone stand\",\"template\":\"custom\",\"size\":{\"width\":4,\"height\":6,\"depth\":5},\"decline\":false}. A lemonade or counter stand is a counter-height front and a top, not a tall shelf. Example: {\"title\":\"Lemonade stand\",\"template\":\"custom\",\"size\":{\"width\":36,\"height\":36,\"depth\":18},\"decline\":false}.",
   "Decline on the first reply only for a rocket, launcher, ferris wheel, monument, candle holder, or napkin holder. A lidded box, an outdoor box, a castered box, and a box with drawers are fine.",
   "On the first reply only: if the ask needs a fold, a tilt, a window opening, a craft-stick model, or a landmark, set decline true. On a repair, fix the spec. Do not decline.",
   "Reply with one JSON object only. No markdown.",
@@ -253,7 +254,7 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
       failures = [compiled.error];
       continue;
     }
-    const check = checkCompiled(spec, compiled, prompt);
+    const check = checkCompiled(compiled.spec, compiled, prompt);
     if (!check.failures.length && confidentlyCovered(spec, check, prompt, compiled.project)) {
       return {
         ok: true,
@@ -285,7 +286,7 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
 
   return {
     ok: false,
-    declined: true,
+    declined: false,
     message: cannotBuild(spec, prompt, failures),
     spec,
     repairs: MAX_REPAIRS,
@@ -372,11 +373,17 @@ export async function planHybrid(prompt: string, opts: {
   }
   const ai = await planWithAi(prompt, opts);
   if (!ai.ok) {
-    return { served: "engine", reason: ai.declined ? "the spec declined" : ai.stopped ? "the model call stopped" : "the spec did not pass", project, plan, ai, ...empty };
+    const reason = ai.declined
+      ? `model decline: ${ai.message}`
+      : ai.stopped
+        ? "the model call stopped"
+        : `check failed: ${ai.failures.filter(Boolean).join(" | ") || ai.message}`;
+    return { served: "engine", reason, project, plan, ai, ...empty };
   }
-  const gaps = typedFeatureGaps(ai.spec, prompt, ai.compiled.project);
-  if (gaps.length || !confidentlyCovered(ai.spec, ai.check, prompt, ai.compiled.project)) {
-    return { served: "engine", reason: gaps[0] ?? "the spec is not a confident cover", project, plan, ai, ...empty };
+  const builtSpec = ai.compiled.spec;
+  const gaps = typedFeatureGaps(builtSpec, prompt, ai.compiled.project);
+  if (gaps.length || !confidentlyCovered(builtSpec, ai.check, prompt, ai.compiled.project)) {
+    return { served: "engine", reason: `check failed: ${gaps[0] ?? "the spec is not a confident cover"}`, project, plan, ai, ...empty };
   }
   let engineGrade = "fail";
   let specGrade = "fail";

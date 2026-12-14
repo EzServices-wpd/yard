@@ -50,6 +50,8 @@ export type Compiled = {
   via: "fitted" | "recipe";
   /** Prompt the family or recipe compiler actually read. Sizes are the spec's. */
   canonical: string;
+  /** The spec after footprint, lid, caster, and stock normalization. The check reads this, not the model's raw object. */
+  spec: PartsSpec;
   project: YardProject;
   plan: BuildPlan;
   recipe: Recipe | null;
@@ -117,15 +119,24 @@ export function copyCount(prompt: string): number {
   return 1;
 }
 
+const LID_CLASS = /\b(?:box(?:es)?|chests?|bins?|crates?|sandbox|sand box)\b/i;
+const NO_LID = /birdhouse|dog ?house|\bcoop\b|chicken tractor|playhouse|pergola|beehive|bee hive|hive body|firewood|phone stand|counter stand|lemonade/i;
+
+/** A box, chest, or bin keeps a lid the model set. A coop or a pergola does not. */
+export function lidFor(spec: PartsSpec, prompt: string): boolean {
+  if (/cold frame/i.test(prompt) || NO_LID.test(prompt)) return false;
+  if (/\blid\b/i.test(prompt) || /deck box/i.test(prompt)) return true;
+  return spec.lid === true && LID_CLASS.test(prompt);
+}
+
 /** Fill open-top, floor, and caster defaults from the words when the spec left them out. */
 export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
   const open = OPEN_BOX.test(prompt) && !/cold frame/i.test(prompt);
-  const lidAsked = /\blid\b/i.test(prompt) || /deck box/i.test(prompt);
   return {
     ...spec,
     openTop: spec.openTop ?? open,
-    floor: true,
-    lid: /cold frame/i.test(prompt) ? false : lidAsked,
+    floor: /cold frame/i.test(prompt) ? false : true,
+    lid: lidFor(spec, prompt),
     casters: spec.casters ?? ROLLING.test(prompt),
     carcass: open && !/\b(?:no|open|without a) back\b/i.test(prompt) ? { ...spec.carcass, back: true } : spec.carcass,
   };
@@ -280,7 +291,7 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   const { width: W, height: H, depth: D } = size;
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
   const onLegs = spec.legs.count === 4;
-  const legH = onLegs ? Math.min(6, Math.max(3, H * 0.2)) : 0;
+  const legH = onLegs ? Math.max(4, Math.min(12, H * 0.28)) : 0;
   const legStock = spec.stock === OUTDOOR_BOARD ? OUTDOOR_POST : spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x2-8";
   const legFace = stockSection(legStock);
   const y0 = legH;
@@ -300,17 +311,17 @@ function carcassRecipe(spec: PartsSpec): Recipe {
   ];
   const pushWide = (role: string, name: string, x: number, y: number, z: number, w: number, h: number, d: number, on: string[]) => {
     const lumber = spec.stock.startsWith("lumber-");
-    const span = Math.max(w, d);
-    if (!lumber || span <= 24) {
+    const face = Math.min(stockSection(spec.stock).face, 5.5);
+    const bearSides = on.some((carrier) => /left|right/i.test(carrier));
+    const sliced = bearSides ? d : w;
+    if (!lumber || Math.max(w, d) <= 24) {
       parts.push({ role, name, kind: "panel", stock: spec.stock, box: s(x, y, z, w, h, d), on });
       return;
     }
-    const face = Math.min(stockSection(spec.stock).face, 5.5);
-    const alongW = w >= d;
-    const n = Math.max(2, Math.round((alongW ? w : d) / face));
-    const slat = (alongW ? w : d) / n;
+    const n = Math.max(2, Math.round(sliced / face));
+    const slat = sliced / n;
     for (let i = 0; i < n; i++) {
-      const box = alongW ? s(x + i * slat, y, z, slat, h, d) : s(x, y, z + i * slat, w, h, slat);
+      const box = bearSides ? s(x, y, z + i * slat, w, h, slat) : s(x + i * slat, y, z, slat, h, d);
       parts.push({ role: "slat", name: `${name} slat ${i + 1}`, kind: "member", stock: spec.stock, box, on });
     }
   };
@@ -320,10 +331,10 @@ function carcassRecipe(spec: PartsSpec): Recipe {
     const lw = legFace.thick;
     const ld = legFace.face;
     parts.unshift(
-      { role: "leg", name: "Leg 1", kind: "member", stock: legStock, box: s(0, 0, 0, lw, legH, ld) },
-      { role: "leg", name: "Leg 2", kind: "member", stock: legStock, box: s(W - lw, 0, 0, lw, legH, ld) },
-      { role: "leg", name: "Leg 3", kind: "member", stock: legStock, box: s(0, 0, D - ld, lw, legH, ld) },
-      { role: "leg", name: "Leg 4", kind: "member", stock: legStock, box: s(W - lw, 0, D - ld, lw, legH, ld) },
+      { role: "leg", name: "Leg 1", kind: "panel", stock: legStock, box: s(0, 0, 0, lw, legH, ld) },
+      { role: "leg", name: "Leg 2", kind: "panel", stock: legStock, box: s(W - lw, 0, 0, lw, legH, ld) },
+      { role: "leg", name: "Leg 3", kind: "panel", stock: legStock, box: s(0, 0, D - ld, lw, legH, ld) },
+      { role: "leg", name: "Leg 4", kind: "panel", stock: legStock, box: s(W - lw, 0, D - ld, lw, legH, ld) },
     );
   }
   if (back) {
@@ -354,14 +365,7 @@ function carcassRecipe(spec: PartsSpec): Recipe {
     const gap = (inner - shelves * T) / (shelves + 1);
     for (let i = 0; i < shelves; i++) {
       const y = y0 + T + gap * (i + 1) + T * i;
-      parts.push({
-        role: "shelf",
-        name: shelves === 1 ? "Shelf" : `Shelf ${i + 1}`,
-        kind: "panel",
-        stock: spec.stock,
-        box: s(T, y, z0, W - 2 * T, T, innerD),
-        on: ["Left side", "Right side"],
-      });
+      pushWide("shelf", shelves === 1 ? "Shelf" : `Shelf ${i + 1}`, T, y, z0, W - 2 * T, T, innerD, ["Left side", "Right side"]);
     }
   }
   const verticals = uprights(spec, T);
@@ -572,7 +576,7 @@ export function fitSheetBuy(project: YardProject, plan: BuildPlan): BuildPlan {
     const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
     if (!item || item.formFactor !== "sheet") return line;
     const sheet = (item.dims.length ?? 96) * (item.dims.width ?? 48);
-    if (!(sheet > 0) || sheet >= 48 * 96 * 0.9) return line;
+    if (!(sheet > 0)) return line;
     let area = 0;
     for (const panel of project.panels) {
       if (panel.materialId !== item.id) continue;
@@ -590,11 +594,15 @@ export function fitSheetBuy(project: YardProject, plan: BuildPlan): BuildPlan {
       estimatedCost: item.unitCostUsd != null ? item.unitCostUsd * quantity : line.estimatedCost,
     };
   });
-  return { ...plan, bom };
+  const estCostUsd = Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
+  return { ...plan, bom, totals: { ...plan.totals, estCostUsd } };
 }
 
 export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled | CompileFailure {
-  const spec = applyFootprint(applyAsk(resolveStock(spec0, userPrompt), userPrompt), userPrompt);
+  let spec = applyFootprint(applyAsk(resolveStock(spec0, userPrompt), userPrompt), userPrompt);
+  if (moveOf(userPrompt) === "counter" && !typedSizes(userPrompt).some((row) => row.axis === "H")) {
+    spec = { ...spec, size: { ...spec.size, height: spec.size.height >= 30 && spec.size.height <= 42 ? spec.size.height : 36 } };
+  }
   const problem = openingProblem(spec);
   if (problem) return { ok: false, error: problem };
   const canonical = canonicalPrompt(spec, userPrompt);
@@ -603,17 +611,17 @@ export function compilePartsSpec(spec0: PartsSpec, userPrompt: string): Compiled
     if (moved) {
       const built = buildRecipe(moved, canonical, spec.stock, { ...spec.size });
       const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
-      return { ok: true, via: "recipe", canonical, ...done, recipe: moved };
+      return { ok: true, via: "recipe", canonical, spec, ...done, recipe: moved };
     }
     if (!needsRecipe(spec, userPrompt)) {
       const fitted = withJoin(buildFitted(fittedSpec(spec), canonical, false, spec.stock), spec);
       const done = finishProject(fitted, spec, userPrompt);
-      return { ok: true, via: "fitted", canonical, ...done, recipe: null };
+      return { ok: true, via: "fitted", canonical, spec, ...done, recipe: null };
     }
     const recipe = isWallBoard(spec, userPrompt) ? wallBoardRecipe(spec) : isFrame(spec) ? frameRecipe(spec) : carcassRecipe(spec);
     const built = buildRecipe(recipe, canonical, spec.stock, { ...spec.size });
     const done = finishProject(withJoin({ ...built.project, primaryMaterialId: spec.stock }, spec), spec, userPrompt);
-    return { ok: true, via: "recipe", canonical, ...done, recipe };
+    return { ok: true, via: "recipe", canonical, spec, ...done, recipe };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: `the engine threw while building this spec: ${message.slice(0, 180)}` };

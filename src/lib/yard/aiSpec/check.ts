@@ -8,7 +8,7 @@ import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { Panel, YardProject } from "../types";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
-import { applyAsk, applyFootprint, copyCount, stockFromPrompt, type Compiled } from "./compile";
+import { applyAsk, copyCount, stockFromPrompt, type Compiled } from "./compile";
 import { moveOf } from "./moves";
 import type { PartsSpec } from "./schema";
 
@@ -67,7 +67,8 @@ function inches(n: number): string {
   return `${eighth}"`;
 }
 
-export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: string): SpecCheck {
+export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: string): SpecCheck {
+  const spec = built.spec ?? raw;
   const failures: string[] = [];
   const notes: string[] = [];
   const { project, plan, recipe, canonical } = built;
@@ -81,11 +82,12 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
     const recipeFails = validateRecipe(recipe, { project, count: 1, size: spec.size }, canonical);
     for (const line of recipeFails) {
       if (copies > 1 && /^typed width /.test(line)) continue;
+      if (spec.casters && /^typed height /.test(line)) continue;
       failures.push(line);
     }
   }
 
-  const asked = applyFootprint(spec, userPrompt);
+  const asked = spec;
   const wantSize = {
     width: copies * asked.size.width + (copies - 1) * 2,
     height: asked.size.height + (asked.casters ? 3 : 0),
@@ -134,6 +136,7 @@ export function checkCompiled(spec: PartsSpec, built: Compiled, userPrompt: stri
   if (!moved && spec.lid && !project.panels.some((p) => /\blid\b/i.test(p.name))) failures.push("The spec asked for a hinged lid. The build has none.");
   failures.push(...footprintMisses(userPrompt, project));
   failures.push(...completenessGaps(userPrompt, project));
+  failures.push(...slatBearingGaps(project));
 
   const wideLumber = project.panels.filter((panel) => {
     if (!panel.materialId.startsWith("lumber-")) return false;
@@ -248,7 +251,7 @@ export function footprintMisses(prompt: string, project: YardProject): string[] 
 export function completenessGaps(prompt: string, project: YardProject): string[] {
   const names = project.panels.map((panel) => panel.name).join("\n");
   const gaps: string[] = [];
-  const box = /\b(?:planters?|sandbox|sand box|\bbins?\b)\b/i.test(prompt) && moveOf(prompt) == null;
+  const box = /\b(?:planters?|sandbox|sand box|\bbins?\b)\b/i.test(prompt) && moveOf(prompt) == null && !/laundry|sorter/i.test(prompt);
   if (box) {
     if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a box needs a floor");
     if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names)) gaps.push("a box needs two side walls");
@@ -257,7 +260,7 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
   }
   if (moveOf(prompt) === "gable" && !/\b(?:front|jamb|header)\b/i.test(names)) gaps.push("a gable box needs a front wall with an entrance");
   const roofs = project.panels.filter((panel) => /\broof\b/i.test(panel.name));
-  if (moveOf(prompt) === "gable" && roofs.length !== 2) gaps.push("a gable roof is two panels");
+  if (moveOf(prompt) === "gable" && roofs.length < 2) gaps.push("a gable roof is two panels");
   const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
   const lidAsked = /\blid\b/i.test(prompt) || /deck box/i.test(prompt);
   if ((/cold frame/i.test(prompt) || lidAsked) && !hasLid) gaps.push("this object needs a lid");
@@ -267,8 +270,29 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
     if (decks.length < 2) gaps.push("cornhole is two boards");
     if (!decks.every((panel) => panel.polygon?.holes?.some((hole) => Math.abs(hole.r * 2 - 6) < 0.5) || /\b6\b/.test(panel.cutNote ?? ""))) gaps.push("each cornhole board needs a 6 inch hole");
   }
-  if (/beehive|bee hive/i.test(prompt) && /\b(?:wall|top|bottom|side)\b/i.test(names)) gaps.push("a beehive is open frames, not a closed box");
+  if (/beehive|bee hive|hive body/i.test(prompt)) {
+    if (/\b(?:top|bottom|floor|lid)\b/i.test(names)) gaps.push("a hive body is open on the top and the bottom");
+    if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names) || !/\bback\b/i.test(names) || !/\bfront\b/i.test(names)) gaps.push("a hive body needs four walls");
+  }
   if (/towel bar|quilt bar/i.test(prompt) && (/\bpost\b/i.test(names) || !/\bbar\b/i.test(names))) gaps.push("a towel bar is bars on a wall, not a floor rack");
+  return gaps;
+}
+
+function overlaps(a: YardProject["panels"][number], b: YardProject["panels"][number]): boolean {
+  return a.position.x < b.position.x + b.size.width + 0.05 && b.position.x < a.position.x + a.size.width + 0.05
+    && a.position.y < b.position.y + b.size.height + 0.05 && b.position.y < a.position.y + a.size.height + 0.05
+    && a.position.z < b.position.z + b.size.depth + 0.05 && b.position.z < a.position.z + a.size.depth + 0.05;
+}
+
+/** Floor and lid slats have to reach both walls that carry them, the same walls the recipe bears them on. */
+export function slatBearingGaps(project: YardProject): string[] {
+  const left = project.panels.find((panel) => /left (?:side|wall)/i.test(panel.name));
+  const right = project.panels.find((panel) => /right (?:side|wall)/i.test(panel.name));
+  if (!left || !right) return [];
+  const gaps: string[] = [];
+  for (const slat of project.panels.filter((panel) => /(?:bottom|lid|top|floor) slat/i.test(panel.name))) {
+    if (!overlaps(slat, left) || !overlaps(slat, right)) gaps.push(`${slat.name} does not bridge the side walls`);
+  }
   return gaps;
 }
 

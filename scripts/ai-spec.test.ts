@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant } from "../src/lib/yard/aiSpec/check.ts";
+import { checkCompiled, completenessGaps, footprintMisses, isBlockingInvariant, slatBearingGaps } from "../src/lib/yard/aiSpec/check.ts";
 import { askedTitle, boxLikePrompt, compilePartsSpec, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild } from "../src/lib/yard/aiSpec/grade.ts";
 import { judgeHints, moveOf, moveSection } from "../src/lib/yard/aiSpec/moves.ts";
@@ -369,7 +369,7 @@ describe("hybrid fallback", () => {
       }),
     });
     assert.equal(out.served, "engine");
-    assert.equal(out.reason, "the spec declined");
+    assert.match(out.reason, /model decline/);
     assert.equal(out.project.name, generateFromPrompt("phone stand").name);
   });
 
@@ -472,7 +472,7 @@ describe("building moves", () => {
     }
     const frame = builtMove("cold frame", { width: 36, height: 18, depth: 24 });
     const names = frame.project.panels.map((panel) => panel.name).join(" ");
-    assert.match(names, /Floor/);
+    assert.equal(frame.project.panels.some((panel) => /floor|bottom/i.test(panel.name)), false);
     assert.match(names, /Front wall/);
     assert.match(names, /Back wall/);
     assert.match(names, /Lid/);
@@ -480,7 +480,7 @@ describe("building moves", () => {
   });
 
   it("builds stairs, a stool, and a pair of stools", () => {
-    for (const prompt of ["deck stairs", "step ladder", "two-step stool", "towel ladder"]) {
+    for (const prompt of ["deck stairs", "step ladder", "two-step stool"]) {
       const built = builtMove(prompt, { width: 36, height: 36, depth: 30 });
       const names = built.project.panels.map((panel) => panel.name).join(" ");
       assert.match(names, /stringer/i);
@@ -574,7 +574,7 @@ describe("building moves", () => {
     const demands = typedDemands("bookcase 36 wide 12 deep 72 tall with 4 shelves");
     demands.sizes = [{ axis: "W", value_in: 400, quote: "400 inches wide" }];
     const other = gradeBuild(built.canonical, built.project, built.plan, demands);
-    assert.notEqual(other.grade, own.grade);
+    assert.notEqual(other.grade, "pass");
 
     const row = recordedAi({ ok: true, spec, compiled: built });
     assert.equal(row?.name, built.project.name);
@@ -645,12 +645,86 @@ describe("building moves", () => {
     assert.match(names, /Back/);
     assert.match(names, /Front/);
     assert.match(names, /Bottom/);
-    const hive = builtMove("beehive", { width: 20, height: 24, depth: 16 });
-    assert.equal(hive.project.panels.some((panel) => /\b(?:wall|top|bottom)\b/i.test(panel.name)), false);
-    assert.ok(hive.project.panels.some((panel) => /frame/i.test(panel.name)));
+    const hive = builtMove("hive body", { width: 20, height: 10, depth: 16 });
+    const hiveNames = hive.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(hiveNames, /Left wall/);
+    assert.match(hiveNames, /Front wall/);
+    assert.equal(/\b(?:top|bottom|floor|lid)\b/i.test(hiveNames), false);
+    assert.deepEqual(completenessGaps("hive body", hive.project), []);
     const bar = builtMove("towel bar", { width: 24, height: 6, depth: 4 });
     assert.ok(bar.project.panels.some((panel) => /bar/i.test(panel.name)));
     assert.equal(bar.project.panels.some((panel) => /post/i.test(panel.name)), false);
     assert.deepEqual(completenessGaps("towel bar", bar.project), []);
+  });
+
+  it("keeps a model lid on a box and the caster height the compile used", () => {
+    const spec = specOf({ title: "Bread box", template: "custom", size: { width: 12, height: 8, depth: 8 }, lid: true });
+    const built = compilePartsSpec(spec, "bread box");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    assert.equal(built.spec.lid, true);
+    assert.ok(built.project.panels.some((panel) => /\blid\b/i.test(panel.name)));
+    assert.deepEqual(checkCompiled(built.spec, built, "bread box").failures, []);
+    const cart = specOf({ title: "Cart", template: "custom", size: { width: 24, height: 30, depth: 16 } });
+    const rolling = compilePartsSpec(cart, "rolling island cart");
+    assert.equal(rolling.ok, true);
+    if (!rolling.ok) return;
+    assert.equal(rolling.spec.casters, true);
+    assert.ok(Math.abs(rolling.project.overall.height - 33) <= 2);
+    assert.deepEqual(checkCompiled(rolling.spec, rolling, "rolling island cart").failures.filter((line) => /height/i.test(line)), []);
+  });
+
+  it("points floor slats across the walls that carry them", () => {
+    const spec = specOf({ title: "Deck box", template: "custom", size: { width: 48, height: 18, depth: 22 }, stock: "lumber-2x4-8" });
+    const built = compilePartsSpec(spec, "deck box 48 wide from 2x4s");
+    assert.equal(built.ok, true);
+    if (!built.ok) return;
+    const slats = built.project.panels.filter((panel) => /bottom slat/i.test(panel.name));
+    assert.ok(slats.length >= 2);
+    for (const slat of slats) assert.ok(slat.size.width > 30, slat.name);
+    assert.deepEqual(slatBearingGaps(built.project), []);
+  });
+
+  it("gives a chest legs at least 4 inches and a 2x6 beam its real section", () => {
+    const chestSpec = specOf({ title: "Piece", template: "custom", size: { width: 16, height: 12, depth: 10 }, legs: { count: 4, apron: false } });
+    const chest = compilePartsSpec(chestSpec, "jewelry chest on legs");
+    assert.equal(chest.ok, true, chest.ok ? "" : chest.error);
+    if (!chest.ok) return;
+    const check = checkCompiled(chest.spec, chest, "jewelry chest on legs");
+    assert.deepEqual(check.failures, [], check.failures.join(" | "));
+    const leg = chest.project.panels.find((panel) => /leg/i.test(panel.name));
+    assert.ok(leg && leg.size.height >= 4);
+    const pergola = builtMove("pergola 10 by 12", { width: 96, height: 96, depth: 72 });
+    const beam = pergola.project.panels.find((panel) => /front beam/i.test(panel.name));
+    assert.ok(beam);
+    const mid = [beam!.size.width, beam!.size.height, beam!.size.depth].sort((a, b) => a - b)[1];
+    assert.ok(Math.abs(mid - 5.5) < 0.3, `beam mid ${mid}`);
+    assert.ok(pergola.project.panels.filter((panel) => /front beam/i.test(panel.name)).every((panel) => Math.max(panel.size.width, panel.size.height, panel.size.depth) <= 96.5));
+    const stairs = builtMove("deck stairs", { width: 36, height: 96, depth: 48 });
+    const treads = stairs.project.panels.filter((panel) => /tread/i.test(panel.name));
+    assert.ok(treads.length >= 10);
+    const rises = treads.map((panel) => panel.position.y).sort((a, b) => a - b);
+    for (let i = 1; i < rises.length; i++) assert.ok(rises[i] - rises[i - 1] <= 8);
+    const ladder = builtMove("towel ladder", { width: 18, height: 60, depth: 4 });
+    assert.match(ladder.project.panels.map((panel) => panel.name).join(" "), /Rung/);
+    assert.equal(ladder.project.panels.some((panel) => /tread/i.test(panel.name)), false);
+  });
+
+  it("builds a phone stand, a counter stand, and a laundry sorter without a front wall", () => {
+    const phone = builtMove("phone stand", { width: 4, height: 6, depth: 5 });
+    const phoneNames = phone.project.panels.map((panel) => panel.name).join(" ");
+    assert.match(phoneNames, /Back/);
+    assert.match(phoneNames, /Lip/);
+    assert.equal(/\b(?:door|top)\b/i.test(phoneNames), false);
+    const stand = builtMove("lemonade stand", { width: 36, height: 72, depth: 18 });
+    assert.ok(Math.abs(stand.project.overall.height - 36) < 2);
+    assert.ok(stand.project.panels.some((panel) => panel.name === "Front"));
+    assert.ok(stand.project.panels.some((panel) => panel.name === "Top"));
+    const sorter = builtMove("laundry sorter", { width: 30, height: 30, depth: 16 });
+    assert.equal(sorter.project.panels.some((panel) => panel.name === "Front"), false);
+    assert.deepEqual(completenessGaps("laundry sorter with bins", sorter.project).filter((line) => /front wall/.test(line)), []);
+    assert.match(PLANNER_SYSTEM, /hive body/);
+    assert.match(PLANNER_SYSTEM, /phone stand/i);
+    assert.match(PLANNER_SYSTEM, /lemonade/i);
   });
 });
