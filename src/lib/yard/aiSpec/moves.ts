@@ -372,7 +372,7 @@ function bed(spec: PartsSpec, bunk: boolean, prompt = ""): Recipe {
     { role: "post", name: "Post 4", kind: "member", stock: "lumber-4x4-8", box: s(W - post.thick, 0, D - post.face, post.thick, H, post.face) },
     { role: "rail", name: "Left rail", kind: "member", stock: "lumber-2x4-8", box: s(0, railY, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 1", "Post 3"] },
     { role: "rail", name: "Right rail", kind: "member", stock: "lumber-2x4-8", box: s(W - rail.thick, railY, post.face, rail.thick, rail.face, Math.max(rail.face, D - 2 * post.face)), on: ["Post 2", "Post 4"] },
-    ...(!bunk && W > 40 ? [{ role: "rail", name: "Center rail", kind: "member" as const, stock: "lumber-2x4-8", box: s((W - rail.thick) / 2, railY, 0, rail.thick, rail.face, D), on: ["Headboard", "Footboard"] }] : []),
+    ...(!bunk && W > 36 ? [{ role: "rail", name: "Center rail", kind: "member" as const, stock: "lumber-2x4-8", box: s((W - rail.thick) / 2, railY, 0, rail.thick, rail.face, D), on: ["Headboard", "Footboard"] }] : []),
     { role: "headboard", name: "Headboard", kind: "panel", stock: SKIN, box: s(0, railY, 0, W, H - railY, moveSection(SKIN).thick), on: ["Post 1", "Post 2"] },
     { role: "footboard", name: "Footboard", kind: "panel", stock: SKIN, box: s(0, railY, D - moveSection(SKIN).thick, W, Math.max(rail.face, (H - railY) * 0.45), moveSection(SKIN).thick), on: ["Post 3", "Post 4"] },
   ];

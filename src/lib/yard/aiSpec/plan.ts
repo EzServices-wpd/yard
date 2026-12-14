@@ -10,7 +10,7 @@ import { parseModelJson } from "../parseJson";
 import { generateFromPrompt } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
-import { checkCompiled, cannotBuild, confidentlyCovered, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
+import { checkCompiled, cannotBuild, confidentlyCovered, hasDefinedStructure, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, overEngineCost, sheetOverbuy, type Compiled } from "./compile";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal, type Demands } from "./grade";
 import { judgeHints, shapedNoun } from "./moves";
@@ -354,6 +354,8 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
 
 export type JudgeVerdict = { real: boolean; reason: string; usage?: TokenUsage };
 
+export const STRICT_JUDGE_SYSTEM = "You are an experienced woodworker. Reply with one JSON object: {\"real\":boolean,\"reason\":string}. Would you build this as the asked object, with these parts, in this stock? real is false when any part is the wrong object, the wrong stock, or missing the thing that makes it that object. Name the wrong part in reason.";
+
 export const JUDGE_SYSTEM = [
   "You decide whether a cut list is the object the person asked for. Reply with one JSON object: {\"real\":boolean,\"reason\":string}.",
   "A simple honest version of the object counts. It does not have to include every variant.",
@@ -408,6 +410,16 @@ export function judgeSummary(project: YardProject, plan: BuildPlan, prompt = "")
   return [`Name: ${project.name}`, `Counts: ${counts}`, slope, proved.length ? `Proved: ${proved.join("; ")}.` : "", hardware ? `Hardware: ${hardware}` : "", `Parts:\n${parts}`, `Buy: ${buy}`].filter(Boolean).join("\n");
 }
 
+export async function strictJudgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
+  const reply = await xaiComplete([
+    { role: "system", content: STRICT_JUDGE_SYSTEM },
+    { role: "user", content: [prompt, summary].filter(Boolean).join("\n") },
+  ]);
+  if (!reply.ok) return { real: false, reason: reply.error };
+  const parsed = parseModelJson(reply.text) as { real?: boolean; reason?: string } | null;
+  return { real: parsed?.real === true, reason: typeof parsed?.reason === "string" ? parsed.reason : "", usage: reply.usage };
+}
+
 export async function judgeBuild(prompt: string, summary: string): Promise<JudgeVerdict> {
   const reply = await xaiComplete([
     { role: "system", content: JUDGE },
@@ -439,6 +451,7 @@ export async function planHybrid(prompt: string, opts: {
   budgetUsd?: number;
   spentUsd?: number;
   judge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
+  strictJudge?: (prompt: string, summary: string) => Promise<JudgeVerdict>;
   timeoutMs?: number;
   /** The gate retries one timeout. Production serves the engine on the first timeout. */
   retryTimeout?: boolean;
@@ -485,8 +498,8 @@ export async function planHybrid(prompt: string, opts: {
     return { served: "engine", reason: `the grader threw: ${message.slice(0, 120)}`, project, plan, ai, judge: null, grades: { engine: engineGrade, spec: specGrade } };
   }
   const grades = { engine: engineGrade, spec: specGrade };
-  if (specGrade === "fail" && ai.check.failures.length) {
-    return { served: "engine", reason: `spec graded fail and a hard check failed: ${ai.check.failures[0]}`, project, plan, ai, judge: null, grades };
+  if (specGrade === "fail") {
+    return { served: "engine", reason: "decline to the engine: the spec graded fail", project, plan, ai, judge: null, grades };
   }
   if (overEngineCost(ai.compiled.plan.totals.estCostUsd, plan.totals.estCostUsd, prompt, engineGrade === "pass")) {
     return { served: "engine", reason: "decline to the engine: the spec costs more than twice the engine", project, plan, ai, judge: null, grades };
@@ -503,5 +516,11 @@ export async function planHybrid(prompt: string, opts: {
   if (verdict.usage) ai.usage = { ...ai.usage, ...verdict.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (verdict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (verdict.usage.completion_tokens ?? 0) };
   if (verdict.usage) ai.costUsd += (verdict.usage.prompt_tokens ?? 0) * PRICE.input + (verdict.usage.completion_tokens ?? 0) * PRICE.output;
   if (!verdict.real) return { served: "engine", reason: verdict.reason || "the judge said this is not the asked object", project, plan, ai, judge: verdict, grades };
+  if (!hasDefinedStructure(prompt)) {
+    const strict = await (opts.strictJudge ?? strictJudgeBuild)(prompt, summary);
+    if (strict.usage) ai.usage = { ...ai.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (strict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (strict.usage.completion_tokens ?? 0) };
+    if (strict.usage) ai.costUsd += (strict.usage.prompt_tokens ?? 0) * PRICE.input + (strict.usage.completion_tokens ?? 0) * PRICE.output;
+    if (!strict.real) return { served: "engine", reason: strict.reason || "the strict judge would not build this", project, plan, ai, judge: verdict, grades };
+  }
   return { served: "spec", reason: "the spec graded at least as high and the judge accepted it", project: ai.compiled.project, plan: ai.compiled.plan, ai, judge: verdict, grades };
 }

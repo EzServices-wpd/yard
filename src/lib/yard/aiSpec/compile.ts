@@ -857,9 +857,28 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   if (/\bbanquette\b/i.test(prompt) && !next.panels.some((panel) => /\bback\b/i.test(panel.name))) next = withBack(next);
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
-  next = withReading(next, prompt, spec);
+  next = dropFalseTip(withReading(next, prompt, spec));
   const shaped = retargetSheets(honestBoards(next, prompt), prompt, !!spec.exterior);
   return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt);
+}
+
+/**
+ * A 4-leg table whose feet already span half the height is not a tipping frame.
+ * The open-frame note is for a post-and-rail frame, and it is removed here only.
+ */
+export function dropFalseTip(project: YardProject): YardProject {
+  const notes = project.notes ?? [];
+  if (!notes.some((note) => /will tip unless it is held/i.test(note))) return project;
+  const legs = project.panels.filter((panel) => /\b(?:leg|post)\b/i.test(panel.name) && panel.position.y < 1 && panel.size.height > 6);
+  const top = project.panels.some((panel) => /\b(?:top|seat|deck)\b/i.test(panel.name));
+  if (legs.length < 4 || !top) return project;
+  const x0 = Math.min(...legs.map((panel) => panel.position.x));
+  const x1 = Math.max(...legs.map((panel) => panel.position.x + panel.size.width));
+  const z0 = Math.min(...legs.map((panel) => panel.position.z));
+  const z1 = Math.max(...legs.map((panel) => panel.position.z + panel.size.depth));
+  const base = Math.min(x1 - x0, z1 - z0);
+  if (base + 0.5 < project.overall.height * 0.5) return project;
+  return { ...project, notes: notes.filter((note) => !/will tip unless it is held/i.test(note)) };
 }
 
 /** Outdoor classes buy exterior sheet goods, even when the noun alone is not in the live outdoor list. */

@@ -484,9 +484,43 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
  * Swing, stairs, ladders, a lemonade stand, a butcher top, and a laundry sorter
  * decline on the first build when they miss. Cornhole and a wide bed stay repairable.
  */
+const SHELTER = /\b(?:coops?|chicken tractors?|dog ?houses?|playhouses?|birdhouses?|bird houses?|treehouses?|sheds?)\b/i;
+
+/** A class with an explicit structural rule. Anything else needs both judges. */
+export function hasDefinedStructure(prompt: string): boolean {
+  if (moveOf(prompt) != null || SHELTER.test(prompt)) return true;
+  return /\b(?:box(?:es)?|chests?|shel(?:f|ves)|bookcases?|bookshel(?:f|ves)|cabinets?|dressers?|desks?|tables?|benches|stools?|beds?|planters?|sandbox|sand box|pergolas?|swings?|stairs?|ladders?|cornhole|sorters?|laundry|counters?|lemonade|cold frames?|hives?|phone stands?|easels?|guitar)\b/i.test(prompt);
+}
+
+/** A hanging, wall-mounted, or rolling ask has to buy that hardware and use it in a step. */
+export function hardwareServeGaps(prompt: string, plan: BuildPlan): string[] {
+  const buy = plan.bom.map((line) => line.name).join("\n");
+  const steps = plan.instructions.map((step) => `${step.title} ${step.description}`).join("\n");
+  const gaps: string[] = [];
+  if (/\b(?:hang(?:ing)?|hung|wall[-\s]?mounted)\b/i.test(prompt)) {
+    const bought = /\b(?:eye(?:\s*bolt)?|french cleat|cleat|anchor|lag|screw)\b/i.test(buy);
+    const used = /\b(?:eye(?:\s*bolt)?|french cleat|cleat|anchor|lag|screw)\b/i.test(steps);
+    if (!bought || !used) gaps.push("decline to the engine: a hanging or wall-mounted build needs its hardware in the Buy and in a step");
+  }
+  if (/\bcasters?\b|\bon wheels\b|\brolling\b/i.test(prompt)) {
+    if (!/\bcaster/i.test(buy) || !/\bcaster/i.test(steps)) gaps.push("decline to the engine: casters must be bought and used in a step");
+  }
+  return gaps;
+}
+
+/** A tip or stability warning means the build is not served. */
+export function stabilityGaps(project: YardProject, plan: BuildPlan): string[] {
+  const text = [...(project.notes ?? []), ...plan.instructions.map((step) => `${step.title} ${step.description}`)].join("\n");
+  if (/will tip unless it is held|stability warning|will tip forward/i.test(text)) return ["decline to the engine: the build carries a tip warning"];
+  return [];
+}
+
 export function structuralGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
   const gaps: string[] = [];
   const names = project.panels.map((panel) => panel.name).join("\n");
+  if (moveOf(prompt) === "gable" || SHELTER.test(prompt)) {
+    gaps.push("decline to the engine: a shelter needs a pitched roof and walls that close above the opening");
+  }
   if (moveOf(prompt) === "stairs") {
     const stringers = project.panels.filter((panel) => /stringer/i.test(panel.name));
     const inclined = stringers.length > 0 && stringers.every((panel) => {
@@ -528,6 +562,19 @@ export function structuralGaps(prompt: string, project: YardProject, plan: Build
       gaps.push(/butcher/i.test(prompt) ? "decline to the engine: butcher countertop" : "decline to the engine: a counter needs a 36 to 42 inch top and two sides");
     }
   }
+  if (/fishing rod|rod holder/i.test(prompt)) gaps.push("decline to the engine: a rod holder is not an honest class yet");
+  if (/\bcasters?\b/i.test(prompt) || project.panels.some((panel) => /caster/i.test(panel.name))) {
+    for (const leg of project.panels) {
+      if (!/\b(?:leg|post)\b/i.test(leg.name) || /caster/i.test(leg.name)) continue;
+      const dims = [leg.size.width, leg.size.height, leg.size.depth].sort((a, b) => a - b);
+      if (dims[2] < dims[1] * 3) {
+        gaps.push("decline to the engine: casters mount on the base, not on a stub leg");
+        break;
+      }
+    }
+  }
+  gaps.push(...hardwareServeGaps(prompt, plan));
+  gaps.push(...stabilityGaps(project, plan));
   if (moveOf(prompt) === "sorter") {
     const rail = project.panels.find((panel) => /top rail/i.test(panel.name));
     const base = project.panels.some((panel) => /\bbase\b/i.test(panel.name));
@@ -542,8 +589,8 @@ export function structuralGaps(prompt: string, project: YardProject, plan: Build
     const face = deck ? [deck.size.width, deck.size.depth].sort((a, b) => a - b) : [0, 0];
     if (!deck || Math.abs(face[0] - 24) > 2 || Math.abs(face[1] - 48) > 2 || !hole || !frame) gaps.push("cornhole is a framed 24 by 48 deck with a 6 inch hole on a 2x4 frame");
   }
-  if (/\bbed\b/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside|bunk/i.test(prompt) && project.overall.width > 40 && !project.panels.some((panel) => /center rail/i.test(panel.name))) {
-    gaps.push("a bed wider than 40 inches needs a center rail");
+  if (/\bbed\b/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside|bunk/i.test(prompt) && project.overall.width > 36 && !project.panels.some((panel) => /center rail/i.test(panel.name))) {
+    gaps.push("a bed wider than 36 inches needs a center rail under the slats");
   }
   return gaps;
 }

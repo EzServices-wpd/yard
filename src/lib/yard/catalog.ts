@@ -518,6 +518,7 @@ export const FORGE_CATALOG: CatalogItem[] = [
     unitsPerPack: 1,
     unitCostUsd: 18,
     aliases: [],
+    aiSpecOnly: true,
     tags: ["sheet", "project-panel"],
     preferredJoins: ["screw", "glue"],
     canCut: true,
@@ -534,6 +535,7 @@ export const FORGE_CATALOG: CatalogItem[] = [
     unitsPerPack: 1,
     unitCostUsd: 14,
     aliases: [],
+    aiSpecOnly: true,
     tags: ["sheet", "project-panel"],
     preferredJoins: ["screw", "glue", "staple"],
     canCut: true,
@@ -550,6 +552,7 @@ export const FORGE_CATALOG: CatalogItem[] = [
     unitsPerPack: 1,
     unitCostUsd: 180,
     aliases: [],
+    aiSpecOnly: true,
     tags: ["countertop", "butcher-block"],
     preferredJoins: ["screw"],
     canCut: true,
@@ -945,7 +948,7 @@ export const CATALOG_CATEGORIES: { id: CatalogItem["category"]; label: string }[
 
 export function searchCatalog(query: string, limit = 40): CatalogItem[] {
   const q = query.trim().toLowerCase();
-  const pool = q ? [...FORGE_CATALOG, ...listFoundStock()] : FORGE_CATALOG;
+  const pool = (q ? [...FORGE_CATALOG, ...listFoundStock()] : FORGE_CATALOG).filter((item) => !item.aiSpecOnly);
   if (!q) return pool.slice(0, limit);
   const scored = pool.map((item) => {
     let score = 0;

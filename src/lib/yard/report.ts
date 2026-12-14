@@ -312,7 +312,7 @@ function cornerCutNote(c: CutLine): CutLine {
 }
 
 /** Sold plywood sheets, smallest face first (the size stamp picks among them). */
-const PLY_SHEETS = FORGE_CATALOG.filter((i) => i.category === "sheet_goods" && /plywood/i.test(i.id) && !!i.dims.thickness && !!i.dims.length && !!i.dims.width).sort(
+const PLY_SHEETS = FORGE_CATALOG.filter((i) => !i.aiSpecOnly && i.category === "sheet_goods" && /plywood/i.test(i.id) && !!i.dims.thickness && !!i.dims.length && !!i.dims.width).sort(
   (a, b) => a.dims.length! * a.dims.width! - b.dims.length! * b.dims.width!,
 );
 
@@ -2026,6 +2026,7 @@ function smallestSheetStock(plan: BuildPlan): BuildPlan {
     const smaller = Object.values(CATALOG_BY_ID).filter(
       (s) =>
         s.formFactor === "sheet" &&
+        !s.aiSpecOnly &&
         s.id !== item.id &&
         s.category === item.category &&
         s.dims.thickness === item.dims.thickness &&

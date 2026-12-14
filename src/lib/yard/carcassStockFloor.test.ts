@@ -41,6 +41,14 @@ const FLOOR: { q: string; twin: string; said: string; list: string }[] = [
 ];
 
 describe("sheet stock under 1/2 inch is not a structural carcass", () => {
+  it("the engine sheet picker does not buy an AI-spec-only panel", () => {
+    const hidden = ["plywood-1-4-2x4", "plywood-1-2-2x4", "butcher-block-96x25", "plywood-exterior-3-4-4x8", "plywood-exterior-3-4-2x4", "polycarbonate-sheet-48x96"];
+    for (const q of ["vanity", "nightstand", "hall cabinet", "cubby 3x3", "nightstand with one drawer", "cabinet 24x36x18 from 1/4 plywood"]) {
+      const ids = buildPlan(generateFromPrompt(q)).bom.map((b) => b.catalogId);
+      for (const id of hidden) assert.equal(ids.includes(id), false, `${q} bought ${id}`);
+    }
+  });
+
   it("upgrades structural panels to 3/4 inch plywood and says so, on every synonym", () => {
     for (const { q, twin, said, list } of FLOOR) {
       const ask = sig(q);
