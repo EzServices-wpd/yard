@@ -40,7 +40,7 @@ export function moveOf(prompt: string): Move | null {
   const p = prompt.toLowerCase();
   if (/cold frame/.test(p)) return "cold-frame";
   if (/phone stand/.test(p)) return "phone";
-  if (/lemonade stand|counter stand/.test(p)) return "counter";
+  if (/lemonade stand|counter stand|\bbutcher\b/.test(p)) return "counter";
   if (/laundry/.test(p)) return "sorter";
   if (/\bswings?\b/.test(p)) return "swing";
   if (/pot rack|fishing rod|rod holder|coat peg/.test(p)) return "peg-rail";
@@ -166,7 +166,7 @@ function gable(spec: PartsSpec, prompt: string): Recipe {
   const roofT = moveSection(roofStock).thick || 0.75;
   const eave = Math.max(roofT * 2, H - roofT);
   const s = (x: number, y: number, z: number, w: number, h: number, d: number) => share(size, x, y, z, w, h, d);
-  const bird = /\bbird/.test(prompt);
+  const bird = /\bbird/i.test(prompt);
   const dog = /\bdog/.test(prompt);
   const child = /playhouse|child/.test(prompt);
   const opening = bird ? 1.375 : dog ? Math.min(W * 0.45, Math.max(10, H * 0.4)) : child ? Math.min(22, W * 0.4) : Math.min(14, Math.max(8, W * 0.35));
@@ -269,6 +269,8 @@ function stool(spec: PartsSpec): Recipe {
     { role: "seat", name: "Seat", kind: "panel", stock: SKIN, box: s(0, H - T, 0, W, T, D), on: ["Leg 1", "Leg 2", "Leg 3", "Leg 4"] },
     { role: "stretcher", name: "Front stretcher", kind: "panel", stock: "lumber-2x2-8", box: s(leg.thick, H * 0.35, 0, W - 2 * leg.thick, leg.thick, leg.thick), on: ["Leg 1", "Leg 2"] },
     { role: "stretcher", name: "Back stretcher", kind: "panel", stock: "lumber-2x2-8", box: s(leg.thick, H * 0.35, D - leg.thick, W - 2 * leg.thick, leg.thick, leg.thick), on: ["Leg 3", "Leg 4"] },
+    { role: "stretcher", name: "Left stretcher", kind: "panel", stock: "lumber-2x2-8", box: s(0, H * 0.35, leg.face, leg.thick, leg.thick, Math.max(leg.thick, D - 2 * leg.face)), on: ["Leg 1", "Leg 3"] },
+    { role: "stretcher", name: "Right stretcher", kind: "panel", stock: "lumber-2x2-8", box: s(W - leg.thick, H * 0.35, leg.face, leg.thick, leg.thick, Math.max(leg.thick, D - 2 * leg.face)), on: ["Leg 2", "Leg 4"] },
   ];
   return shell(spec, parts, ["seat", "leg", "stretcher"]);
 }

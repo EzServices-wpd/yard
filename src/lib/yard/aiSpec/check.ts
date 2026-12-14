@@ -280,7 +280,9 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
   const gaps: string[] = [];
   const box = /\b(?:planters?|sandbox|sand box|\bbins?\b)\b/i.test(prompt) && moveOf(prompt) == null && !/laundry|sorter/i.test(prompt);
   if (box) {
-    if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a box needs a floor");
+    if (/sandbox|sand box/i.test(prompt)) {
+      if (/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a sandbox has no solid wood floor");
+    } else if (!/\b(?:floor|bottom)\b/i.test(names)) gaps.push("a box needs a floor");
     if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names)) gaps.push("a box needs two side walls");
     if (!/\bback\b/i.test(names)) gaps.push("a box needs a back wall");
     if (!/\b(?:front|jamb|header|door)\b/i.test(names)) gaps.push("a box needs a front wall");
@@ -295,14 +297,18 @@ export function completenessGaps(prompt: string, project: YardProject): string[]
   if (/cornhole/i.test(prompt)) {
     const decks = project.panels.filter((panel) => /\bdeck\b/i.test(panel.name));
     if (decks.length < 2) gaps.push("cornhole is two boards");
-    if (!decks.every((panel) => panel.polygon?.holes?.some((hole) => Math.abs(hole.r * 2 - 6) < 0.5) || /\b6\b/.test(panel.cutNote ?? ""))) gaps.push("each cornhole board needs a 6 inch hole");
+    if (!decks.every((panel) => {
+      const hole = panel.polygon?.holes?.find((item) => Math.abs(item.r * 2 - 6) < 0.5);
+      const fromTop = hole ? Math.abs(panel.size.depth - hole.y - 9) < 1.5 : false;
+      return !!hole && fromTop;
+    })) gaps.push("each cornhole board needs a 6 inch hole centered 9 inches from the top");
   }
   if (/beehive|bee hive|hive body/i.test(prompt)) {
     if (/\b(?:top|bottom|floor|lid)\b/i.test(names)) gaps.push("a hive body is open on the top and the bottom");
     if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names) || !/\bback\b/i.test(names) || !/\bfront\b/i.test(names)) gaps.push("a hive body needs four walls");
   }
   if (/towel bar|quilt bar/i.test(prompt) && (/\bpost\b/i.test(names) || !/\bbar\b/i.test(names))) gaps.push("a towel bar is bars on a wall, not a floor rack");
-  if (hasLid && !/cold frame/i.test(prompt)) {
+  if (hasLid && !/cold frame|sandbox|sand box/i.test(prompt)) {
     if (!/\bleft\b/i.test(names) || !/\bright\b/i.test(names)) gaps.push("a lidded box needs two side walls");
     if (!/\bback\b/i.test(names)) gaps.push("a lidded box needs a back wall");
     if (!/\bfront\b/i.test(names)) gaps.push("a lidded box needs a closed front");
@@ -424,6 +430,28 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
   const sizes = typedSizes(prompt);
   const depthTyped = sizes.some((row) => row.axis === "D" || row.axis === "L") || /\bdeep\b/i.test(prompt);
   if (/\bisland\b/i.test(prompt) && !depthTyped && project.overall.depth > 30.5) gaps.push("an assumed island depth is over 30 inches");
+  const cutIds = new Set(plan.cutList.map((cut) => cut.id.split("|")[0]));
+  for (const line of plan.bom) {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    if (!item || item.formFactor !== "sheet") continue;
+    if (!cutIds.has(line.catalogId ?? "")) gaps.push(`Buy sheet ${line.name} is not a cut-list stock`);
+  }
+  const buyText = plan.bom.map((line) => `${line.name} ${line.catalogId ?? ""}`).join(" ");
+  for (const note of project.notes ?? []) {
+    for (const word of note.match(/\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/gi) ?? []) {
+      if (!new RegExp(word, "i").test(buyText)) gaps.push(`a note names ${word} and the Buy does not`);
+    }
+  }
+  if (/birdhouse|bird house/i.test(prompt)) {
+    const hole = project.panels.some((panel) => panel.polygon?.holes?.some((item) => item.r * 2 > 1.2 && item.r * 2 < 1.6));
+    if (!hole) gaps.push("a birdhouse entrance is a hole about 1.375 inches");
+  }
+  if (/sandbox|sand box/i.test(prompt) && project.panels.some((panel) => /\b(?:floor|bottom)\b/i.test(panel.name))) gaps.push("a sandbox has no solid wood floor");
+  if (moveOf(prompt) === "sorter" && !plan.bom.some((line) => /bag|bin/i.test(line.name))) gaps.push("a laundry sorter needs its bags or bins in the Buy");
+  if (moveOf(prompt) === "stool") {
+    const sides = project.panels.filter((panel) => /stretcher/i.test(panel.name)).length;
+    if (sides < 4) gaps.push("a stool needs a stretcher on all four sides");
+  }
   if (/cold frame/i.test(prompt)) {
     const lid = project.panels.find((panel) => /\blid\b/i.test(panel.name));
     const item = lid ? getCatalogItem(lid.materialId) : undefined;
@@ -431,7 +459,11 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
     const cut = plan.cutList.find((line) => /lid/i.test(line.name));
     if (!lid || !item || !/polycarbonate/i.test(item.id) || !/polycarbonate/i.test(item.name) || thick < 0.1 || thick > 0.26) gaps.push("cold frame glazing must be polycarbonate about 1/4 inch");
     if (cut && (!/polycarbonate/i.test(cut.material) || cut.thicknessIn > 0.3 || cut.thicknessIn < 0.1)) gaps.push("the cold frame cut list does not name the polycarbonate sheet");
-    if (!project.panels.some((panel) => /wall/i.test(panel.name) && (panel.polygon?.pts.length ?? 0) >= 3)) gaps.push("a cold frame needs sloped sides");
+    const front = project.panels.find((panel) => /front wall/i.test(panel.name));
+    const back = project.panels.find((panel) => /back wall/i.test(panel.name));
+    const sloped = project.panels.filter((panel) => /left wall|right wall/i.test(panel.name));
+    const taper = sloped.length >= 2 && sloped.every((panel) => /taper/i.test(panel.cutNote ?? "")) && !!front && !!back && front.size.height + 3 < back.size.height;
+    if (!taper) gaps.push("a cold frame's sides taper, with the front lower than the back");
   }
   return gaps;
 }

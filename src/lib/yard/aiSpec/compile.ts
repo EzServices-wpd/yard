@@ -21,7 +21,7 @@ import { buildPlan } from "../report";
 import type { Recipe, RecipePart } from "../recipes";
 import { allowSpanIn, SPAN_TOL } from "../spanCheck";
 import type { BuildPlan, FittedProgram, FittedSpec, YardProject } from "../types";
-import { moveOf, moveRecipe, shapedNoun } from "./moves";
+import { binCount, moveOf, moveRecipe, shapedNoun } from "./moves";
 import { laySlats } from "./slats";
 import { STOCKS, type PartsSpec } from "./schema";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
@@ -140,7 +140,7 @@ export function applyAsk(spec: PartsSpec, prompt: string): PartsSpec {
   return {
     ...spec,
     openTop: spec.openTop ?? open,
-    floor: /cold frame/i.test(prompt) ? false : true,
+    floor: /cold frame|sandbox|sand box/i.test(prompt) ? false : true,
     lid: lidFor(spec, prompt),
     casters: spec.casters ?? ROLLING.test(prompt),
     carcass: {
@@ -673,7 +673,12 @@ function withReading(project: YardProject, prompt: string, spec: PartsSpec): Yar
     builtSpec.size.depth = { ...builtSpec.size.depth, inches: next.overall.depth, typed: true, assumed: false };
     next.notes = next.notes.filter((note) => !/^Assumed\b.*\bdeep\b/i.test(note));
   }
-  if (sizes.some((row) => row.axis === "H")) builtSpec.size.height = { ...builtSpec.size.height, typed: true, assumed: false };
+  const tall = sizes.find((row) => row.axis === "H");
+  if (tall) builtSpec.size.height = { ...builtSpec.size.height, typed: true, assumed: false };
+  if (long && wide && tall && !/\bdeep\b/i.test(next.prompt)) {
+    next.prompt = `${next.prompt} ${wide.value_in} deep`;
+    next.typedPrompt = next.prompt;
+  }
   return { ...next, spec: builtSpec };
 }
 
@@ -794,8 +799,8 @@ function ensureSpanSupports(project: YardProject, spec: PartsSpec): YardProject 
       type: "divider" as const,
       name: `Span support ${i + 1}`,
       materialId: spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x4-8",
-      position: { x: ((i + 1) * project.overall.width) / (need + 1), y: 0, z: project.overall.depth / 2 - 0.75 },
-      size: { width: 1.5, height: Math.max(1, y1), depth: 1.5 },
+      position: { x: ((i + 1) * project.overall.width) / (need + 1), y: 0, z: project.overall.depth / 2 - 1.75 },
+      size: { width: stockSection(spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x4-8").thick, height: Math.max(1, y1), depth: stockSection(spec.stock.startsWith("lumber-") ? spec.stock : "lumber-2x4-8").face },
     });
   }
   return { ...project, panels: [...project.panels, ...added] };
@@ -852,7 +857,7 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = withReading(next, prompt, spec);
-  const shaped = retargetSheets(honestBoards(next), prompt);
+  const shaped = retargetSheets(honestBoards(next, prompt), prompt);
   return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt);
 }
 
@@ -873,18 +878,33 @@ function fitsProjectPanel(panel: YardProject["panels"][number]): boolean {
   return faces[2] <= 48.1 && faces[1] <= 24.1 && Math.abs(faces[0] - 0.75) < 0.2;
 }
 
-/** A lumber cut keeps the board's thickness. A 1 inch lid is not a 2x6. */
-function honestBoards(project: YardProject): YardProject {
+/** A lumber cut keeps the board's thickness. A wide face becomes plywood instead of an edge-glued board. */
+function honestBoards(project: YardProject, prompt: string): YardProject {
+  const sheet = outdoorClass(prompt) ? "plywood-exterior-3-4-4x8" : "plywood-3-4-4x8";
   return {
     ...project,
     panels: project.panels.map((panel) => {
-      if (!panel.materialId.startsWith("lumber-") || /\b(?:peg|hook) \d+\b/i.test(panel.name)) return panel;
-      const section = stockSection(panel.materialId);
+      if (/\b(?:peg|hook) \d+\b/i.test(panel.name) || /\b(?:foot|glide|caster)\b/i.test(panel.name)) return panel;
       const keys = ["width", "height", "depth"] as const;
-      const thinKey = keys.reduce((a, b) => (panel.size[a] <= panel.size[b] ? a : b));
-      const thin = panel.size[thinKey];
-      if (Math.abs(thin - section.thick) < 0.2 || Math.abs(thin - section.face) < 0.2) return panel;
-      return { ...panel, size: { ...panel.size, [thinKey]: section.thick } };
+      const ranked = [...keys].sort((a, b) => panel.size[a] - panel.size[b]);
+      const thinKey = ranked[0];
+      const midKey = ranked[1];
+      if (panel.materialId.startsWith("plywood-")) {
+        const thick = stockSection(panel.materialId).thick;
+        if (Math.abs(panel.size[thinKey] - thick) < 0.2) return panel;
+        return { ...panel, size: { ...panel.size, [thinKey]: thick } };
+      }
+      if (!panel.materialId.startsWith("lumber-")) return panel;
+      const wideFace = /\b(?:top|bottom|side|back|front|shelf|door|floor|wall|roof|lid)\b/i.test(panel.name) && panel.size[midKey] > 24.5;
+      if (wideFace) {
+        const thick = stockSection(sheet).thick;
+        return { ...panel, materialId: sheet, size: { ...panel.size, [thinKey]: thick } };
+      }
+      if (/\b(?:jamb|header|sill)\b/i.test(panel.name)) return panel;
+      const section = stockSection(panel.materialId);
+      const size = { ...panel.size };
+      if (Math.abs(size[thinKey] - section.thick) > 0.2 && Math.abs(size[thinKey] - section.face) > 0.2) size[thinKey] = section.thick;
+      return { ...panel, size };
     }),
   };
 }
@@ -971,32 +991,130 @@ function price(bom: BuildPlan["bom"]): number {
   return Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
 }
 
+function cutStockId(cut: BuildPlan["cutList"][number]): string {
+  return cut.id.split("|")[0];
+}
+
+/** The Buy sheet is the cut's catalog id, not a renamed copy of a different sheet. */
+function alignBuyToCuts(plan: BuildPlan): BuildPlan {
+  const ids = [...new Set(plan.cutList.map(cutStockId))].filter((id) => {
+    const item = getCatalogItem(id);
+    return !!item && (item.formFactor === "sheet" || id.startsWith("plywood-") || /acrylic|poly/i.test(id));
+  });
+  if (!ids.length) return plan;
+  const mapped = plan.bom.map((line) => {
+    const item = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
+    const sheet = item?.formFactor === "sheet" || /plywood|acrylic|poly/i.test(line.catalogId ?? "");
+    if (!sheet || (line.catalogId && ids.includes(line.catalogId))) return line;
+    const match = ids.find((id) => getCatalogItem(id)?.name === line.name)
+      ?? ids.find((id) => /plywood/.test(id) && /plywood/.test(line.catalogId ?? ""))
+      ?? ids.find((id) => /poly|acrylic/.test(id) && /poly|acrylic/.test(line.catalogId ?? line.name));
+    if (!match) return line;
+    const next = getCatalogItem(match);
+    return {
+      ...line,
+      catalogId: match,
+      name: next?.name ?? line.name,
+      estimatedCost: next?.unitCostUsd != null ? next.unitCostUsd * line.quantity : line.estimatedCost,
+    };
+  });
+  const kept = new Map<string, (typeof mapped)[number]>();
+  const bom = mapped.filter((line) => {
+    if (!line.catalogId || !ids.includes(line.catalogId)) return true;
+    const prev = kept.get(line.catalogId);
+    if (!prev) {
+      kept.set(line.catalogId, line);
+      return true;
+    }
+    if ((line.quantity ?? 0) > (prev.quantity ?? 0)) {
+      prev.quantity = line.quantity;
+      prev.estimatedCost = line.estimatedCost;
+      prev.name = line.name;
+    }
+    return false;
+  });
+  const cutList = plan.cutList.map((cut) => {
+    const id = cutStockId(cut);
+    const item = getCatalogItem(id);
+    if (!item || !ids.includes(id)) return cut;
+    const retarget = id === "acrylic-sheet" && plan.bom.some((line) => line.catalogId === "polycarbonate-sheet-48x96") ? "polycarbonate-sheet-48x96" : id;
+    const named = getCatalogItem(retarget);
+    return { ...cut, id: cut.id.replace(id, retarget), material: named?.name ?? cut.material };
+  });
+  return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
+}
+
+/** A spec that costs more than twice the engine, without an asked-for extra, is not served. */
+export function overEngineCost(specCost: number, engineCost: number, prompt: string): boolean {
+  if (!(engineCost > 0) || !(specCost > engineCost * 2 + 0.5)) return false;
+  return !/\b(?:lid|casters?|drawers?|hardware cloth|mesh|vise)\b/i.test(prompt);
+}
+
 /** Hardware the class needs, on the Buy. Compiler notes never reach the person. */
 function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: string): { project: YardProject; plan: BuildPlan } {
   let project = built.project;
   let plan = built.plan;
   if (/cold frame/i.test(prompt)) {
     const item = getCatalogItem("polycarbonate-sheet-48x96");
+    const front = project.panels.find((panel) => /front wall/i.test(panel.name));
+    const back = project.panels.find((panel) => /back wall/i.test(panel.name));
+    const frontH = front ? front.size.height : project.overall.height * 0.67;
+    const backH = back ? back.size.height : project.overall.height;
+    const taper = `Taper cut: ${Math.round(frontH)}" at the front, ${Math.round(backH)}" at the back.`;
     project = {
       ...project,
       panels: project.panels.map((panel) => {
-        if (!/\blid\b/i.test(panel.name)) return panel;
-        const blank = panel.blank ? { ...panel.blank, thicknessIn: 0.25 } : panel.blank;
-        return { ...panel, materialId: "polycarbonate-sheet-48x96", blank, cutNote: "Clear polycarbonate glazing, about 1/4 inch." };
+        if (/\blid\b/i.test(panel.name)) {
+          const blank = panel.blank ? { ...panel.blank, thicknessIn: 0.25 } : panel.blank;
+          return { ...panel, materialId: "polycarbonate-sheet-48x96", blank, cutNote: "Clear polycarbonate glazing, about 1/4 inch." };
+        }
+        if (!/left wall|right wall/i.test(panel.name)) return panel;
+        const depth = Math.max(panel.size.depth, panel.size.width);
+        const rise = Math.abs(backH - frontH);
+        return {
+          ...panel,
+          polygon: { plane: "zy" as const, pts: [[0, 0], [depth, 0], [depth, frontH], [0, backH]] },
+          blank: { lengthIn: Math.round(Math.hypot(depth, rise) * 8) / 8, widthIn: Math.round(Math.max(frontH, backH) * 8) / 8, thicknessIn: Math.min(panel.size.width, panel.size.height, panel.size.depth) },
+          cutNote: taper,
+        };
       }),
     };
     plan = {
       ...plan,
-      cutList: plan.cutList.map((cut) => /lid/i.test(cut.name) ? { ...cut, material: item?.name ?? "Clear polycarbonate sheet 48x96", thicknessIn: 0.25 } : cut),
+      cutList: plan.cutList.map((cut) => {
+        if (/lid/i.test(cut.name)) {
+          const id = cutStockId(cut);
+          return { ...cut, id: cut.id.replace(id, "polycarbonate-sheet-48x96"), material: item?.name ?? cut.material, thicknessIn: 0.25, notes: "Clear polycarbonate, about 1/4 inch." };
+        }
+        if (/^wall$/i.test(cut.name) && Math.abs(cut.lengthIn - project.overall.depth) < 2) return { ...cut, notes: taper };
+        return cut;
+      }),
       bom: plan.bom.map((line) => {
         if (line.catalogId !== "acrylic-sheet" && line.catalogId !== "polycarbonate-sheet-48x96" && !/acrylic|polycarbonate/i.test(line.name)) return line;
         return { ...line, catalogId: "polycarbonate-sheet-48x96", name: item?.name ?? line.name, estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * line.quantity : line.estimatedCost };
       }),
     };
   }
+  if (/cornhole/i.test(prompt)) {
+    project = {
+      ...project,
+      panels: project.panels.map((panel) => {
+        if (!/\bdeck\b/i.test(panel.name)) return panel;
+        const across = Math.min(panel.size.width, panel.size.depth);
+        return {
+          ...panel,
+          polygon: { plane: "xz", pts: [[0, 0], [panel.size.width, 0], [panel.size.width, panel.size.depth], [0, panel.size.depth]], holes: [{ x: panel.size.width / 2, y: panel.size.depth - 9, r: 3 }] },
+          cutNote: `Drill a 6 inch hole centered 9 inches from the top and ${Math.round(across / 2)} inches from each side.`,
+        };
+      }),
+    };
+  }
   const plywood = project.panels.filter((panel) => panel.materialId.startsWith("plywood-"));
   const sheetArea = plywood.reduce((sum, panel) => sum + sheetFace(panel), 0);
-  if (sheetArea > 0 && sheetArea < 144 && plywood.every((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1)) {
+  if (sheetArea > 0 && sheetArea < 144 && plywood.every((panel) => {
+    const faces = [panel.size.width, panel.size.height, panel.size.depth].sort((a, b) => a - b);
+    return faces[2] <= 48.1 && faces[1] <= 24.1;
+  })) {
     const id = outdoorClass(prompt) ? "plywood-exterior-3-4-2x4" : "plywood-3-4-2x4";
     const item = getCatalogItem(id);
     project = {
@@ -1005,6 +1123,11 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
     };
     plan = {
       ...plan,
+      cutList: plan.cutList.map((cut) => {
+        const stock = cutStockId(cut);
+        if (!stock.startsWith("plywood-")) return cut;
+        return { ...cut, id: cut.id.replace(stock, id), material: item?.name ?? cut.material };
+      }),
       bom: plan.bom.map((line) => {
         const bought = line.catalogId ? getCatalogItem(line.catalogId) : undefined;
         if (!bought || bought.formFactor !== "sheet" || !/plywood/i.test(line.catalogId ?? "")) return line;
@@ -1028,7 +1151,24 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
   if (project.panels.some((panel) => /caster/i.test(panel.name)) && !bom.some((line) => /caster/i.test(line.name))) {
     bom = [...bom, { name: "Caster", quantity: 4, unit: "each", estimatedCost: 24, searchQuery: "caster" }];
   }
-  return { project, plan: { ...plan, bom, totals: { ...plan.totals, estCostUsd: price(bom) } } };
+  if (/sandbox|sand box/i.test(prompt) && !bom.some((line) => /landscape fabric/i.test(line.name))) {
+    bom = [...bom, { name: "Landscape fabric", quantity: 1, unit: "each", estimatedCost: 12, searchQuery: "landscape fabric" }];
+    project = { ...project, notes: [...(project.notes ?? []), "Open bottom: staple landscape fabric across the base. There is no solid wood floor."] };
+  }
+  if (moveOf(prompt) === "sorter") {
+    const bags = binCount(prompt) ?? Math.max(1, project.panels.filter((panel) => /bin frame/i.test(panel.name)).length);
+    if (!bom.some((line) => /bag|bin/i.test(line.name))) bom = [...bom, { name: "Canvas laundry bag", quantity: bags, unit: "each", estimatedCost: 8 * bags, searchQuery: "canvas laundry bag" }];
+  }
+  const buyText = bom.map((line) => `${line.name} ${line.catalogId ?? ""}`).join(" ");
+  project = {
+    ...project,
+    notes: (project.notes ?? []).filter((note) => {
+      const words = note.match(/\b(?:cedar|pine|oak|walnut|maple|cherry|birch|poplar|redwood|polycarbonate|acrylic|pressure-treated)\b/gi) ?? [];
+      return words.every((word) => new RegExp(word, "i").test(buyText));
+    }),
+  };
+  const aligned = alignBuyToCuts({ ...plan, bom, totals: { ...plan.totals, estCostUsd: price(bom) } });
+  return { project, plan: aligned };
 }
 
 /** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */

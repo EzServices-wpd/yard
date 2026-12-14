@@ -182,6 +182,8 @@ export function loosenSpec(raw: unknown): unknown {
 
   if (isNone(out.decline)) out.decline = false;
   else out.decline = asBool(out.decline);
+  if (typeof out.closest === "boolean" || out.closest == null) delete out.closest;
+  else if (typeof out.closest === "number") out.closest = String(out.closest);
 
   if (isNone(out.stock)) delete out.stock;
   if (isNone(out.joinery)) delete out.joinery;
