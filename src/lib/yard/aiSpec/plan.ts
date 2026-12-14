@@ -10,7 +10,7 @@ import { parseModelJson } from "../parseJson";
 import { generateFromPrompt } from "../promptMain";
 import { buildPlan } from "../report";
 import type { BuildPlan, YardProject } from "../types";
-import { checkCompiled, cannotBuild, confidentlyCovered, hasDefinedStructure, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
+import { checkCompiled, cannotBuild, concreteDefect, confidentlyCovered, hasDefinedStructure, provedClaims, typedFeatureGaps, type SpecCheck } from "./check";
 import { compilePartsSpec, customBoxDeclined, overEngineCost, sheetOverbuy, type Compiled } from "./compile";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal, type Demands } from "./grade";
 import { judgeHints, shapedNoun } from "./moves";
@@ -354,7 +354,7 @@ export async function planWithAi(prompt: string, opts: { complete?: Completer; b
 
 export type JudgeVerdict = { real: boolean; reason: string; usage?: TokenUsage };
 
-export const STRICT_JUDGE_SYSTEM = "You are an experienced woodworker. Reply with one JSON object: {\"real\":boolean,\"reason\":string}. Would you build this as the asked object, with these parts, in this stock? real is false when any part is the wrong object, the wrong stock, or missing the thing that makes it that object. Name the wrong part in reason.";
+export const STRICT_JUDGE_SYSTEM = "You are an experienced woodworker. Reply with one JSON object: {\"real\":boolean,\"reason\":string}. Would you build this as the asked object, with these parts, in this stock? real is false only when you can name one part and the concrete defect in that part, in a full sentence. A single word such as Board or Top is not a defect. If you cannot name a concrete defect, real is true.";
 
 export const JUDGE_SYSTEM = [
   "You decide whether a cut list is the object the person asked for. Reply with one JSON object: {\"real\":boolean,\"reason\":string}.",
@@ -364,6 +364,7 @@ export const JUDGE_SYSTEM = [
   "Ignore joinery you cannot see in the cut list. Dovetails are not a reason to reject.",
   "Requirements listed under Proved are already satisfied. Do not reject because one of them is missing. Holes, cutouts, and hardware in the summary count.",
   "real is false when the plan is a closed box standing in for a shaped object (a rocket, launcher, candle holder, napkin holder, or ferris wheel). A slab of 2x4s is not a bunk bed. A solid roof is not a pergola.",
+  "When real is false, name the part and the defect in a full sentence. A one-word reason is not a rejection.",
 ].join(" ");
 const JUDGE = JUDGE_SYSTEM;
 
@@ -515,12 +516,12 @@ export async function planHybrid(prompt: string, opts: {
   const verdict = await (opts.judge ?? judgeBuild)(prompt, summary);
   if (verdict.usage) ai.usage = { ...ai.usage, ...verdict.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (verdict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (verdict.usage.completion_tokens ?? 0) };
   if (verdict.usage) ai.costUsd += (verdict.usage.prompt_tokens ?? 0) * PRICE.input + (verdict.usage.completion_tokens ?? 0) * PRICE.output;
-  if (!verdict.real) return { served: "engine", reason: verdict.reason || "the judge said this is not the asked object", project, plan, ai, judge: verdict, grades };
+  if (!verdict.real && concreteDefect(verdict.reason)) return { served: "engine", reason: verdict.reason, project, plan, ai, judge: verdict, grades };
   if (!hasDefinedStructure(prompt)) {
     const strict = await (opts.strictJudge ?? strictJudgeBuild)(prompt, summary);
     if (strict.usage) ai.usage = { ...ai.usage, prompt_tokens: (ai.usage.prompt_tokens ?? 0) + (strict.usage.prompt_tokens ?? 0), completion_tokens: (ai.usage.completion_tokens ?? 0) + (strict.usage.completion_tokens ?? 0) };
     if (strict.usage) ai.costUsd += (strict.usage.prompt_tokens ?? 0) * PRICE.input + (strict.usage.completion_tokens ?? 0) * PRICE.output;
-    if (!strict.real) return { served: "engine", reason: strict.reason || "the strict judge would not build this", project, plan, ai, judge: verdict, grades };
+    if (!strict.real && concreteDefect(strict.reason)) return { served: "engine", reason: strict.reason, project, plan, ai, judge: verdict, grades };
   }
   return { served: "spec", reason: "the spec graded at least as high and the judge accepted it", project: ai.compiled.project, plan: ai.compiled.plan, ai, judge: verdict, grades };
 }

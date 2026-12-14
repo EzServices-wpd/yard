@@ -858,8 +858,8 @@ function finishProject(project: YardProject, spec: PartsSpec, prompt: string): {
   next = repeatCopies(next, copyCount(prompt));
   next = markStandIn(next, spec, prompt);
   next = dropFalseTip(withReading(next, prompt, spec));
-  const shaped = retargetSheets(honestBoards(next, prompt), prompt, !!spec.exterior);
-  return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt);
+  const shaped = retargetSheets(honestBoards(next, prompt, !!spec.exterior), prompt, !!spec.exterior);
+  return finishBuy(glazeBuy(shaped, buildPlan(shaped)), prompt, spec.mount ?? "");
 }
 
 /**
@@ -883,7 +883,7 @@ export function dropFalseTip(project: YardProject): YardProject {
 
 /** Outdoor classes buy exterior sheet goods, even when the noun alone is not in the live outdoor list. */
 export function outdoorClass(prompt: string, exterior = false): boolean {
-  return exterior || isOutdoorPrompt(prompt) || /\b(?:cold frames?|cornhole|playhouses?|planters?|swings?|deck stairs|chicken tractors?|sand\s*box(?:es)?|treehouses?|play structures?|\bdecks?\b|fences?|arbou?rs?|trellises?|mailbox posts?)\b/i.test(prompt);
+  return exterior || isOutdoorPrompt(prompt) || /\b(?:cold frames?|cornhole|playhouses?|planters?|swings?|deck stairs|chicken tractors?|sand\s*box(?:es)?|treehouses?|play structures?|\bdecks?\b|fences?|arbou?rs?|trellises?|mailbox posts?|beehives?|bee\s*hives?|hive bodies|hive body)\b/i.test(prompt);
 }
 
 const PLY_IDS = [
@@ -906,8 +906,8 @@ export function sheetForThickness(thin: number, long: number, short: number, out
 }
 
 /** A lumber cut keeps the board's thickness. A wide face becomes plywood instead of an edge-glued board. */
-function honestBoards(project: YardProject, prompt: string): YardProject {
-  const sheet = outdoorClass(prompt) ? "plywood-exterior-3-4-4x8" : "plywood-3-4-4x8";
+function honestBoards(project: YardProject, prompt: string, exterior = false): YardProject {
+  const sheet = outdoorClass(prompt, exterior) ? "plywood-exterior-3-4-4x8" : "plywood-3-4-4x8";
   return {
     ...project,
     panels: project.panels.map((panel) => {
@@ -1062,6 +1062,190 @@ function alignBuyToCuts(plan: BuildPlan): BuildPlan {
   return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
 }
 
+const SHEET_MARGIN = 1.15;
+
+type SheetChoice = { id: string; name: string; area: number; cost: number; length: number; width: number };
+
+function sheetChoice(id: string): SheetChoice | null {
+  const item = getCatalogItem(id);
+  if (!item) return null;
+  const length = item.dims.length ?? 0;
+  const width = item.dims.width ?? 0;
+  return { id, name: item.name, area: length * width, cost: item.unitCostUsd ?? 1e9, length, width };
+}
+
+/** Cheapest mix of the sheets that covers the cut area, and that every piece fits. */
+function cheapestSheets(need: number, pieces: [number, number][], options: SheetChoice[]): { id: string; qty: number }[] {
+  const ranked = [...options].filter((option) => option.area > 0).sort((a, b) => a.area - b.area).slice(0, 3);
+  if (!ranked.length || !(need > 0)) return [];
+  const best: { cost: number; lines: { id: string; qty: number }[] } = { cost: Number.POSITIVE_INFINITY, lines: [] };
+  const limits = ranked.map((option) => Math.min(8, Math.max(1, Math.ceil(need / option.area) + 1)));
+  const walk = (index: number, qty: number[]) => {
+    if (index === ranked.length) {
+      let area = 0;
+      let cost = 0;
+      const lines: { id: string; qty: number }[] = [];
+      for (let i = 0; i < ranked.length; i++) {
+        if (!qty[i]) continue;
+        area += ranked[i].area * qty[i];
+        cost += ranked[i].cost * qty[i];
+        lines.push({ id: ranked[i].id, qty: qty[i] });
+      }
+      if (area + 0.5 < need) return;
+      const covered = pieces.every(([length, width]) => ranked.some((option, i) => qty[i] > 0 && sheetFits(length, width, option.length, option.width)));
+      if (!covered) return;
+      if (cost < best.cost - 0.01) {
+        best.cost = cost;
+        best.lines = lines;
+      }
+      return;
+    }
+    for (let n = 0; n <= limits[index]; n++) {
+      qty[index] = n;
+      walk(index + 1, qty);
+    }
+  };
+  walk(0, ranked.map(() => 0));
+  return best.lines;
+}
+
+/**
+ * Buy enough sheet and board stock for the cuts, with layout margin.
+ * One project panel is not a 4x8's worth of shelves. A piece that does not fit a panel forces a sheet it fits.
+ */
+export function coverCuts(plan: BuildPlan): BuildPlan {
+  let bom = plan.bom.map((line) => ({ ...line }));
+  let cutList = plan.cutList.map((cut) => ({ ...cut }));
+  const ply = new Map<string, { thick: number; exterior: boolean; cuts: number[] }>();
+  const other = new Map<string, number[]>();
+  cutList.forEach((cut, index) => {
+    if (/foot|glide/i.test(cut.name)) return;
+    const id = cutStockId(cut);
+    const item = getCatalogItem(id);
+    if (!item || item.formFactor !== "sheet") return;
+    if (id.startsWith("plywood-")) {
+      const key = `${Math.round((item.dims.thickness ?? 0.75) * 100)}|${id.includes("exterior") ? "out" : "in"}`;
+      const row = ply.get(key) ?? { thick: item.dims.thickness ?? 0.75, exterior: id.includes("exterior"), cuts: [] };
+      row.cuts.push(index);
+      ply.set(key, row);
+    } else {
+      const row = other.get(id) ?? [];
+      row.push(index);
+      other.set(id, row);
+    }
+  });
+  const dropSheet = (match: (id: string) => boolean) => {
+    bom = bom.filter((line) => {
+      const id = line.catalogId ?? "";
+      return !(id && match(id) && getCatalogItem(id)?.formFactor === "sheet");
+    });
+  };
+  const addSheet = (id: string, qty: number) => {
+    const item = getCatalogItem(id);
+    if (!item || qty < 1) return;
+    bom.push({
+      name: item.name,
+      catalogId: id,
+      quantity: qty,
+      unit: qty === 1 ? "sheet" : "sheets",
+      estimatedCost: item.unitCostUsd != null ? item.unitCostUsd * qty : undefined,
+      searchQuery: item.searchQuery,
+    });
+  };
+  for (const row of ply.values()) {
+    const options = (row.exterior
+      ? ["plywood-exterior-3-4-2x4", "plywood-exterior-3-4-4x8"]
+      : PLY_IDS.filter((id) => !id.includes("exterior"))
+    ).map(sheetChoice).filter((option): option is SheetChoice => !!option && Math.abs((getCatalogItem(option.id)?.dims.thickness ?? -1) - row.thick) <= 0.08);
+    const pieces = row.cuts.map((index) => [cutList[index].lengthIn, cutList[index].widthIn] as [number, number]);
+    const area = row.cuts.reduce((sum, index) => sum + cutList[index].lengthIn * cutList[index].widthIn * Math.max(1, cutList[index].quantity), 0);
+    const lines = cheapestSheets(area * SHEET_MARGIN, pieces, options);
+    if (!lines.length) continue;
+    const choices = lines.map((line) => sheetChoice(line.id)).filter((option): option is SheetChoice => !!option).sort((a, b) => a.area - b.area);
+    const used = new Map<string, number>();
+    for (const index of row.cuts) {
+      const cut = cutList[index];
+      const fit = choices.find((option) => sheetFits(cut.lengthIn, cut.widthIn, option.length, option.width)) ?? choices[choices.length - 1];
+      if (!fit) continue;
+      const prev = cutStockId(cut);
+      cutList[index] = { ...cut, id: cut.id.replace(prev, fit.id), material: fit.name };
+      used.set(fit.id, (used.get(fit.id) ?? 0) + cut.lengthIn * cut.widthIn * Math.max(1, cut.quantity));
+    }
+    dropSheet((id) => {
+      const item = getCatalogItem(id);
+      return !!item && id.startsWith("plywood-") && id.includes("exterior") === row.exterior && Math.abs((item.dims.thickness ?? 0) - row.thick) <= 0.08;
+    });
+    for (const [id, cutArea] of used) {
+      const option = sheetChoice(id);
+      if (!option || !(option.area > 0)) continue;
+      addSheet(id, Math.max(1, Math.ceil((cutArea * SHEET_MARGIN) / option.area)));
+    }
+  }
+  for (const [id, indexes] of other) {
+    const option = sheetChoice(id);
+    if (!option || !(option.area > 0)) continue;
+    const area = indexes.reduce((sum, index) => sum + cutList[index].lengthIn * cutList[index].widthIn * Math.max(1, cutList[index].quantity), 0);
+    const qty = Math.max(1, Math.ceil((area * SHEET_MARGIN) / option.area));
+    dropSheet((lineId) => lineId === id);
+    addSheet(id, qty);
+  }
+  const lumber = new Map<string, number>();
+  for (const cut of cutList) {
+    const id = cutStockId(cut);
+    const item = getCatalogItem(id);
+    if (!item || item.formFactor !== "board" || !id.startsWith("lumber-")) continue;
+    lumber.set(id, (lumber.get(id) ?? 0) + cut.lengthIn * Math.max(1, cut.quantity));
+  }
+  for (const [id, length] of lumber) {
+    const item = getCatalogItem(id);
+    const board = item?.dims.length ?? 96;
+    const need = length * SHEET_MARGIN;
+    const line = bom.find((row) => row.catalogId === id);
+    const have = (line?.quantity ?? 0) * board;
+    const qty = Math.max(1, Math.ceil(need / board));
+    if (!line) {
+      bom.push({ name: item?.name ?? id, catalogId: id, quantity: qty, unit: qty === 1 ? "board" : "boards", estimatedCost: item?.unitCostUsd != null ? item.unitCostUsd * qty : undefined, searchQuery: item?.searchQuery });
+    } else if (have + 1 < need) {
+      line.quantity = qty;
+      line.estimatedCost = item?.unitCostUsd != null ? item.unitCostUsd * qty : line.estimatedCost;
+      line.unit = qty === 1 ? "board" : "boards";
+    }
+  }
+  return { ...plan, bom, cutList, totals: { ...plan.totals, estCostUsd: price(bom) } };
+}
+
+/** The Buy lists every cut stock, with enough length or area for a layout margin. */
+export function buyShortfall(plan: BuildPlan): string | null {
+  const cuts = new Map<string, { area: number; length: number; name: string }>();
+  for (const cut of plan.cutList) {
+    if (/foot|glide/i.test(cut.name)) continue;
+    const id = cutStockId(cut);
+    const item = getCatalogItem(id);
+    if (!item || (item.formFactor !== "sheet" && item.formFactor !== "board")) continue;
+    const row = cuts.get(id) ?? { area: 0, length: 0, name: cut.name };
+    const qty = Math.max(1, cut.quantity);
+    row.area += cut.lengthIn * cut.widthIn * qty;
+    row.length += cut.lengthIn * qty;
+    cuts.set(id, row);
+  }
+  for (const [id, row] of cuts) {
+    const item = getCatalogItem(id);
+    if (!item) continue;
+    const bought = plan.bom.filter((line) => line.catalogId === id).reduce((sum, line) => sum + Math.max(0, line.quantity), 0);
+    if (item.formFactor === "sheet") {
+      const face = (item.dims.length ?? 0) * (item.dims.width ?? 0);
+      const have = bought * face;
+      if (bought < 1) return `the Buy omits ${item.name}`;
+      if (have + 1 < row.area * SHEET_MARGIN) return `${item.name} Buy is short of the cuts`;
+    } else if (id.startsWith("lumber-")) {
+      const have = bought * (item.dims.length ?? 96);
+      if (bought < 1) return `the Buy omits ${item.name}`;
+      if (have + 1 < row.length * SHEET_MARGIN) return `${row.name} Buy is short of the cuts`;
+    }
+  }
+  return null;
+}
+
 /** Twice the engine's price, only when that engine build itself grades pass. */
 export function overEngineCost(specCost: number, engineCost: number, prompt: string, enginePasses: boolean): boolean {
   if (!enginePasses) return false;
@@ -1105,7 +1289,7 @@ export function sheetOverbuy(plan: BuildPlan): string | null {
 }
 
 /** Hardware the class needs, on the Buy. Compiler notes never reach the person. */
-function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: string): { project: YardProject; plan: BuildPlan } {
+function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: string, mount = ""): { project: YardProject; plan: BuildPlan } {
   let project = built.project;
   let plan = built.plan;
   if (/cold frame/i.test(prompt)) {
@@ -1178,6 +1362,19 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
   if (project.panels.some((panel) => /caster/i.test(panel.name)) && !bom.some((line) => /caster/i.test(line.name))) {
     bom = [...bom, { name: "Caster", quantity: 4, unit: "each", estimatedCost: 24, searchQuery: "caster" }];
   }
+  let instructions = plan.instructions;
+  if (wantsWallMount(prompt, mount) && !bom.some((line) => /cleat|anchor/i.test(line.name))) {
+    bom = [
+      ...bom,
+      { name: "French cleat", quantity: 1, unit: "each", estimatedCost: 8, searchQuery: "french cleat" },
+      { name: "Wall anchor", quantity: 4, unit: "each", estimatedCost: 6, searchQuery: "wall anchor" },
+    ];
+    instructions = [...instructions, {
+      step: instructions.length + 1,
+      title: "Hang it on the French cleat",
+      description: "Screw the French cleat to the wall with anchors, then set the piece on the cleat.",
+    }];
+  }
   if (/sandbox|sand box/i.test(prompt) && !bom.some((line) => /landscape fabric/i.test(line.name))) {
     bom = [...bom, { name: "Landscape fabric", quantity: 1, unit: "each", estimatedCost: 12, searchQuery: "landscape fabric" }];
     project = { ...project, notes: [...(project.notes ?? []), "Open bottom: staple landscape fabric across the base. There is no solid wood floor."] };
@@ -1198,8 +1395,14 @@ function finishBuy(built: { project: YardProject; plan: BuildPlan }, prompt: str
       return words.every((word) => new RegExp(word, "i").test(buyText));
     }),
   };
-  const aligned = alignBuyToCuts({ ...plan, bom, totals: { ...plan.totals, estCostUsd: price(bom) } });
-  return { project, plan: aligned };
+  const aligned = alignBuyToCuts({ ...plan, bom, instructions, totals: { ...plan.totals, estCostUsd: price(bom) } });
+  return { project, plan: coverCuts(aligned) };
+}
+
+/** Wall, hanging, or cleat, from the prompt or the spec's mount field. */
+export function wantsWallMount(prompt: string, mount = ""): boolean {
+  if (/\b(?:wall|hang|cleat|mount)/i.test(mount) && !/freestanding|floor/i.test(mount)) return true;
+  return /\b(?:walls?|wall[-\s]?mounted|hang(?:ing)?|hung|mounted|cleats?)\b/i.test(prompt);
 }
 
 /** Sheet Buy is the nested face area, one layer, not one sheet per offcut and not a stack of the part's thickness. */

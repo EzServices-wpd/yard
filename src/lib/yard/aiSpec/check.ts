@@ -9,7 +9,7 @@ import { checkBuild, type Violation } from "../invariants";
 import { validateRecipe } from "../recipeBuild";
 import type { BuildPlan, Panel, YardProject } from "../types";
 import { typedSizes } from "../../../../scripts/eval-gate-typed";
-import { applyAsk, copyCount, outdoorClass, resolvedFootprint, sheetOverbuy, stockFromPrompt, stockSection, type Compiled } from "./compile";
+import { applyAsk, buyShortfall, copyCount, outdoorClass, resolvedFootprint, sheetOverbuy, stockFromPrompt, stockSection, wantsWallMount, type Compiled } from "./compile";
 import { binCount, moveOf } from "./moves";
 import { panelBox, slatBridges } from "./slats";
 import type { PartsSpec } from "./schema";
@@ -144,7 +144,7 @@ export function checkCompiled(raw: PartsSpec, built: Compiled, userPrompt: strin
   failures.push(...stackedPartGaps(project));
   failures.push(...pegSpacingGaps(project));
   failures.push(...craftGaps(userPrompt, project, plan));
-  failures.push(...structuralGaps(userPrompt, project, plan));
+  failures.push(...structuralGaps(userPrompt, project, plan, spec.mount ?? ""));
   if (project.panels.some((panel) => Math.min(panel.size.width, panel.size.height, panel.size.depth) < 1 / 16)) {
     failures.push("a part has no thickness");
   }
@@ -434,6 +434,8 @@ export function craftGaps(prompt: string, project: YardProject, plan: BuildPlan)
   }
   const waste = sheetOverbuy(plan);
   if (waste) gaps.push(waste);
+  const short = buyShortfall(plan);
+  if (short) gaps.push(short);
   const hasLid = project.panels.some((panel) => /\blid\b/i.test(panel.name));
   if (!hasLid && plan.bom.some((line) => /piano hinge|lid stay/i.test(line.name))) gaps.push("lid hardware was bought for an object with no lid");
   const sizes = typedSizes(prompt);
@@ -492,12 +494,19 @@ export function hasDefinedStructure(prompt: string): boolean {
   return /\b(?:box(?:es)?|chests?|shel(?:f|ves)|bookcases?|bookshel(?:f|ves)|cabinets?|dressers?|desks?|tables?|benches|stools?|beds?|planters?|sandbox|sand box|pergolas?|swings?|stairs?|ladders?|cornhole|sorters?|laundry|counters?|lemonade|cold frames?|hives?|phone stands?|easels?|guitar)\b/i.test(prompt);
 }
 
+/** A judge rejection counts only when the reason names a part and a defect. "Board" or "Top" does not. */
+export function concreteDefect(reason: string): boolean {
+  const words = reason.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 5) return false;
+  return /\b(?:missing|wrong|short|instead|without|too|not a|is not|isn't|does not|doesn't|no seat|no box|no frame)\b/i.test(reason);
+}
+
 /** A hanging, wall-mounted, or rolling ask has to buy that hardware and use it in a step. */
-export function hardwareServeGaps(prompt: string, plan: BuildPlan): string[] {
+export function hardwareServeGaps(prompt: string, plan: BuildPlan, mount = ""): string[] {
   const buy = plan.bom.map((line) => line.name).join("\n");
   const steps = plan.instructions.map((step) => `${step.title} ${step.description}`).join("\n");
   const gaps: string[] = [];
-  if (/\b(?:hang(?:ing)?|hung|wall[-\s]?mounted)\b/i.test(prompt)) {
+  if (wantsWallMount(prompt, mount)) {
     const bought = /\b(?:eye(?:\s*bolt)?|french cleat|cleat|anchor|lag|screw)\b/i.test(buy);
     const used = /\b(?:eye(?:\s*bolt)?|french cleat|cleat|anchor|lag|screw)\b/i.test(steps);
     if (!bought || !used) gaps.push("decline to the engine: a hanging or wall-mounted build needs its hardware in the Buy and in a step");
@@ -515,11 +524,18 @@ export function stabilityGaps(project: YardProject, plan: BuildPlan): string[] {
   return [];
 }
 
-export function structuralGaps(prompt: string, project: YardProject, plan: BuildPlan): string[] {
+export function structuralGaps(prompt: string, project: YardProject, plan: BuildPlan, mount = ""): string[] {
   const gaps: string[] = [];
   const names = project.panels.map((panel) => panel.name).join("\n");
   if (moveOf(prompt) === "gable" || SHELTER.test(prompt)) {
     gaps.push("decline to the engine: a shelter needs a pitched roof and walls that close above the opening");
+  }
+  if (/cornhole/i.test(prompt)) gaps.push("decline to the engine: cornhole is not an honest class yet");
+  if (/\bbanquette\b/i.test(prompt)) {
+    const seat = project.panels.find((panel) => /\b(?:seat|top)\b/i.test(panel.name));
+    const height = seat ? seat.position.y + seat.size.height : 0;
+    const framed = project.panels.some((panel) => /\b(?:side|rail|frame|apron|front)\b/i.test(panel.name) && !/\b(?:leg|post)\b/i.test(panel.name));
+    if (!seat || height < 16 || height > 22 || !framed) gaps.push("decline to the engine: a banquette needs a seat box or frame with the seat at about 18 inches");
   }
   if (moveOf(prompt) === "stairs") {
     const stringers = project.panels.filter((panel) => /stringer/i.test(panel.name));
@@ -573,7 +589,7 @@ export function structuralGaps(prompt: string, project: YardProject, plan: Build
       }
     }
   }
-  gaps.push(...hardwareServeGaps(prompt, plan));
+  gaps.push(...hardwareServeGaps(prompt, plan, mount));
   gaps.push(...stabilityGaps(project, plan));
   if (moveOf(prompt) === "sorter") {
     const rail = project.panels.find((panel) => /top rail/i.test(panel.name));
@@ -581,13 +597,6 @@ export function structuralGaps(prompt: string, project: YardProject, plan: Build
     const height = rail ? rail.position.y + rail.size.height / 2 : 0;
     const bags = plan.bom.some((line) => /bag/i.test(line.name));
     if (!rail || height < 23 || height > 31 || !base || !bags) gaps.push("decline to the engine: a laundry sorter needs top rails at 24 to 30 inches, a base, and bags");
-  }
-  if (/cornhole/i.test(prompt)) {
-    const deck = project.panels.find((panel) => /\bdeck\b/i.test(panel.name));
-    const hole = deck?.polygon?.holes?.some((h) => Math.abs(h.r * 2 - 6) < 0.5);
-    const frame = project.panels.some((panel) => /frame/i.test(panel.name) && panel.materialId.includes("2x4"));
-    const face = deck ? [deck.size.width, deck.size.depth].sort((a, b) => a - b) : [0, 0];
-    if (!deck || Math.abs(face[0] - 24) > 2 || Math.abs(face[1] - 48) > 2 || !hole || !frame) gaps.push("cornhole is a framed 24 by 48 deck with a 6 inch hole on a 2x4 frame");
   }
   if (/\bbed\b/i.test(prompt) && !/dog bed|flower bed|seed bed|bedside|bunk/i.test(prompt) && project.overall.width > 36 && !project.panels.some((panel) => /center rail/i.test(panel.name))) {
     gaps.push("a bed wider than 36 inches needs a center rail under the slats");

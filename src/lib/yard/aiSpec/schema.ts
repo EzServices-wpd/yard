@@ -90,6 +90,8 @@ export const PartsSpecSchema = z.object({
   floor: z.boolean().optional(),
   /** The model says this build lives outdoors. */
   exterior: z.boolean().optional(),
+  /** How the piece is held: wall, hanging, or freestanding. */
+  mount: z.string().trim().max(40).optional(),
   /** Inches of open knee on a desk. Absent unless it is a number above 8. */
   kneeIn: z.number().gt(8).max(48).optional(),
   /**
@@ -121,6 +123,7 @@ export type PartsSpec = {
   openTop?: boolean;
   floor?: boolean;
   exterior?: boolean;
+  mount?: string;
   kneeIn?: number;
   decline: boolean;
   closest?: string;
@@ -184,6 +187,8 @@ export function loosenSpec(raw: unknown): unknown {
   else out.floor = asBool(out.floor);
   if (absent(out.exterior)) delete out.exterior;
   else out.exterior = asBool(out.exterior);
+  if (absent(out.mount)) delete out.mount;
+  else out.mount = String(out.mount).trim().slice(0, 40);
 
   if (isNone(out.decline)) out.decline = false;
   else out.decline = asBool(out.decline);
@@ -262,6 +267,7 @@ export function normalizeSpec(raw: unknown): { ok: true; spec: PartsSpec } | { o
     ...(s.openTop != null ? { openTop: !!s.openTop } : {}),
     ...(s.floor != null ? { floor: !!s.floor } : {}),
     ...(s.exterior != null ? { exterior: !!s.exterior } : {}),
+    ...(s.mount ? { mount: s.mount } : {}),
     ...(s.kneeIn != null ? { kneeIn: s.kneeIn } : {}),
     decline: !!s.decline,
     ...(s.closest ? { closest: s.closest } : {}),

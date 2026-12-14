@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkCompiled, completenessGaps, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
-import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, cellGrid, compilePartsSpec, displayName, dropFalseTip, legsMeet, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt } from "../src/lib/yard/aiSpec/compile.ts";
+import { checkCompiled, completenessGaps, concreteDefect, craftGaps, footprintMisses, hardwareServeGaps, hasDefinedStructure, isBlockingInvariant, objectGaps, pegSpacingGaps, provedClaims, sharesHost, slatBearingGaps, stackedPartGaps, structuralGaps } from "../src/lib/yard/aiSpec/check.ts";
+import { ambiguousFootprint, applyFootprint, askedTitle, boxLikePrompt, buyShortfall, cellGrid, compilePartsSpec, coverCuts, displayName, dropFalseTip, legsMeet, overEngineCost, pairReading, resolvedFootprint, smallestGlazingSheet, stockFromPrompt, wantsWallMount } from "../src/lib/yard/aiSpec/compile.ts";
 import { gradeAtLeast, gradeBuild, isExpectedRefusal } from "../src/lib/yard/aiSpec/grade.ts";
 import { binCount, judgeHints, moveOf, moveSection, typedStepCount } from "../src/lib/yard/aiSpec/moves.ts";
 import { coveringClosest, JUDGE_SYSTEM, judgeMustHaves, judgeSummary, MODEL_TIMEOUT_MS, PLANNER_SYSTEM, planHybrid, planWithAi, repairTurn, retryNetwork, STRICT_JUDGE_SYSTEM, type Completion } from "../src/lib/yard/aiSpec/plan.ts";
@@ -526,7 +526,7 @@ describe("building moves", () => {
   });
 
   it("builds cornhole, an easel, a guitar stand, and a towel rack", () => {
-    const board = builtMove("cornhole board", { width: 24, height: 18, depth: 48 });
+    const board = declinedMove("cornhole board", { width: 24, height: 18, depth: 48 }, /cornhole is not an honest class/);
     const boardNames = board.project.panels.map((panel) => panel.name).join(" ");
     assert.match(boardNames, /Deck/);
     assert.match(boardNames, /Front leg/);
@@ -616,7 +616,7 @@ describe("building moves", () => {
     if (stairs.ok) assert.ok(checkCompiled(stairSpec, stairs, "deck stairs").failures.some((line) => /decline to the engine: stairs/.test(line)));
     const rack = declinedMove("firewood rack", { width: 48, height: 48, depth: 16 }, /tip warning/);
     assert.ok(rack.project.panels.some((panel) => /base rail/i.test(panel.name)));
-    const board = builtMove("cornhole board", { width: 24, height: 18, depth: 48 });
+    const board = declinedMove("cornhole board", { width: 24, height: 18, depth: 48 }, /cornhole is not an honest class/);
     const decks = board.project.panels.filter((panel) => /deck/i.test(panel.name));
     assert.equal(decks.length, 2);
     for (const deck of decks) assert.ok(deck.polygon?.holes?.some((hole) => Math.abs(hole.r * 2 - 6) < 0.5));
@@ -648,6 +648,7 @@ describe("building moves", () => {
     const hiveNames = hive.project.panels.map((panel) => panel.name).join(" ");
     assert.match(hiveNames, /Left wall/);
     assert.match(hiveNames, /Front wall/);
+    assert.ok(hive.project.panels.filter((panel) => /wall/i.test(panel.name)).every((panel) => panel.materialId.includes("exterior")));
     assert.equal(/\b(?:top|bottom|floor|lid)\b/i.test(hiveNames), false);
     assert.deepEqual(completenessGaps("hive body", hive.project), []);
     const bar = builtMove("towel bar", { width: 24, height: 6, depth: 4 });
@@ -763,7 +764,7 @@ describe("building moves", () => {
     assert.match(judgeHints("cold frame"), /no floor/i);
     assert.match(judgeHints("hive body"), /four walls/i);
     assert.match(judgeHints("banquette"), /back/i);
-    const board = builtMove("cornhole board 12 tall", { width: 24, height: 12, depth: 48 });
+    const board = declinedMove("cornhole board 12 tall", { width: 24, height: 12, depth: 48 }, /cornhole is not an honest class/);
     const back = board.project.panels.find((panel) => panel.name === "Back leg 1");
     assert.ok(back && Math.abs(back.size.height - 12) < 0.5);
     const wide = specOf({ title: "Piece", template: "custom", size: { width: 72, height: 60, depth: 48 }, stock: "lumber-2x6-8" });
@@ -785,7 +786,7 @@ describe("building moves", () => {
     if (!banquette.ok) return;
     assert.ok(banquette.project.panels.some((panel) => /\bback\b/i.test(panel.name)));
     assert.deepEqual(completenessGaps("banquette", banquette.project), []);
-    assert.deepEqual(checkCompiled(banquette.spec, banquette, "banquette").failures, []);
+    assert.ok(checkCompiled(banquette.spec, banquette, "banquette").failures.some((line) => /seat box or frame/.test(line)));
   });
 
   it("lays and checks slats with one geometry, and keeps a grid, a rail, and a full sheet", () => {
@@ -838,7 +839,7 @@ describe("building moves", () => {
     if (!bedDrawers.ok) return;
     assert.ok(checkCompiled(bedDrawers.spec, bedDrawers, "queen bed with drawers").failures.some((line) => /decline to the engine: bed with drawers/.test(line)));
     assert.ok(objectGaps("bike storage", bedDrawers.project).some((line) => /bike storage/.test(line)));
-    const board = builtMove("cornhole board", { width: 24, height: 12, depth: 48 });
+    const board = declinedMove("cornhole board", { width: 24, height: 12, depth: 48 }, /cornhole is not an honest class/);
     assert.match(judgeSummary(board.project, board.plan, "cornhole board"), /6in hole/);
     assert.match(provedClaims("cornhole board", board.project).join(" "), /6 inch hole/);
     const stub = { panels: ["Leg 1", "Leg 2", "Leg 3", "Leg 4"].map((name) => ({ name, position: { x: 0, y: 0, z: 0 }, size: { width: 1.5, height: 0.5, depth: 1.5 } })).concat([{ name: "Bottom", position: { x: 0, y: 0.5, z: 0 }, size: { width: 20, height: 16, depth: 16 } }]) };
@@ -917,7 +918,7 @@ describe("building moves", () => {
       assert.ok(cutIds.has(line.catalogId), `${line.name} ${line.catalogId}`);
     }
     declinedMove("playhouse", { width: 48, height: 48, depth: 36 }, /shelter needs a pitched roof/);
-    const boards = builtMove("cornhole boards set", { width: 24, height: 12, depth: 48 });
+    const boards = declinedMove("cornhole boards set", { width: 24, height: 12, depth: 48 }, /cornhole is not an honest class/);
     for (const deck of boards.project.panels.filter((panel) => /\bdeck\b/i.test(panel.name))) {
       const hole = deck.polygon?.holes?.[0];
       assert.ok(hole && Math.abs(hole.r * 2 - 6) < 0.5);
@@ -972,6 +973,7 @@ describe("building moves", () => {
     const block = builtMove("butcher block island", { width: 48, height: 36, depth: 24 });
     const top = block.project.panels.find((panel) => panel.name === "Top");
     assert.ok(top && /butcher-block/.test(top.materialId));
+    assert.ok(block.plan.bom.some((line) => /butcher-block/.test(line.catalogId ?? "")));
     const tree = specOf({ title: "Piece", template: "custom", size: { width: 72, height: 72, depth: 72 }, exterior: true });
     const house = compilePartsSpec(tree, "treehouse");
     assert.equal(house.ok, true);
@@ -1023,6 +1025,22 @@ describe("building moves", () => {
     assert.ok(structuralGaps("bar cart on casters", stub, cartPlan).some((line) => /stub leg/.test(line)));
     const hung = hardwareServeGaps("wall mounted shelf", { bom: [], cutList: [], instructions: [] } as never);
     assert.ok(hung.some((line) => /hanging or wall-mounted/.test(line)));
+    assert.equal(concreteDefect("Top"), false);
+    assert.equal(concreteDefect("Board"), false);
+    assert.equal(concreteDefect("The Top is a 2x2, not a seat"), true);
+    assert.equal(wantsWallMount("outdoor wall planter box"), true);
+    assert.equal(wantsWallMount("planter", "wall"), true);
+    assert.equal(wantsWallMount("sandbox"), false);
+    const planter = builtMove("outdoor wall planter box", { width: 24, height: 8, depth: 8 });
+    assert.ok(planter.plan.bom.some((line) => /cleat/i.test(line.name)));
+    assert.ok(planter.plan.instructions.some((step) => /cleat/i.test(`${step.title} ${step.description}`) && /anchor/i.test(step.description)));
+    const cuts = Array.from({ length: 8 }, (_, index) => ({ id: "plywood-3-4-2x4|shelf", name: `Shelf ${index + 1}`, lengthIn: 72, widthIn: 16, thicknessIn: 0.75, quantity: 1, material: "panel" }));
+    const shortPlan = { bom: [{ name: "panel", catalogId: "plywood-3-4-2x4", quantity: 1, estimatedCost: 24 }], cutList: cuts, instructions: [], totals: { estCostUsd: 24, pieces: 8 } } as never;
+    assert.match(buyShortfall(shortPlan) ?? "", /short|omits/);
+    const covered = coverCuts(shortPlan);
+    assert.equal(buyShortfall(covered), null);
+    const sheets = covered.bom.filter((line) => /^plywood-3-4-4x(?:8|10)$/.test(line.catalogId ?? ""));
+    assert.ok(sheets.reduce((sum, line) => sum + line.quantity, 0) >= 2);
     assert.equal(hasDefinedStructure("bookcase"), true);
     assert.equal(hasDefinedStructure("plant mister"), false);
     assert.match(STRICT_JUDGE_SYSTEM, /experienced woodworker/);
