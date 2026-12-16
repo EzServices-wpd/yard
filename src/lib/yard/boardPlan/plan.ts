@@ -43,7 +43,7 @@ const SYSTEM = [
   "One JSON board plan. No coordinates. y is up, x is width, z is depth.",
   "Part: id, name, role, along x|y|z, orient flat|on-edge|upright, stock {kind board|sheet|dowel|hardware, species, nominal, actual:{thick,face}, length, price listing or estimate}. Aprons, rails, box sides and walls are on-edge. Legs are upright.",
   "repeat {count, axis, gap} copies a part. Two angled relations compose in the order written, about the foot.",
-  "between {part,a,b,axis,measure clear|center} fills that opening. clear is the gap between faces. center is center to center: an 18 in center rail between two 1.5 in posts is a 16.5 in clear span. Default clear.",
+  "between {part,a,b,axis,measure} sets a rail, stretcher, apron, slat or shelf in the opening between two parts. The solver cuts it to that opening, so give its length only as an approximate hint. Place the hosts (legs, sides, walls) from the overall size. fixed:true on a part keeps its stated length. measure clear (default) or center says how the hint was measured.",
   "spaced {part,axis,count,gap,start,end,measure} copies along one axis. start is where the row starts. clear gap is the space between faces. center gap is center to center.",
   "Also: on-top-of, flush-with, attached-to-face (sits outside the face), centered, offset {axis,inches}, angled, mitered, taper {from,to}. One contact per pair.",
   "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",

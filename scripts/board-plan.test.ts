@@ -63,7 +63,7 @@ describe("board plan solver", () => {
       assert.ok(rail && left);
       assert.ok(Math.abs(rail.position.x - (left.position.x + left.size.width)) < 0.05);
     }
-    const miss = solveBoard(posts(10));
+    const miss = solveBoard(posts(5));
     assert.equal(miss.ok, false);
     if (!miss.ok) assert.match(miss.errors.join("\n"), /unsatisfiable: Rail/);
   });
@@ -962,72 +962,121 @@ describe("board plan round 5: budget, repair slice and between spans", () => {
       assert.deepEqual(kinds, ["plan"]);
     });
   });
+});
 
+describe("board plan round 6: spans derived from the opening", () => {
   const post = { ...pineBoard, length: 16, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 4 } };
-  const railBetween = (railLength: number, gap: number, measure?: "clear" | "center", kind: "board" | "hardware" = "board") => plan({
+  const railBetween = (railLength: number, gap: number, extra: { fixed?: boolean; kind?: "board" | "hardware"; measure?: "clear" | "center" } = {}) => plan({
     parts: [
       { id: "a", name: "Post A", role: "post", along: "y", stock: post },
       { id: "b", name: "Post B", role: "post", along: "y", stock: post },
-      { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: { ...pineBoard, kind, length: railLength, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+      { id: "c", name: "Post C", role: "post", along: "y", stock: post },
+      { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", ...(extra.fixed ? { fixed: true } : {}), stock: { ...pineBoard, kind: extra.kind ?? "board", length: railLength, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
     ],
     relations: [
       { kind: "offset", part: "b", host: "a", axis: "x", inches: gap },
-      { kind: "between", part: "rail", a: "a", b: "b", axis: "x", ...(measure ? { measure } : {}) },
+      { kind: "offset", part: "c", host: "a", axis: "z", inches: 10 },
+      { kind: "between", part: "rail", a: "a", b: "b", axis: "x", ...(extra.measure ? { measure: extra.measure } : {}) },
     ],
   });
   const railOf = (solved: ReturnType<typeof solveBoard>) => {
     assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
     if (!solved.ok) throw new Error("unsolved");
-    const pose = solved.poses.find((item) => item.id === "rail")!;
-    const part = solved.plan.parts.find((item) => item.id === "rail")!;
-    return { pose, part, notes: solved.notes ?? [] };
+    return { pose: solved.poses.find((item) => item.id === "rail")!, part: solved.plan.parts.find((item) => item.id === "rail")!, notes: solved.notes ?? [], solved };
   };
 
-  it("reads an unmeasured between as clear first", () => {
+  it("keeps a rail that already fits the opening and says nothing", () => {
     const rail = railOf(solveBoard(railBetween(16.5, 18)));
     assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01);
     assert.equal(rail.notes.length, 0);
   });
 
-  it("reads an unmeasured between as center to center when that is the one that fits", () => {
+  it("cuts a wall to the opening when the stated length and the hosts disagree (24 against 30)", () => {
+    const rail = railOf(solveBoard(railBetween(24, 31.5)));
+    assert.ok(Math.abs(rail.pose.size.width - 30) < 0.01, String(rail.pose.size.width));
+    assert.ok(Math.abs(rail.part.stock.length - 30) < 0.01, "the cut list length is the derived one");
+    assert.match(rail.notes.join(" "), /Rail: cut to the 30\.00 in opening, not the stated 24\.00 in/);
+    const left = rail.solved.poses.find((item) => item.id === "a")!;
+    assert.ok(Math.abs(rail.pose.position.x - (left.position.x + left.size.width)) < 0.05);
+  });
+
+  it("reads a center to center hint as a hint, the same way", () => {
     const rail = railOf(solveBoard(railBetween(18, 18)));
     assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01, String(rail.pose.size.width));
-    assert.ok(Math.abs(rail.part.stock.length - 16.5) < 0.01, String(rail.part.stock.length));
-    assert.match(rail.notes.join(" "), /center to center/);
   });
 
-  it("accepts a rail within a quarter inch of the opening and cuts it to the opening", () => {
-    const rail = railOf(solveBoard(railBetween(16.7, 18)));
-    assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01);
-    assert.match(rail.notes.join(" "), /trimmed from 16.70 to 16.50/);
-    const short = railOf(solveBoard(railBetween(16.25, 18)));
-    assert.ok(Math.abs(short.part.stock.length - 16.5) < 0.01);
+  it("fails a derived length under half or over double the stated one, naming both numbers", () => {
+    const over = solveBoard(railBetween(10, 31.5));
+    assert.equal(over.ok, false);
+    if (!over.ok) assert.match(over.errors.join(" "), /Rail is 10\.00 in along x and the opening between Post A and Post B is 30\.00 in; .*over double/);
+    const under = solveBoard(railBetween(70, 31.5));
+    assert.equal(under.ok, false);
+    if (!under.ok) assert.match(under.errors.join(" "), /Rail is 70\.00 in .* 30\.00 in; .*under half/);
+    assert.equal(solveBoard(railBetween(15.1, 31.5)).ok, true);
   });
 
-  it("cuts a rail that is off by no more than 3 percent to the opening and says so", () => {
-    // opening 29.5 in, rail 30.2 in: 0.7 in off, 2.3 percent, and no center reading fits either
-    const rail = railOf(solveBoard(railBetween(30.2, 31)));
-    assert.ok(Math.abs(rail.pose.size.width - 29.5) < 0.01, String(rail.pose.size.width));
-    assert.ok(Math.abs(rail.part.stock.length - 29.5) < 0.01);
-    assert.match(rail.notes.join(" "), /2\.3% off\); cut to 29\.50/);
+  it("moves the host, and the posts that share its spacing, to fit a fixed rail", () => {
+    const rail = railOf(solveBoard(railBetween(24, 31.5, { fixed: true })));
+    assert.ok(Math.abs(rail.pose.size.width - 24) < 0.01, String(rail.pose.size.width));
+    const b = rail.solved.poses.find((item) => item.id === "b")!;
+    assert.ok(Math.abs(b.position.x - 25.5) < 0.05, String(b.position.x));
+    assert.match(rail.notes.join(" "), /Post B moved from 31\.50 to 25\.50 in from Post A/);
+    const hardware = railOf(solveBoard(railBetween(24, 31.5, { kind: "hardware" })));
+    assert.ok(Math.abs(hardware.pose.size.width - 24) < 0.01);
   });
 
-  it("still fails a rail that is more than 3 percent off, with both numbers", () => {
-    const miss = solveBoard(railBetween(33, 31));
-    assert.equal(miss.ok, false);
-    if (!miss.ok) assert.match(miss.errors.join(" "), /Rail is 33\.00 in along x and the opening between Post A and Post B is 29\.50 in/);
-    const wide = solveBoard(railBetween(12, 18));
-    assert.equal(wide.ok, false);
-  });
-
-  it("never resizes fixed hardware", () => {
-    assert.equal(solveBoard(railBetween(16.7, 18, undefined, "hardware")).ok, false);
-    assert.equal(solveBoard(railBetween(30.2, 31, undefined, "hardware")).ok, false);
-  });
-
-  it("keeps an explicit clear measure strict about the center reading", () => {
-    const solved = solveBoard(railBetween(18, 18, "clear"));
+  it("fails a fixed rail between hosts it may not move", () => {
+    const tilted = plan({
+      parts: [
+        { id: "a", name: "Post A", role: "post", along: "y", stock: post },
+        { id: "b", name: "Post B", role: "post", along: "y", stock: post },
+        { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", fixed: true, stock: { ...pineBoard, length: 24, actual: { thick: 0.75, face: 1.5 } } },
+      ],
+      relations: [
+        { kind: "angled", part: "a", axis: "z", degrees: 10 },
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 31.5 },
+        { kind: "between", part: "rail", a: "a", b: "b", axis: "x" },
+        { kind: "offset", part: "rail", host: "a", axis: "y", inches: 10 },
+      ],
+    });
+    const solved = solveBoard(tilted);
     assert.equal(solved.ok, false);
+    if (!solved.ok) assert.match(solved.errors.join(" "), /Rail is 24\.00 in along x and the opening between/);
+  });
+
+  it("measures the opening between splayed legs at the height of the stretcher", () => {
+    const leg = { ...pineBoard, length: 30, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 4 } };
+    const at = (height: number) => plan({
+      parts: [
+        { id: "l", name: "Leg L", role: "leg", along: "y", stock: leg },
+        { id: "r", name: "Leg R", role: "leg", along: "y", stock: leg },
+        { id: "rail", name: "Stretcher", role: "stretcher", along: "x", orient: "on-edge", stock: { ...pineBoard, length: 20, actual: { thick: 0.75, face: 1.5 } } },
+      ],
+      relations: [
+        { kind: "angled", part: "l", axis: "z", degrees: -15 },
+        { kind: "angled", part: "r", axis: "z", degrees: 15 },
+        { kind: "offset", part: "r", host: "l", axis: "x", inches: 30 },
+        { kind: "offset", part: "rail", host: "l", axis: "y", inches: height },
+        { kind: "between", part: "rail", a: "l", b: "r", axis: "x" },
+      ],
+    });
+    const low = railOf(solveBoard(at(4)));
+    const high = railOf(solveBoard(at(16)));
+    const drop = low.pose.size.width - high.pose.size.width;
+    const expected = 2 * 12 * Math.tan((15 * Math.PI) / 180);
+    assert.ok(drop > expected - 1 && drop < expected + 1, "low " + low.pose.size.width + " high " + high.pose.size.width + " drop " + drop + " expected " + expected);
+    assert.ok(low.pose.size.width > 15 && high.pose.size.width > 8);
+  });
+
+  it("still solves the worked example without changing a length", () => {
+    const solved = solveBoard(WORKED_TABLE);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    assert.equal(solved.notes, undefined);
+    for (const part of WORKED_TABLE.parts) {
+      const kept = solved.plan.parts.find((item) => item.id === part.id);
+      assert.equal(kept?.stock.length, part.stock.length);
+    }
   });
 });
 

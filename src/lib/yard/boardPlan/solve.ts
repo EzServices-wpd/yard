@@ -107,10 +107,61 @@ function world(work: Work): { min: Vec3; max: Vec3 } {
 }
 
 const TOLERANCE = 0.1;
-/** A between part this close to the opening, in inches, is read as meant to fit. */
-const BETWEEN_FIT_IN = 0.25;
-/** A between part off by no more than this share of its stated length is cut to the opening. Over it, the plan is wrong. */
-const BETWEEN_RESIZE_SHARE = 0.03;
+/** A part between two others is cut to its opening. A derived length under half or over double the stated one is a wrong layout. */
+const DERIVE_MIN_SHARE = 0.5;
+const DERIVE_MAX_SHARE = 2;
+
+/**
+ * The stretch of a box along axis where it crosses the plane sliceAxis = level. A tilted leg is narrower or wider at
+ * one height than its bounding box says. Null when the plane misses the box.
+ */
+function sliceSpan(work: Work, axis: Axis, sliceAxis: Axis, level: number): { min: number; max: number } | null {
+  const corners = worldCorners(work);
+  const values: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    for (const bit of [1, 2, 4]) {
+      const j = i ^ bit;
+      if (j < i) continue;
+      const p = corners[i];
+      const q = corners[j];
+      const dp = p[sliceAxis] - level;
+      const dq = q[sliceAxis] - level;
+      if (Math.abs(dp) < 1e-9) values.push(p[axis]);
+      if (Math.abs(dq) < 1e-9) values.push(q[axis]);
+      if (dp * dq < 0) values.push(p[axis] + ((level - p[sliceAxis]) / (q[sliceAxis] - p[sliceAxis])) * (q[axis] - p[axis]));
+    }
+  }
+  return values.length ? { min: Math.min(...values), max: Math.max(...values) } : null;
+}
+
+/**
+ * The gap between two hosts along axis over the height the spanning part occupies (its extent on sliceAxis).
+ * It is the clear gap at the tightest height, so a part cut to it touches both hosts and passes through neither.
+ */
+function openingOver(a: Work, b: Work, axis: Axis, sliceAxis: Axis, lo: number, hi: number): { opening: number; leftEdge: number } {
+  const boxA = world(a);
+  const boxB = world(b);
+  const leftHost = boxA.min[axis] + boxA.max[axis] <= boxB.min[axis] + boxB.max[axis] ? a : b;
+  const rightHost = leftHost === a ? b : a;
+  let leftEdge = -Infinity;
+  let rightEdge = Infinity;
+  for (const level of [lo, hi]) {
+    const clamp = (work: Work) => {
+      const box = world(work);
+      return Math.min(Math.max(level, box.min[sliceAxis] + 1e-6), box.max[sliceAxis] - 1e-6);
+    };
+    const left = sliceSpan(leftHost, axis, sliceAxis, clamp(leftHost));
+    const right = sliceSpan(rightHost, axis, sliceAxis, clamp(rightHost));
+    if (left) leftEdge = Math.max(leftEdge, left.max);
+    if (right) rightEdge = Math.min(rightEdge, right.min);
+  }
+  if (!Number.isFinite(leftEdge) || !Number.isFinite(rightEdge)) {
+    const left = world(leftHost);
+    const right = world(rightHost);
+    return { opening: right.min[axis] - left.max[axis], leftEdge: left.max[axis] };
+  }
+  return { opening: rightEdge - leftEdge, leftEdge };
+}
 
 function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[]): string | null {
   if (work.bound[axis] && Math.abs(work.position[axis] - value) > TOLERANCE) {
@@ -200,29 +251,52 @@ function lengthAxis(stock: BoardPlan["parts"][number]["stock"], along: Axis, ori
 }
 
 /**
- * Read the gap a between part has to fill. With no measure written, try the part's length as the clear gap first,
- * then as a center to center distance; accept whichever lands within 0.25 in. Failing that, a part off by at most
- * 3% that is not fixed stock is cut to the opening. Anything else is a wrong plan and keeps its two numbers.
+ * The length of a part between two others. It is the opening, whatever the plan stated: a person cuts the stretcher to
+ * fit. The stated length is a hint, and a part that is fixed stock keeps it. A derived length under half or over
+ * double the hint, or no opening at all, is a wrong layout and fails with both numbers.
  */
-export function reconcileBetween(input: { extent: number; opening: number; centerExtent: number; explicit: boolean; fixed: boolean }): { fit: "exact" | "clear" | "center" | "resize" | "fail"; length: number; note?: string } {
+export function deriveBetween(input: { extent: number; opening: number; centerExtent: number; explicit: boolean; fixed: boolean }): { fit: "exact" | "derived" | "fail"; length: number; why?: string; note?: string } {
   const { extent, opening, centerExtent, explicit, fixed } = input;
-  const eps = 1e-6;
-  const clearGap = Math.abs(opening - extent);
-  if (clearGap <= TOLERANCE + eps) return { fit: "exact", length: extent };
-  const centerGap = explicit || centerExtent <= 0 ? Infinity : Math.abs(opening - centerExtent);
-  if (clearGap <= BETWEEN_FIT_IN + eps && clearGap <= centerGap) {
-    if (fixed) return { fit: "fail", length: extent };
-    return { fit: "clear", length: opening, note: `trimmed from ${extent.toFixed(2)} to ${opening.toFixed(2)} in to fill the opening` };
+  if (Math.abs(opening - extent) <= TOLERANCE + 1e-6) return { fit: "exact", length: extent };
+  if (fixed) return { fit: "fail", length: extent, why: "its length is fixed" };
+  if (opening < 0.1) return { fit: "fail", length: extent, why: "there is no opening" };
+  const hints = explicit || centerExtent <= 0 ? [extent] : [extent, centerExtent];
+  if (!hints.some((hint) => opening >= hint * DERIVE_MIN_SHARE && opening <= hint * DERIVE_MAX_SHARE)) {
+    return { fit: "fail", length: extent, why: opening < Math.min(...hints) ? "a part cut to that opening would be under half the stated length" : "a part cut to that opening would be over double the stated length" };
   }
-  if (centerGap <= BETWEEN_FIT_IN + eps) {
-    if (fixed) return { fit: "fail", length: extent };
-    return { fit: "center", length: opening, note: `${extent.toFixed(2)} in was read as center to center; cut to ${opening.toFixed(2)} in clear` };
+  return { fit: "derived", length: opening, note: `cut to the ${opening.toFixed(2)} in opening, not the stated ${extent.toFixed(2)} in` };
+}
+
+/**
+ * A fixed part between two hosts that the plan placed with an offset: move that host so the opening is the part's
+ * length. Any other offset from the same host with the same stated distance moves with it, so a box stays square.
+ * Tilted hosts are left alone; the solver then reports the two numbers.
+ */
+function fitFixedSpans(plan: BoardPlan, notes: string[]): BoardPlan {
+  const relations = plan.relations.map((relation) => ({ ...relation }));
+  const tilted = new Set(relations.filter((relation) => relation.kind === "angled").map((relation) => relation.part));
+  for (const between of relations) {
+    if (between.kind !== "between") continue;
+    const spec = plan.parts.find((part) => part.id === between.part);
+    const a = plan.parts.find((part) => part.id === between.a);
+    const b = plan.parts.find((part) => part.id === between.b);
+    if (!spec || !a || !b || tilted.has(a.id) || tilted.has(b.id) || tilted.has(spec.id)) continue;
+    if (!(spec.stock.kind === "hardware" || spec.fixed === true)) continue;
+    const length = axisSpan(spec, between.axis);
+    const move = relations.find((relation) => relation.kind === "offset" && relation.axis === between.axis && ((relation.part === a.id && relation.host === b.id) || (relation.part === b.id && relation.host === a.id)));
+    if (!move || move.kind !== "offset") continue;
+    const mover = move.part === a.id ? a : b;
+    const anchor = move.part === a.id ? b : a;
+    const sign = move.inches >= 0 ? 1 : -1;
+    const next = sign * (length + axisSpan(sign > 0 ? anchor : mover, between.axis));
+    if (Math.abs(next - move.inches) < 0.05) continue;
+    const was = move.inches;
+    for (const relation of relations) {
+      if (relation.kind === "offset" && relation.axis === between.axis && relation.host === move.host && Math.abs(relation.inches - was) < 1e-6) relation.inches = next;
+    }
+    notes.push(`${mover.name} moved from ${Math.abs(was).toFixed(2)} to ${Math.abs(next).toFixed(2)} in from ${anchor.name} so the fixed ${spec.name} (${length.toFixed(2)} in) fits between them`);
   }
-  const share = clearGap / Math.max(extent, 0.001);
-  if (share <= BETWEEN_RESIZE_SHARE + eps && !fixed) {
-    return { fit: "resize", length: opening, note: `${extent.toFixed(2)} in did not fit the ${opening.toFixed(2)} in opening (${(share * 100).toFixed(1)}% off); cut to ${opening.toFixed(2)} in` };
-  }
-  return { fit: "fail", length: extent };
+  return { ...plan, relations };
 }
 
 function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
@@ -278,9 +352,9 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
 export function solveBoard(input: BoardPlan): SolveResult {
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
-  const plan = applyMeasure(parsed.data);
-  const clashes: string[] = [];
   const notes: string[] = [];
+  const plan = fitFixedSpans(applyMeasure(parsed.data), notes);
+  const clashes: string[] = [];
   const resized = new Map<string, number>();
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
   const works = new Map<string, Work>();
@@ -373,7 +447,9 @@ export function solveBoard(input: BoardPlan): SolveResult {
       inheritAxes(work, host, except);
     }
   };
+  let eager = false;
   for (let pass = 0; pass < pending.length * 4 + 4; pass++) {
+    let waitingBetween = false;
     pullFromHosts();
     for (const relation of pending) {
       if (relation.kind !== "offset" && relation.kind !== "centered" && relation.kind !== "on-top-of" && relation.kind !== "flush-with" && relation.kind !== "attached-to-face") continue;
@@ -441,44 +517,46 @@ export function solveBoard(input: BoardPlan): SolveResult {
         }
         applied = true;
       } else if (relation.kind === "between") {
+        const axis = relation.axis;
         const a = works.get(relation.a);
         const b = works.get(relation.b);
-        if (!a || !b || !readyAxis(a, relation.axis) || !readyAxis(b, relation.axis)) continue;
-        const boxA = world(a);
-        const boxB = world(b);
-        const left = boxA.min[relation.axis] <= boxB.min[relation.axis] ? boxA : boxB;
-        const right = left === boxA ? boxB : boxA;
-        const opening = right.min[relation.axis] - left.max[relation.axis];
+        if (!a || !b || !readyAxis(a, axis) || !readyAxis(b, axis)) continue;
+        // The opening is read at the height the part sits, so the height has to be known first.
+        const slice: Axis = axis === "y" ? "z" : "y";
+        const sliceReady = readyAxis(work, slice) && readyAxis(a, slice) && readyAxis(b, slice);
+        if (!sliceReady && !eager) { waitingBetween = true; continue; }
         const partBox = world(work);
-        const extent = partBox.max[relation.axis] - partBox.min[relation.axis];
-        const relMin = partBox.min[relation.axis] - work.position[relation.axis];
-        const spanOf = (box: { min: Vec3; max: Vec3 }) => box.max[relation.axis] - box.min[relation.axis];
+        const extent = partBox.max[axis] - partBox.min[axis];
+        const found = sliceReady
+          ? openingOver(a, b, axis, slice, partBox.min[slice], partBox.max[slice])
+          : (() => {
+              const boxA = world(a);
+              const boxB = world(b);
+              const first = boxA.min[axis] <= boxB.min[axis] ? boxA : boxB;
+              const second = first === boxA ? boxB : boxA;
+              return { opening: second.min[axis] - first.max[axis], leftEdge: first.max[axis] };
+            })();
+        const spanOf = (host: Work) => { const box = world(host); return box.max[axis] - box.min[axis]; };
         const spec = byId.get(work.id)!;
-        const canResize = work.rotations.length === 0 && lengthAxis(spec.stock, work.along, spec.orient) === relation.axis;
-        const fit = reconcileBetween({
+        const canResize = work.rotations.length === 0 && lengthAxis(spec.stock, work.along, spec.orient) === axis;
+        const fit = deriveBetween({
           extent,
-          opening,
-          centerExtent: extent - (spanOf(boxA) + spanOf(boxB)) / 2,
+          opening: found.opening,
+          centerExtent: extent - (spanOf(a) + spanOf(b)) / 2,
           explicit: relation.measure === "clear" || relation.measure === "center",
-          fixed: spec.stock.kind === "hardware" || !canResize,
+          fixed: spec.stock.kind === "hardware" || spec.fixed === true || !canResize,
         });
-        if (opening < -0.05 || fit.fit === "fail") {
-          return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${relation.axis} and the opening between ${a.name} and ${b.name} is ${opening.toFixed(2)} in`] };
+        if (fit.fit === "fail") {
+          return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${axis} and the opening between ${a.name} and ${b.name} is ${found.opening.toFixed(2)} in${fit.why ? `; ${fit.why}` : ""}`] };
         }
-        if (fit.fit !== "exact") {
+        if (fit.fit === "derived") {
           const length = Math.round((spec.stock.length + (fit.length - extent)) * 1000) / 1000;
           resized.set(work.id, length);
           work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
           notes.push(`${work.name}: ${fit.note}`);
-          const fitted = world(work);
-          error = bind(work, relation.axis, left.max[relation.axis] - (fitted.min[relation.axis] - work.position[relation.axis]), "between", clashes);
-          if (error) return { ok: false, errors: [error] };
-          applied = true;
-          done.add(index);
-          moved = true;
-          continue;
         }
-        error = bind(work, relation.axis, left.max[relation.axis] - relMin, "between", clashes);
+        const fitted = world(work);
+        error = bind(work, axis, found.leftEdge - (fitted.min[axis] - work.position[axis]), "between", clashes);
         applied = true;
       }
       if (error) return { ok: false, errors: [error] };
@@ -486,6 +564,11 @@ export function solveBoard(input: BoardPlan): SolveResult {
         done.add(index);
         moved = true;
       }
+    }
+    if (!moved && waitingBetween && !eager) {
+      // Nothing else moved: measure the waiting spans with the parts as bound so far.
+      eager = true;
+      continue;
     }
     if (!moved) {
       pullFromHosts();

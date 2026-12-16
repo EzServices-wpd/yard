@@ -25,6 +25,8 @@ export const partSchema = z.object({
   role: z.string().min(1),
   /** Which local axis the stock length runs along, before any tilt. y is up, x is width, z is depth. */
   along: z.enum(["x", "y", "z"]),
+  /** true keeps the stated length when the part sits between two others; otherwise the solver cuts it to the opening. */
+  fixed: z.boolean().optional(),
   /** flat: thin side up. on-edge: the wide face is vertical. upright: the length stands up. */
   orient: z.enum(["flat", "on-edge", "upright"]).optional(),
   stock: stockSchema,
