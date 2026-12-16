@@ -60,11 +60,19 @@ function blankLength(plan: BoardPlan, pose: Pose): number {
   return Math.round(length * 1000) / 1000;
 }
 
+function plyInches(thick: number): 0.25 | 0.5 | 0.75 | null {
+  if (thick >= 0.71 && thick <= 0.78) return 0.75;
+  if (Math.abs(thick - 0.5) <= 0.06) return 0.5;
+  if (Math.abs(thick - 0.25) <= 0.05) return 0.25;
+  return null;
+}
+
 function sheetStock(thick: number, label: string): { id?: string; price?: number; name: string } {
-  const id = label === "4×8"
-    ? (thick <= 0.3 ? "plywood-1-4-4x8" : thick <= 0.6 ? "plywood-1-2-4x8" : "plywood-3-4-4x8")
+  const band = plyInches(thick);
+  const id = !band ? undefined : label === "4×8"
+    ? (band === 0.25 ? "plywood-1-4-4x8" : band === 0.5 ? "plywood-1-2-4x8" : "plywood-3-4-4x8")
     : label === "2×4"
-      ? (thick <= 0.3 ? "plywood-1-4-2x4" : thick <= 0.6 ? "plywood-1-2-2x4" : "plywood-3-4-2x4")
+      ? (band === 0.25 ? "plywood-1-4-2x4" : band === 0.5 ? "plywood-1-2-2x4" : "plywood-3-4-2x4")
       : undefined;
   const item = id ? getCatalogItem(id) : undefined;
   if (item) return { id, price: boardPriceUsd(item) ?? undefined, name: item.name };
@@ -81,24 +89,45 @@ function normNominal(nominal: string | undefined): string {
   return (nominal ?? "").toLowerCase().replace(/\s+/g, "").replace(/×/g, "x");
 }
 
-/** A stock spec as thickness and face. Null when the words do not give both. */
-function parseStock(nominal: string | undefined): { thick: number; face: number } | null {
+type StockSpec = { thick: number; face: number | null; min: number; max: number };
+
+/** A stock spec. Quarters are dressed sizes: 4/4 is 0.75, 8/4 is 1.5 or 1.75. 3/4 plywood is 0.71 to 0.75. */
+function parseStock(nominal: string | undefined): StockSpec | null {
   const key = normNominal(nominal);
   if (!key) return null;
+  const ply = /ply|sheet/.test(key);
+  if (ply && /3\/4|0\.75/.test(key)) return { thick: 0.75, face: null, min: 0.71, max: 0.75 };
+  if (ply && /1\/2|0\.5/.test(key)) return { thick: 0.5, face: null, min: 0.45, max: 0.55 };
+  if (ply && /1\/4|0\.25/.test(key)) return { thick: 0.25, face: null, min: 0.2, max: 0.3 };
+  const quarter = key.match(/^(\d+)\/4$/);
+  if (quarter) {
+    const n = Number(quarter[1]);
+    if (n === 4) return { thick: 0.75, face: null, min: 0.75, max: 0.8125 };
+    if (n === 8) return { thick: 1.5, face: null, min: 1.5, max: 1.75 };
+    if (n === 5) return { thick: 1, face: null, min: 1, max: 1.125 };
+    if (n === 6) return { thick: 1.25, face: null, min: 1.25, max: 1.375 };
+    const rough = n / 4;
+    return { thick: rough, face: null, min: rough * 0.75, max: rough };
+  }
   const known = SECTION[key];
-  if (known) return { thick: known[0], face: known[1] };
+  if (known) return { thick: known[0], face: known[1], min: known[0] - 0.06, max: known[0] + 0.06 };
   const pair = key.match(/^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/);
   if (pair) {
     const a = Number(pair[1]);
     const b = Number(pair[2]);
-    return { thick: Math.min(a, b), face: Math.max(a, b) };
+    const thick = Math.min(a, b);
+    return { thick, face: Math.max(a, b), min: thick - 0.06, max: thick + 0.06 };
   }
   const one = key.match(/^(\d+(?:\.\d+)?)(?:in|inch|")$/);
   if (one) {
     const n = Number(one[1]);
-    return { thick: n, face: n };
+    return { thick: n, face: n, min: n - 0.06, max: n + 0.06 };
   }
   return null;
+}
+
+function thicknessFits(actual: number, spec: StockSpec): boolean {
+  return actual >= spec.min - 0.001 && actual <= spec.max + 0.001;
 }
 
 /** Widest single board the catalog sells near this thickness. */
@@ -116,11 +145,38 @@ function sectionPrice(thick: number, face: number): { id: string; price: number;
   return { id: picked.id, price: picked.price, length: picked.length };
 }
 
+/**
+ * How far a joint may enter the host, in inches. A screw or a glue line only needs the faces to meet.
+ * A mortise takes a tenon length. A dado takes a dado depth. The solver can read these same numbers.
+ */
+export const JOINT_ALLOWANCE: Record<string, number> = {
+  screw: 0.25,
+  glue: 0.125,
+  pocket: 0.75,
+  dowel: 1,
+  hinge: 0.25,
+  hang: 0.25,
+  mortise: 1.5,
+  tenon: 1.5,
+  dado: 0.375,
+  "half-lap": 0.75,
+  notch: 0.75,
+  bridle: 1.5,
+};
+
 function opSize(plan: BoardPlan, part: BoardPlan["parts"][number], kind: string): { width: number; height: number } | null {
   const features = plan.features.filter((feature) => feature.partIds.length === 0 || feature.partIds.includes(part.id));
   for (const feature of features) {
     if (!claimMatches(feature.phrase, kind)) continue;
-    const pair = feature.phrase.match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch|ches)?|")?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)/i);
+    const text = feature.phrase;
+    const dia = text.match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch|ches)?|")?\s*(?:diameter|dia)\b/i)
+      ?? text.match(/\b(?:diameter|dia)\s*(?:of\s*)?(\d+(?:\.\d+)?)/i);
+    if (dia) {
+      const across = Number(dia[1]);
+      const depth = text.match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch|ches)?|")?\s*deep/i);
+      return { width: across, height: depth ? Number(depth[1]) : across };
+    }
+    const pair = text.match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch|ches)?|")?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)/i);
     if (pair) return { width: Number(pair[1]), height: Number(pair[2]) };
   }
   return null;
@@ -268,7 +324,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const stockLengths = [72, 96, 120, 144];
     const longest = Math.max(...cuts);
     const spec = parseStock(part.stock.nominal);
-    const section = !row.listing && spec && Math.abs(spec.face - part.stock.actual.face) < 0.2 && Math.abs(spec.thick - part.stock.actual.thick) < 0.2
+    const section = !row.listing && spec?.face != null && Math.abs(spec.face - part.stock.actual.face) < 0.2 && thicknessFits(part.stock.actual.thick, spec)
       ? sectionPrice(part.stock.actual.thick, part.stock.actual.face)
       : null;
     const board = row.listing
@@ -310,7 +366,8 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const qty = screwJoints.length * 2;
     bom.push({ name: "#8 wood screws — Estimated price", quantity: qty, unit: "each", estimatedCost: Math.round(qty * 0.1 * 100) / 100, notes: "Estimated price" });
   }
-  if (plan.joints.some((joint) => joint.kind === "glue")) {
+  const mentionsGlue = plan.features.some((feature) => /\bglu(?:e|ed|ing)\b/i.test(`${feature.phrase} ${feature.stepTitles.join(" ")}`));
+  if (plan.joints.some((joint) => joint.kind === "glue") || mentionsGlue) {
     const glue = getCatalogItem("glue");
     bom.push({
       name: glue?.name ?? "Wood glue",
@@ -421,6 +478,57 @@ function miterWedge(a: Pose, b: Pose): number {
   return Math.max(crossOf(a), crossOf(b));
 }
 
+function overlapAxis(a: Pose, b: Pose): { axis: "x" | "y" | "z"; depth: number; dir: string } {
+  let best: { axis: "x" | "y" | "z"; depth: number; dir: string } = { axis: "y", depth: penetration(a, b), dir: "up" };
+  for (const axis of ["x", "y", "z"] as const) {
+    const overlap = Math.min(a.bounds.max[axis], b.bounds.max[axis]) - Math.max(a.bounds.min[axis], b.bounds.min[axis]);
+    if (overlap <= 0 || overlap >= best.depth) continue;
+    const aMid = (a.bounds.min[axis] + a.bounds.max[axis]) / 2;
+    const bMid = (b.bounds.min[axis] + b.bounds.max[axis]) / 2;
+    const dir = axis === "y" ? (bMid >= aMid ? "up" : "down") : axis === "x" ? (bMid >= aMid ? "right" : "left") : (bMid >= aMid ? "forward" : "back");
+    best = { axis, depth: overlap, dir };
+  }
+  return best;
+}
+
+function gapWay(a: Pose, b: Pose): { axis: "x" | "y" | "z"; dir: string } {
+  const from = centroid(a.corners);
+  const to = centroid(b.corners);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  if (Math.abs(dy) >= Math.abs(dx) && Math.abs(dy) >= Math.abs(dz)) return { axis: "y", dir: dy >= 0 ? "above" : "below" };
+  if (Math.abs(dx) >= Math.abs(dz)) return { axis: "x", dir: dx >= 0 ? "to the right" : "to the left" };
+  return { axis: "z", dir: dz >= 0 ? "forward" : "back" };
+}
+
+function centerOutsideFeet(poses: Pose[]): boolean {
+  const contacts: Vec3[] = [];
+  for (const pose of poses) {
+    const low = Math.min(...pose.corners.map((corner) => corner.y));
+    if (low > 0.2) continue;
+    for (const corner of pose.corners) if (corner.y <= low + 0.12) contacts.push(corner);
+  }
+  if (contacts.length < 2) return false;
+  let weight = 0;
+  const com = { x: 0, z: 0 };
+  for (const pose of poses) {
+    const mass = Math.max(0.01, pose.size.width * pose.size.height * pose.size.depth);
+    const at = centroid(pose.corners);
+    com.x += at.x * mass;
+    com.z += at.z * mass;
+    weight += mass;
+  }
+  com.x /= weight;
+  com.z /= weight;
+  const x0 = Math.min(...contacts.map((corner) => corner.x));
+  const x1 = Math.max(...contacts.map((corner) => corner.x));
+  const z0 = Math.min(...contacts.map((corner) => corner.z));
+  const z1 = Math.max(...contacts.map((corner) => corner.z));
+  const margin = 0.25;
+  return com.x < x0 - margin || com.x > x1 + margin || com.z < z0 - margin || com.z > z1 + margin;
+}
+
 function joined(plan: BoardPlan, a: string, b: string): boolean {
   return plan.joints.some((joint) => (joint.a === a && joint.b === b) || (joint.a === b && joint.b === a));
 }
@@ -435,17 +543,20 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       const b = poses[j];
       const depth = penetration(a, b);
       if (depth <= 0.1) continue;
-      if (miterCornerOnly(a, b) && joined(plan, a.id, b.id) && depth <= miterWedge(a, b) + 0.05) continue;
       const tag = (pose: Pose) => poses.some((other) => other.id !== pose.id && other.name === pose.name) ? `${pose.name} (${pose.id})` : pose.name;
-      if (!joined(plan, a.id, b.id)) {
-        gaps.push(`overlap: ${tag(a)} passes through ${tag(b)}`);
+      const joint = plan.joints.find((item) => (item.a === a.id && item.b === b.id) || (item.a === b.id && item.b === a.id));
+      if (joint && miterCornerOnly(a, b) && depth <= miterWedge(a, b) + 0.05) continue;
+      if (!joint) {
+        const hit = overlapAxis(a, b);
+        const mover = a.size.width * a.size.height * a.size.depth <= b.size.width * b.size.height * b.size.depth ? a : b;
+        gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. Move ${tag(mover)} ${hit.dir} ${hit.depth.toFixed(2)} in so it sits clear, or add a joint`);
         continue;
       }
+      const allowance = JOINT_ALLOWANCE[joint.kind] ?? 0.25;
+      if (depth <= allowance + 0.05) continue;
       const host = (a.bounds.max.y - a.bounds.min.y) >= (b.bounds.max.y - b.bounds.min.y) ? a : b;
       const other = host === a ? b : a;
-      const hostSize = Math.min(host.size.width, host.size.height, host.size.depth);
-      const limit = Math.min(0.5, hostSize / 2);
-      if (depth > limit + 0.001) gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}`);
+      gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}, deeper than the ${allowance.toFixed(2)} in ${joint.kind} allowance`);
     }
   }
   const parent = new Map(poses.map((pose) => [pose.id, pose.id]));
@@ -486,15 +597,8 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     }
   }
   for (const finding of spanFindings(compiled.project)) gaps.push(finding.message);
-  const floor = poses.filter((pose) => pose.bounds.min.y <= 0.1);
-  if (floor.length && !plan.joints.some((joint) => joint.kind === "hang")) {
-    const x0 = Math.min(...floor.map((pose) => pose.bounds.min.x));
-    const x1 = Math.max(...floor.map((pose) => pose.bounds.max.x));
-    const z0 = Math.min(...floor.map((pose) => pose.bounds.min.z));
-    const z1 = Math.max(...floor.map((pose) => pose.bounds.max.z));
-    const base = Math.min(x1 - x0, z1 - z0);
-    const height = Math.max(...poses.map((pose) => pose.bounds.max.y));
-    if (base + 0.5 < height * 0.5) gaps.push("the frame will tip unless it is held");
+  if (!plan.joints.some((joint) => joint.kind === "hang") && centerOutsideFeet(poses)) {
+    gaps.push("the frame will tip unless it is held");
   }
   const words = (part: BoardPlan["parts"][number]) => `${part.role} ${part.name}`.toLowerCase();
   const hardware = (id: string) => plan.parts.find((part) => part.id === id)?.stock.kind === "hardware";
@@ -531,7 +635,11 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const a = byId.get(joint.a);
     const b = byId.get(joint.b);
     if (!a || !b) continue;
-    if (orientedGap(a, b) > 1 / 32) gaps.push(`${a.name} and ${b.name} are joined but they do not touch`);
+    const gap = orientedGap(a, b);
+    if (gap > 1 / 16) {
+      const way = gapWay(a, b);
+      gaps.push(`${a.name} and ${b.name} are joined but they do not touch: ${gap.toFixed(2)} in ${way.dir} along ${way.axis}`);
+    }
   }
   for (const pose of poses) {
     const part = plan.parts.find((item) => item.id === pose.id);
@@ -577,15 +685,32 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       gaps.push(`the plan claims ${feature.phrase} and no part has that cut`);
       continue;
     }
-    if (kind !== "taper" && !opSize(plan, op, kind === "hole" ? "hole" : "cutout")) gaps.push(`${feature.phrase} needs a width and a height`);
+    if (kind !== "taper" && !opSize(plan, op, kind === "hole" ? "hole" : "cutout")) gaps.push(`${feature.phrase} needs a size: a width and a height, or a diameter`);
   }
   for (const part of plan.parts) {
-    if (part.stock.kind === "sheet" || part.stock.kind === "hardware") continue;
+    if (part.stock.kind === "hardware") continue;
     const spec = parseStock(part.stock.nominal);
-    if (!spec) {
+    if (!spec && part.stock.kind !== "sheet") {
       gaps.push(`${part.name} needs a stock size, such as 1x4 or 1.5x3.5`);
       continue;
     }
+    const laminated = !!spec && plan.joints.some((joint) => joint.kind === "glue" && (joint.a === part.id || joint.b === part.id))
+      && part.stock.actual.thick > spec.max + 0.08
+      && Math.abs(part.stock.actual.thick / spec.thick - Math.round(part.stock.actual.thick / spec.thick)) < 0.08
+      && Math.round(part.stock.actual.thick / spec.thick) >= 2;
+    if (spec && !thicknessFits(part.stock.actual.thick, spec) && !laminated) {
+      gaps.push(`${part.name} is ${part.stock.actual.thick.toFixed(2)} in thick and ${part.stock.nominal} is ${spec.thick.toFixed(2)} in`);
+    }
+    if (part.stock.kind === "sheet") {
+      if (!plyInches(part.stock.actual.thick) && !laminated) {
+        gaps.push(`${part.name} is ${part.stock.actual.thick.toFixed(2)} in thick and no plywood in the Buy is that thick`);
+      }
+      if (spec?.face != null && !/ply|sheet/i.test(part.stock.nominal ?? "")) {
+        gaps.push(`${part.name} is edge-glued ${part.stock.nominal} lumber, not plywood`);
+      }
+      continue;
+    }
+    if (!spec || spec.face == null) continue;
     const limit = Math.min(spec.face, widestBoard(spec.thick));
     if (part.stock.actual.face <= limit + 0.15) continue;
     const mates = plan.parts.filter((other) => other.id !== part.id && other.stock.kind === "board" && plan.joints.some((joint) => joint.kind === "glue" && ((joint.a === part.id && joint.b === other.id) || (joint.b === part.id && joint.a === other.id))));

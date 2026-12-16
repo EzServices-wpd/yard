@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getCatalogItem } from "../src/lib/yard/catalog.ts";
-import { checkBoard, compileBoard } from "../src/lib/yard/boardPlan/compile.ts";
+import { JOINT_ALLOWANCE, checkBoard, compileBoard } from "../src/lib/yard/boardPlan/compile.ts";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "../src/lib/yard/boardPlan/normalize.ts";
 import { BOARD_MAX_TOKENS, boardBudgetMs, boardCallCapMs, boardJudgeBrief, boardRepairEffort, boardRepairModel, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
 import { boardPlanSchema, solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
@@ -1284,5 +1284,145 @@ describe("board plan round 5 rulebook", () => {
     assert.equal(line.catalogId, "lumber-2x4-8");
     assert.equal(line.estimatedCost, Math.round((item.unitCostUsd ?? 0) * line.quantity * 100) / 100);
     assert.notEqual(line.estimatedCost, 20 * line.quantity);
+  });
+});
+
+describe("board plan round 6 rulebook", () => {
+  it("accepts a round candle recess given by diameter", () => {
+    const solved = solveBoard(plan({
+      parts: [{
+        id: "top",
+        name: "Top plate",
+        role: "top",
+        along: "x",
+        stock: pineBoard,
+        ops: [{ kind: "hole" }],
+      }],
+      features: [{ phrase: "a candle hole 1.5 in diameter and 0.5 in deep", partIds: ["top"], buyNames: [], stepTitles: [] }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const gaps = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses));
+    assert.equal(gaps.some((line) => /width and a height|needs a size/.test(line)), false, gaps.join(" | "));
+    const cut = compileBoard(solved.plan, solved.poses).project.panels[0].cutouts?.[0];
+    assert.ok(cut);
+    assert.equal(cut.width, 1.5);
+    assert.equal(cut.height, 0.5);
+  });
+
+  it("rejects 1.5 in stock cut from 3/4 plywood and accepts 8/4 lumber", () => {
+    const ply = solveBoard(plan({
+      parts: [{ id: "strip", name: "Strip", role: "top", along: "x", stock: { ...pineBoard, kind: "sheet", species: "maple", nominal: "3/4 plywood", length: 40, actual: { thick: 1.5, face: 2 }, price: { source: "estimate", usd: 20 } } }],
+    }));
+    assert.equal(ply.ok, true);
+    if (!ply.ok) return;
+    const plyGaps = checkBoard(ply.plan, ply.poses, compileBoard(ply.plan, ply.poses));
+    assert.ok(plyGaps.some((line) => /1\.50 in thick/.test(line) && /0\.75 in/.test(line)), plyGaps.join(" | "));
+    const buy = compileBoard(ply.plan, ply.poses).buy.bom.map((row) => row.name).join(" | ");
+    assert.equal(/3\/4.*[Pp]lywood/.test(buy) && /maple/.test(buy), false, buy);
+    const lumber = solveBoard(plan({
+      parts: [{ id: "strip", name: "Strip", role: "top", along: "x", stock: { ...pineBoard, species: "maple", nominal: "8/4", length: 40, actual: { thick: 1.5, face: 2 }, price: { source: "estimate", usd: 8 } } }],
+    }));
+    assert.equal(lumber.ok, true);
+    if (!lumber.ok) return;
+    assert.equal(checkBoard(lumber.plan, lumber.poses, compileBoard(lumber.plan, lumber.poses)).some((line) => /thick and/.test(line)), false);
+  });
+
+  it("allows a tenon-length overlap and rejects a deeper one", () => {
+    const block = { ...pineBoard, length: 6, nominal: "4x4", actual: { thick: 3.5, face: 3.5 }, price: { source: "estimate" as const, usd: 6 } };
+    const pair = (inches: number) => solveBoard(plan({
+      parts: [
+        { id: "a", name: "Stile", role: "post", along: "x", stock: block },
+        { id: "b", name: "Rail", role: "rail", along: "x", stock: block },
+      ],
+      relations: [{ kind: "offset", part: "b", host: "a", axis: "x", inches }],
+      joints: [{ a: "a", b: "b", kind: "dowel" }],
+    }));
+    const tenon = JOINT_ALLOWANCE.mortise;
+    const shallow = pair(6 - tenon);
+    assert.equal(shallow.ok, true, shallow.ok ? "" : shallow.errors.join(" | "));
+    if (!shallow.ok) return;
+    shallow.plan.joints[0] = { ...shallow.plan.joints[0], kind: "mortise" as "dowel" };
+    assert.equal(checkBoard(shallow.plan, shallow.poses, compileBoard(shallow.plan, shallow.poses)).some((line) => /embeds|allowance/.test(line)), false);
+    const deep = pair(6 - tenon - 1);
+    assert.equal(deep.ok, true, deep.ok ? "" : deep.errors.join(" | "));
+    if (!deep.ok) return;
+    deep.plan.joints[0] = { ...deep.plan.joints[0], kind: "mortise" as "dowel" };
+    assert.ok(checkBoard(deep.plan, deep.poses, compileBoard(deep.plan, deep.poses)).some((line) => /embeds|allowance/.test(line)));
+  });
+
+  it("names both parts, the depth, and the axis when two parts overlap with no joint", () => {
+    const solved = solveBoard(plan({
+      parts: [
+        { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: pineBoard },
+        { id: "slat", name: "Slat 3", role: "slat", along: "x", stock: pineBoard },
+      ],
+    }));
+    assert.equal(solved.ok, true);
+    if (!solved.ok) return;
+    const line = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses)).find((item) => /passes through/.test(item));
+    assert.ok(line, "expected an overlap");
+    assert.match(line, /Rail/);
+    assert.match(line, /Slat 3/);
+    assert.match(line, /by \d+\.\d+ in along [xyz]/);
+    assert.match(line, /or add a joint/);
+  });
+
+  it("accepts a screwed joint whose faces meet within 1/16 in", () => {
+    const board = { ...pineBoard, length: 10, nominal: "1x4" };
+    const solved = solveBoard(plan({
+      parts: [
+        { id: "a", name: "Apron", role: "apron", along: "x", stock: board },
+        { id: "b", name: "Leg", role: "leg", along: "x", stock: board },
+      ],
+      relations: [{ kind: "offset", part: "b", host: "a", axis: "x", inches: 10.05 }],
+      joints: [{ a: "a", b: "b", kind: "screw" }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    assert.equal(checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses)).some((line) => /do not touch/.test(line)), false);
+  });
+
+  it("does not call a splayed sawhorse a tip risk", () => {
+    const leg = { ...pineBoard, length: 30, nominal: "2x4", actual: { thick: 1.5, face: 3.5 }, price: { source: "estimate" as const, usd: 5 } };
+    const solved = solveBoard(plan({
+      name: "Sawhorse",
+      parts: [
+        { id: "left", name: "Left leg", role: "leg", along: "y", stock: leg },
+        { id: "right", name: "Right leg", role: "leg", along: "y", stock: leg },
+      ],
+      relations: [
+        { kind: "offset", part: "right", host: "left", axis: "x", inches: 20 },
+        { kind: "angled", part: "left", axis: "z", degrees: -12 },
+        { kind: "angled", part: "right", axis: "z", degrees: 12 },
+      ],
+      joints: [{ a: "left", b: "right", kind: "screw" }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const left = solved.poses.find((pose) => pose.id === "left");
+    const right = solved.poses.find((pose) => pose.id === "right");
+    assert.ok(left && right);
+    const foot = Math.abs(left.foot.x - right.foot.x);
+    const top = Math.abs(left.top.x - right.top.x);
+    assert.ok(foot > top, `feet ${foot} tops ${top}`);
+    assert.equal(checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses)).some((line) => /tip/.test(line)), false);
+  });
+
+  it("puts wood glue on a glued blanket chest", () => {
+    const side = { ...pineBoard, length: 24, nominal: "1x6", actual: { thick: 0.75, face: 5.5 } };
+    const solved = solveBoard(plan({
+      name: "Blanket chest",
+      parts: [
+        { id: "front", name: "Front", role: "side", along: "x", orient: "on-edge", stock: side },
+        { id: "back", name: "Back", role: "side", along: "x", orient: "on-edge", stock: side },
+      ],
+      relations: [{ kind: "offset", part: "back", host: "front", axis: "z", inches: 12 }],
+      joints: [{ a: "front", b: "back", kind: "glue" }],
+      features: [{ phrase: "glue the chest", partIds: ["front"], buyNames: [], stepTitles: ["Glue the front to the back"] }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    assert.ok(compileBoard(solved.plan, solved.poses).buy.bom.some((row) => row.catalogId === "glue" || /wood glue/i.test(row.name)));
   });
 });
