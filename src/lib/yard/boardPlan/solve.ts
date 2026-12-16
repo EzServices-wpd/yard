@@ -445,6 +445,34 @@ export function solveBoard(input: BoardPlan): SolveResult {
   });
   const stacked = new Set(pending.filter((relation) => relation.kind === "on-top-of").map((relation) => [relation.part, relation.host].sort().join("|")));
   const done = new Set<number>();
+  // A seat, lid or top that rests on several supports is centered over all of them, not over the one it names.
+  const restsOn = new Map<string, Set<string>>();
+  for (const relation of pending) if (relation.kind === "on-top-of") restsOn.set(relation.part, new Set([...(restsOn.get(relation.part) ?? []), relation.host]));
+  const dependsOn = (id: string, on: string) => pending.some((relation) => relation.part === id && (("host" in relation && relation.host === on) || ("a" in relation && (relation.a === on || relation.b === on))));
+  const jointNeighbours = (id: string) => plan.joints.flatMap((joint) => (joint.a === id ? [joint.b] : joint.b === id ? [joint.a] : [])).filter((other) => other !== id && byId.get(other)?.stock.kind !== "hardware" && works.has(other));
+  const centerGroup = (partId: string, host: Work, axis: Axis): { min: number; max: number } | "wait" | null => {
+    const hosts = restsOn.get(partId);
+    if (!hosts) return null;
+    if (!host.bound.y) return eager ? null : "wait";
+    const level = world(host).max.y;
+    const members = new Map<string, Work>();
+    let waiting = false;
+    const consider = (id: string) => {
+      if (id === partId || members.has(id) || (id !== host.id && dependsOn(id, partId))) return;
+      const work = works.get(id);
+      if (!work) return;
+      if (!work.bound.y || !work.bound[axis]) { waiting = true; return; }
+      if (Math.abs(world(work).max.y - level) > 0.5) return;
+      members.set(id, work);
+    };
+    for (const id of [host.id, ...hosts, ...jointNeighbours(partId)]) consider(id);
+    if (members.size < 2 && !jointNeighbours(partId).some((id) => id !== host.id)) return null;
+    for (const id of [...members.keys()]) for (const next of jointNeighbours(id)) consider(next);
+    if (waiting && !eager) return "wait";
+    if (members.size < 2) return null;
+    const boxes = [...members.values()].map((work) => world(work));
+    return { min: Math.min(...boxes.map((box) => box.min[axis])), max: Math.max(...boxes.map((box) => box.max[axis])) };
+  };
   const setsAxis = (relation: (typeof pending)[number], axis: Axis) => {
     if (relation.kind === "offset" || relation.kind === "centered" || relation.kind === "between") return relation.axis === axis;
     if (relation.kind === "on-top-of") return axis === "y";
@@ -519,8 +547,11 @@ export function solveBoard(input: BoardPlan): SolveResult {
           } else error = bind(host, "y", partBox.min.y - (box.max.y - host.position.y), "on-top-of", clashes);
         } else if (relation.kind === "centered") {
           const rel = (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - work.position[relation.axis];
-          const mid = (box.min[relation.axis] + box.max[relation.axis]) / 2;
+          let mid = (box.min[relation.axis] + box.max[relation.axis]) / 2;
           if (readyAxis(host, relation.axis)) {
+            const group = centerGroup(work.id, host, relation.axis);
+            if (group === "wait") { waitingBetween = true; continue; }
+            if (group) mid = (group.min + group.max) / 2;
             error = bind(work, relation.axis, mid - rel, "centered", clashes);
             inheritAxes(work, host, relation.axis);
           } else error = bind(host, relation.axis, (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - ((box.min[relation.axis] + box.max[relation.axis]) / 2 - host.position[relation.axis]), "centered", clashes);

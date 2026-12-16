@@ -36,6 +36,8 @@ export const boardRepairEffort = (): string | undefined => {
   const value = process.env.YARD_BOARD_PLAN_REPAIR_EFFORT ?? "low";
   return value === "default" || value === "" ? undefined : value;
 };
+/** Independent first plans asked for at once, inside the same budget. YARD_BOARD_PLAN_PARALLEL, 1 to 3, default 2. */
+export const boardPlanParallel = (): number => Number(process.env.YARD_BOARD_PLAN_PARALLEL) || 2;
 /** Optional effort for the plan call itself. Unset leaves the model default. */
 export const boardPlanEffort = (): string | undefined => process.env.YARD_BOARD_PLAN_EFFORT || undefined;
 
@@ -46,6 +48,7 @@ const SYSTEM = [
   "between {part,a,b,axis,measure} sets a rail, stretcher, apron, slat or shelf in the opening between two parts. The solver cuts it to that opening, so give its length only as an approximate hint. Place the hosts (legs, sides, walls) from the overall size. fixed:true needs fixedWhy and is only for a bought part you cannot cut (hardware); leave it off boards and sheet, they are cut to fit. A part's length must run across the opening it spans. measure clear (default) or center says how the hint was measured.",
   "spaced {part,axis,count,gap,start,end,measure} copies along one axis. start is where the row starts. clear gap is the space between faces. center gap is center to center.",
   "Also: on-top-of, flush-with, attached-to-face (sits outside the face), centered, offset {axis,inches}, angled, mitered, taper {from,to}. One contact per pair.",
+  "Center a seat, lid or top on the whole group of legs or sides it rests on: join it to each of them, and the solver centers it over that group, not over one leg or side.",
   "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. A wall-hung back or board stands upright: orient on-edge, the cleat on its back face. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
   "Listing catalogId must be that species, else estimate. Worked table:",
   JSON.stringify(WORKED_TABLE),
@@ -97,6 +100,8 @@ export type BoardRun = {
   attempts: unknown[];
   /** Spans the solver trimmed or re-read to fit an opening. */
   notes?: string[];
+  /** Sibling plan calls still running when this run returned; their cost is not in costUsd. */
+  inFlight?: number;
 };
 
 /** A completer may look at which call it is and how long it has. */
@@ -148,10 +153,12 @@ function snapshot(poses: Pose[]): BoardRun["snapshot"] {
  * Ask for a board plan, solve it, and check it. One repair, then the existing engine.
  * The whole prompt, including the judge, stays inside one time budget.
  */
-export async function planBoard(prompt: string, opts: { complete?: BoardCompleter; judge?: Judge; budgetUsd?: number; timeoutMs?: number; budgetMs?: number } = {}): Promise<BoardRun> {
+export async function planBoard(prompt: string, opts: { complete?: BoardCompleter; judge?: Judge; budgetUsd?: number; timeoutMs?: number; budgetMs?: number; parallel?: number } = {}): Promise<BoardRun> {
   if (process.env.YARD_BOARD_PLAN !== "1") return engineRun(prompt, "YARD_BOARD_PLAN is off");
   const complete: BoardCompleter = opts.complete ?? ((messages, call) => boardComplete(messages, call?.timeoutMs ?? opts.timeoutMs, call?.kind === "repair" ? { model: boardRepairModel(), effort: boardRepairEffort() } : { effort: boardPlanEffort() }));
   const judge = opts.judge ?? judgeBuild;
+  // An injected completer (the tests) answers one plan at a time unless it asks for more.
+  const width = Math.max(1, Math.min(3, Math.round(opts.parallel ?? (opts.complete ? 1 : boardPlanParallel()))));
   const cap = opts.budgetUsd ?? BUDGET_USD;
   const budgetMs = opts.budgetMs ?? boardBudgetMs();
   const timeoutMs = opts.timeoutMs ?? (Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || budgetMs);
@@ -192,6 +199,24 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
   let calls = 0;
   let failures: string[] = [];
   let replied = false;
+  let lastPlan = "";
+  // Plan calls still running when a sibling plan was served; their cost is not in costUsd.
+  let inFlight = 0;
+  type Checked = { stage: number; failures: string[]; text: string; solved?: Extract<ReturnType<typeof solveBoard>, { ok: true }>; compiled?: CompiledBoard };
+  /** How far a reply got: 0 not JSON, 1 schema, 2 solver, 3 rulebook, 4 passed. */
+  const check = (text: string): Checked => {
+    const json = parseModelJson(text);
+    if (!json) return { stage: 0, failures: ["the reply was not JSON"], text };
+    const normalized = normalizeBoardPlan(json);
+    const parsed = boardPlanSchema.safeParse(normalized);
+    if (!parsed.success) return { stage: 1, failures: schemaFaults(parsed.error.issues, normalized), text };
+    const solved = solveBoard(parsed.data);
+    if (!solved.ok) return { stage: 2, failures: solved.errors, text };
+    const compiled = compileBoard(solved.plan, solved.poses);
+    const gaps = checkBoard(solved.plan, solved.poses, compiled);
+    return gaps.length ? { stage: 3, failures: gaps, text } : { stage: 4, failures: [], text, solved, compiled };
+  };
+  const further = (a: Checked, b: Checked | null) => !b || a.stage > b.stage || (a.stage === b.stage && a.failures.length < b.failures.length);
   for (let attempt = 0; attempt <= BOARD_REPAIRS; attempt++) {
     if (costUsd(usage) >= cap) return finish("spend cap", usage, calls);
     // The plan came back and failed a check: the repair and the judge after it get at least the minimum slice.
@@ -199,33 +224,49 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
     if (left() < 15) return finish("timeout", usage, calls);
     const content = attempt === 0
       ? prompt
-      : [prompt, "The last plan failed. Return one corrected JSON plan.", ...failures.slice(0, 8).map((line) => `- ${line}`)].join("\n");
-    const reply = await ask([
-      { role: "system", content: SYSTEM },
-      { role: "user", content },
-    ], attempt === 0 ? "plan" : "repair");
-    calls += 1;
-    replied = reply.ok;
-    if (reply.ok) attempts.push(reply.text);
-    if (!reply.ok) {
-      if (attempt === BOARD_REPAIRS || left() < 15) return finish(reply.error, usage, calls);
-      failures = [reply.error];
+      : [
+        prompt,
+        "The last plan failed. Return one corrected JSON plan. Keep what worked and fix each failure below.",
+        ...failures.slice(0, 8).map((line) => `- ${line}`),
+        ...(lastPlan ? ["The plan that failed:", lastPlan.slice(0, 12000)] : []),
+      ].join("\n");
+    const messages = [
+      { role: "system" as const, content: SYSTEM },
+      { role: "user" as const, content },
+    ];
+    // Plans vary a lot from call to call, so the first plan is asked for more than once at the same time.
+    const count = attempt === 0 ? width : 1;
+    calls += count;
+    const running = new Map<number, Promise<{ index: number; reply: Completion }>>();
+    for (let index = 0; index < count; index++) running.set(index, ask(messages, attempt === 0 ? "plan" : "repair").then((reply) => ({ index, reply })));
+    let passed: Checked | null = null;
+    let best: Checked | null = null;
+    let error = "";
+    replied = false;
+    while (running.size && !passed) {
+      const { index, reply } = await Promise.race(running.values());
+      running.delete(index);
+      if (!reply.ok) { error = reply.error; continue; }
+      replied = true;
+      attempts.push(reply.text);
+      usage = addUsage(usage, reply.usage);
+      const checked = check(reply.text);
+      if (checked.stage === 4) passed = checked;
+      else if (further(checked, best)) best = checked;
+    }
+    inFlight += running.size;
+    for (const late of running.values()) void late.then(({ reply }) => { if (reply.ok) attempts.push(reply.text); });
+    if (!passed) {
+      if (!best) {
+        if (attempt === BOARD_REPAIRS || left() < 15) return finish(error || "the plan still failed", usage, calls);
+        failures = [error || "no reply"];
+        continue;
+      }
+      failures = best.failures;
+      lastPlan = best.stage > 0 ? JSON.stringify(parseModelJson(best.text)) : "";
       continue;
     }
-    usage = addUsage(usage, reply.usage);
-    const json = parseModelJson(reply.text);
-    if (!json) { failures = ["the reply was not JSON"]; continue; }
-    const normalized = normalizeBoardPlan(json);
-    const parsed = boardPlanSchema.safeParse(normalized);
-    if (!parsed.success) {
-      failures = schemaFaults(parsed.error.issues, normalized);
-      continue;
-    }
-    const solved = solveBoard(parsed.data);
-    if (!solved.ok) { failures = solved.errors; continue; }
-    const compiled = compileBoard(solved.plan, solved.poses);
-    failures = checkBoard(solved.plan, solved.poses, compiled);
-    if (failures.length) continue;
+    const { solved, compiled } = passed as Required<Checked>;
     if (left() < 15) return finish("timeout", usage, calls);
     const judgeStarted = Date.now();
     let verdict: { real: boolean; reason: string; usage?: TokenUsage };
@@ -238,7 +279,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
     calls += 1;
     usage = addUsage(usage, verdict.usage);
     if (!verdict.real || /timeout|aborted|abort/i.test(verdict.reason)) {
-      return finish(verdict.reason || "the judge declined", usage, calls);
+      return { ...finish(verdict.reason || "the judge declined", usage, calls), ...(inFlight ? { inFlight } : {}) };
     }
     // A sentence that claims something the plan does not have is dropped, not served.
     const unbacked = unbackedClaims(verdict.reason, solved.plan, compiled);
@@ -255,6 +296,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
       trace,
       attempts,
       ...(solved.notes?.length ? { notes: solved.notes } : {}),
+      ...(inFlight ? { inFlight } : {}),
     };
   }
   return finish(failures.join(" | ") || "the plan still failed", usage, calls);

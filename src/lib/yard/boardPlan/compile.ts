@@ -548,6 +548,47 @@ function centerOutsideFeet(poses: Pose[]): boolean {
   return com.x < x0 - margin || com.x > x1 + margin || com.z < z0 - margin || com.z > z1 + margin;
 }
 
+const WAY: Record<"x" | "y" | "z", [string, string]> = { x: ["to the right", "to the left"], y: ["up", "down"], z: ["forward", "back"] };
+
+/** Which of two parts a fix should move: the one placed from the other, else the one fewer parts are placed from, else the smaller. */
+function moverOf(plan: BoardPlan, a: Pose, b: Pose): { mover: Pose; anchor: Pose } {
+  const placedFrom = (part: string, host: string) => plan.relations.some((relation) => relation.part === part && (("host" in relation && relation.host === host) || ("a" in relation && (relation.a === host || relation.b === host))));
+  if (placedFrom(a.id, b.id) !== placedFrom(b.id, a.id)) return placedFrom(a.id, b.id) ? { mover: a, anchor: b } : { mover: b, anchor: a };
+  const hosting = (id: string) => plan.relations.filter((relation) => ("host" in relation && relation.host === id) || ("a" in relation && (relation.a === id || relation.b === id))).length;
+  if (hosting(a.id) !== hosting(b.id)) return hosting(a.id) > hosting(b.id) ? { mover: b, anchor: a } : { mover: a, anchor: b };
+  const volume = (pose: Pose) => pose.size.width * pose.size.height * pose.size.depth;
+  return volume(a) <= volume(b) ? { mover: a, anchor: b } : { mover: b, anchor: a };
+}
+
+const midOf = (pose: Pose, axis: "x" | "y" | "z") => (pose.bounds.min[axis] + pose.bounds.max[axis]) / 2;
+
+/** The axis two overlapping parts share least, and how far the mover goes along it, away from the anchor, to clear it. */
+function clearMove(mover: Pose, anchor: Pose): { axis: "x" | "y" | "z"; depth: number; dir: string } | null {
+  let best: { axis: "x" | "y" | "z"; depth: number; dir: string } | null = null;
+  for (const axis of ["x", "y", "z"] as const) {
+    const overlap = Math.min(mover.bounds.max[axis], anchor.bounds.max[axis]) - Math.max(mover.bounds.min[axis], anchor.bounds.min[axis]);
+    if (overlap <= 0) continue;
+    // Out through the nearer face of the anchor.
+    const up = anchor.bounds.max[axis] - mover.bounds.min[axis];
+    const down = mover.bounds.max[axis] - anchor.bounds.min[axis];
+    const depth = Math.min(up, down);
+    if (best && depth >= best.depth) continue;
+    best = { axis, depth, dir: up <= down ? WAY[axis][0] : WAY[axis][1] };
+  }
+  return best;
+}
+
+/** The axis two joined parts are furthest apart on, and how far the mover goes toward the anchor to meet it. */
+function meetMove(mover: Pose, anchor: Pose): { axis: "x" | "y" | "z"; gap: number; dir: string } | null {
+  let best: { axis: "x" | "y" | "z"; gap: number; dir: string } | null = null;
+  for (const axis of ["x", "y", "z"] as const) {
+    const gap = Math.max(anchor.bounds.min[axis] - mover.bounds.max[axis], mover.bounds.min[axis] - anchor.bounds.max[axis]);
+    if (gap <= 1 / 16 || (best && gap <= best.gap)) continue;
+    best = { axis, gap, dir: midOf(anchor, axis) >= midOf(mover, axis) ? WAY[axis][0] : WAY[axis][1] };
+  }
+  return best;
+}
+
 function joined(plan: BoardPlan, a: string, b: string): boolean {
   return plan.joints.some((joint) => (joint.a === a && joint.b === b) || (joint.a === b && joint.b === a));
 }
@@ -586,15 +627,17 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       if (joint && miterCornerOnly(a, b) && depth <= miterWedge(a, b) + 0.05) continue;
       if (!joint) {
         const hit = overlapAxis(a, b);
-        const mover = a.size.width * a.size.height * a.size.depth <= b.size.width * b.size.height * b.size.depth ? a : b;
-        gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. Move ${tag(mover)} ${hit.dir} ${hit.depth.toFixed(2)} in so it sits clear, or add a joint`);
+        const { mover, anchor } = moverOf(plan, a, b);
+        const out = clearMove(mover, anchor) ?? { axis: hit.axis, depth: hit.depth, dir: hit.dir };
+        gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. Move ${tag(mover)} ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} so it sits clear of ${tag(anchor)}, or add a joint`);
         continue;
       }
       const allowance = JOINT_ALLOWANCE[joint.kind] ?? 0.25;
       if (depth <= allowance + 0.05) continue;
-      const host = (a.bounds.max.y - a.bounds.min.y) >= (b.bounds.max.y - b.bounds.min.y) ? a : b;
-      const other = host === a ? b : a;
-      gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}, deeper than the ${allowance.toFixed(2)} in ${joint.kind} allowance`);
+      const { mover: other, anchor: host } = moverOf(plan, a, b);
+      const out = clearMove(other, host);
+      const fix = out ? `. Move ${tag(other)} ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} so it sits against ${tag(host)} instead of inside it` : "";
+      gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}, deeper than the ${allowance.toFixed(2)} in ${joint.kind} allowance${fix}`);
     }
   }
   const parent = new Map(poses.map((pose) => [pose.id, pose.id]));
@@ -682,6 +725,33 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       }
     }
   }
+  // A lid, top or seat sits over the body that carries it: past a quarter of the body on a side it is misplaced or the body is too small.
+  const capWord = /\b(?:lid|top|tabletop|countertop|seat|cover)\b/;
+  const notCap = /\b(?:rail|stretcher|apron|plate|cleat|trim|frame|molding|moulding|shelf|step|slat|support|brace|band|edge|cap)\b/;
+  for (const pose of poses) {
+    const part = plan.parts.find((item) => item.id === pose.id);
+    if (!part || part.stock.kind === "hardware" || !capWord.test(words(part)) || notCap.test(words(part))) continue;
+    const body = poses.filter((other) => other.id !== pose.id && !hardware(other.id) && find(other.id) === find(pose.id) && other.bounds.min.y < pose.bounds.min.y - 0.1);
+    if (!body.length) continue;
+    for (const axis of ["x", "z"] as const) {
+      const b0 = Math.min(...body.map((other) => other.bounds.min[axis]));
+      const b1 = Math.max(...body.map((other) => other.bounds.max[axis]));
+      const extent = b1 - b0;
+      if (extent < 1) continue;
+      const low = b0 - pose.bounds.min[axis];
+      const high = pose.bounds.max[axis] - b1;
+      const worst = Math.max(low, high);
+      if (worst <= Math.max(1, extent * 0.25)) continue;
+      const shift = (b0 + b1) / 2 - midOf(pose, axis);
+      const side = low >= high ? WAY[axis][1] : WAY[axis][0];
+      const size = pose.bounds.max[axis] - pose.bounds.min[axis];
+      const fix = Math.abs(shift) >= 0.25
+        ? `Move ${part.name} ${shift > 0 ? WAY[axis][0] : WAY[axis][1]} ${Math.abs(shift).toFixed(2)} in along ${axis} to center it over the body (center it on the whole group of supports, not one)`
+        : `Make ${part.name} at most ${(extent * 1.5).toFixed(2)} in along ${axis} or space the supports wider; it is ${size.toFixed(2)} in`;
+      gaps.push(`${part.name} overhangs the body below it by ${worst.toFixed(2)} in ${side} along ${axis}, more than a quarter of the ${extent.toFixed(2)} in body. ${fix}`);
+      break;
+    }
+  }
   for (const feature of plan.features) {
     if (!/\bhing(?:e|ed)\b/i.test(feature.phrase)) continue;
     const swing = plan.joints.some((joint) => joint.kind === "hinge") || plan.parts.some((part) => part.stock.kind === "hardware" && /hinge/i.test(words(part)));
@@ -695,7 +765,10 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const gap = orientedGap(a, b);
     if (gap > 1 / 16) {
       const way = gapWay(a, b);
-      gaps.push(`${a.name} and ${b.name} are joined but they do not touch: ${gap.toFixed(2)} in ${way.dir} along ${way.axis}`);
+      const { mover, anchor } = moverOf(plan, a, b);
+      const meet = meetMove(mover, anchor);
+      const fix = meet ? `. Move ${mover.name} ${meet.dir} ${meet.gap.toFixed(2)} in along ${meet.axis} so it meets ${anchor.name}` : "";
+      gaps.push(`${a.name} and ${b.name} are joined but they do not touch: ${gap.toFixed(2)} in ${way.dir} along ${way.axis}${fix}`);
     }
   }
   for (const pose of poses) {

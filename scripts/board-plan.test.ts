@@ -1636,3 +1636,169 @@ describe("board plan round 7: root fixes from the dev6 live run", () => {
     assert.match(system, /wall-hung back or board stands upright/);
   });
 });
+
+describe("board plan round 8: group centering, overhang, actionable messages, two first plans", () => {
+  const gapsOf = (input: BoardPlan) => {
+    const solved = solveBoard(input);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return { gaps: [] as string[], compiled: undefined as never, solved };
+    const compiled = compileBoard(solved.plan, solved.poses);
+    return { gaps: checkBoard(solved.plan, solved.poses, compiled), compiled, solved };
+  };
+  const leg = (id: string, name: string) => ({ id, name, role: "leg", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length: 18, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 3 } } });
+  const stool = (joinAll: boolean) => plan({
+    name: "Stool",
+    parts: [
+      leg("leg1", "Leg 1"), leg("leg2", "Leg 2"), leg("leg3", "Leg 3"), leg("leg4", "Leg 4"),
+      { id: "seat", name: "Seat", role: "seat", along: "x", orient: "flat", stock: { kind: "sheet", species: "pine", nominal: "3/4 plywood", actual: { thick: 0.75, face: 14 }, length: 14, price: { source: "estimate", usd: 20 } } },
+    ],
+    relations: [
+      { kind: "offset", part: "leg2", host: "leg1", axis: "x", inches: 12.5 },
+      { kind: "offset", part: "leg3", host: "leg1", axis: "z", inches: 12.5 },
+      { kind: "offset", part: "leg4", host: "leg2", axis: "z", inches: 12.5 },
+      { kind: "on-top-of", part: "seat", host: "leg1" },
+      { kind: "centered", part: "seat", host: "leg1", axis: "x" },
+      { kind: "centered", part: "seat", host: "leg1", axis: "z" },
+    ],
+    // Without joinAll the seat names one leg, and the legs are tied to each other (as stretchers would) so they are one body.
+    joints: joinAll
+      ? ["leg1", "leg2", "leg3", "leg4"].map((id) => ({ a: "seat", b: id, kind: "screw" as const }))
+      : [{ a: "seat", b: "leg1", kind: "screw" as const }, { a: "leg1", b: "leg2", kind: "screw" as const }, { a: "leg1", b: "leg3", kind: "screw" as const }, { a: "leg2", b: "leg4", kind: "screw" as const }],
+  });
+  const mid = (pose: { bounds: { min: Record<string, number>; max: Record<string, number> } }, axis: "x" | "z") => (pose.bounds.min[axis] + pose.bounds.max[axis]) / 2;
+  const box = (poses: { id: string; bounds: { min: Record<string, number>; max: Record<string, number> } }[], ids: string[], axis: "x" | "z") => {
+    const own = poses.filter((pose) => ids.includes(pose.id));
+    return (Math.min(...own.map((pose) => pose.bounds.min[axis])) + Math.max(...own.map((pose) => pose.bounds.max[axis]))) / 2;
+  };
+
+  it("centers a seat over all the legs it is joined to, not the one leg it names", () => {
+    const out = gapsOf(stool(true));
+    assert.equal(out.solved.ok, true);
+    if (!out.solved.ok) return;
+    const seat = out.solved.poses.find((pose) => pose.id === "seat")!;
+    for (const axis of ["x", "z"] as const) assert.ok(Math.abs(mid(seat, axis) - box(out.solved.poses, ["leg1", "leg2", "leg3", "leg4"], axis)) < 0.05, axis + " " + mid(seat, axis));
+    assert.deepEqual(out.gaps.filter((gap) => /do not touch|overhangs/.test(gap)), []);
+  });
+
+  const chest = () => {
+    const wall = (id: string, name: string, along: "x" | "z", length: number) => ({ id, name, role: "side", along, orient: "on-edge" as const, stock: { kind: "sheet" as const, species: "pine", nominal: "3/4 plywood", actual: { thick: 0.75, face: 18 }, length, price: { source: "estimate" as const, usd: 20 } } });
+    return plan({
+      name: "Blanket chest",
+      parts: [
+        wall("left", "Left side", "z", 16), wall("right", "Right side", "z", 16), wall("back", "Back", "x", 34.5), wall("front", "Front", "x", 34.5),
+        { id: "lid", name: "Lid", role: "lid", along: "x", orient: "flat", stock: { kind: "sheet", species: "pine", nominal: "3/4 plywood", actual: { thick: 0.75, face: 16 }, length: 36, price: { source: "estimate", usd: 20 } } },
+      ],
+      relations: [
+        { kind: "offset", part: "right", host: "left", axis: "x", inches: 35.25 },
+        { kind: "offset", part: "back", host: "left", axis: "x", inches: 0.75 },
+        { kind: "offset", part: "front", host: "left", axis: "x", inches: 0.75 },
+        { kind: "offset", part: "front", host: "left", axis: "z", inches: 15.25 },
+        { kind: "on-top-of", part: "lid", host: "left" },
+        { kind: "centered", part: "lid", host: "left", axis: "x" },
+        { kind: "centered", part: "lid", host: "left", axis: "z" },
+      ],
+      joints: [
+        { a: "back", b: "left", kind: "screw" }, { a: "back", b: "right", kind: "screw" }, { a: "front", b: "left", kind: "screw" }, { a: "front", b: "right", kind: "screw" },
+        { a: "lid", b: "back", kind: "hinge" },
+      ],
+    });
+  };
+
+  it("centers a lid over the chest body through the walls joined to its supports", () => {
+    const out = gapsOf(chest());
+    assert.equal(out.solved.ok, true);
+    if (!out.solved.ok) return;
+    const lid = out.solved.poses.find((pose) => pose.id === "lid")!;
+    for (const axis of ["x", "z"] as const) assert.ok(Math.abs(mid(lid, axis) - box(out.solved.poses, ["left", "right", "back", "front"], axis)) < 0.05, axis + " " + mid(lid, axis));
+    assert.deepEqual(out.gaps.filter((gap) => /overhangs/.test(gap)), []);
+  });
+
+  it("leaves a top centered on its one support where it is", () => {
+    const candle = plan({
+      name: "Candle holder",
+      parts: [
+        { id: "base", name: "Base", role: "base", along: "x", orient: "flat", stock: { ...pineBoard, length: 6, nominal: "1x6", actual: { thick: 0.75, face: 5.5 } } },
+        { id: "stem", name: "Stem", role: "stem", along: "y", orient: "upright", stock: { ...pineBoard, length: 8, nominal: "2x2", actual: { thick: 1.5, face: 1.5 } } },
+        { id: "top", name: "Top", role: "top", along: "x", orient: "flat", stock: { ...pineBoard, length: 4, nominal: "1x4", actual: { thick: 0.75, face: 3.5 } } },
+      ],
+      relations: [
+        { kind: "on-top-of", part: "stem", host: "base" }, { kind: "centered", part: "stem", host: "base", axis: "x" }, { kind: "centered", part: "stem", host: "base", axis: "z" },
+        { kind: "on-top-of", part: "top", host: "stem" }, { kind: "centered", part: "top", host: "stem", axis: "x" }, { kind: "centered", part: "top", host: "stem", axis: "z" },
+      ],
+      joints: [{ a: "stem", b: "base", kind: "screw" }, { a: "top", b: "stem", kind: "screw" }],
+    });
+    const out = gapsOf(candle);
+    assert.equal(out.solved.ok, true);
+    if (!out.solved.ok) return;
+    const top = out.solved.poses.find((pose) => pose.id === "top")!;
+    const stem = out.solved.poses.find((pose) => pose.id === "stem")!;
+    assert.ok(Math.abs(mid(top, "x") - mid(stem, "x")) < 0.01);
+    assert.deepEqual(out.gaps.filter((gap) => /overhangs/.test(gap)), []);
+  });
+
+  it("sends back a seat that hangs off the legs and says how far to move it", () => {
+    const out = gapsOf(stool(false));
+    const hang = out.gaps.find((gap) => /Seat overhangs the body below it/.test(gap));
+    assert.ok(hang, out.gaps.join(" | "));
+    assert.match(hang!, /Move Seat (to the right|forward) \d+\.\d\d in along [xz] to center it over the body/);
+  });
+
+  it("says which part to move, which way and how far for a gap or a joint that sinks in", () => {
+    const pair = (inches: number, kind: "screw" | "glue") => plan({
+      parts: [leg("post", "Post"), { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: { ...pineBoard, length: 10 } }],
+      relations: [{ kind: "offset", part: "rail", host: "post", axis: "x", inches }],
+      joints: [{ a: "rail", b: "post", kind }],
+    });
+    const apart = gapsOf(pair(6, "screw")).gaps.find((gap) => /do not touch/.test(gap));
+    assert.ok(apart);
+    assert.match(apart!, /\. Move Rail to the left \d+\.\d\d in along x so it meets Post$/);
+    const sunk = gapsOf(pair(0.5, "glue")).gaps.find((gap) => /embeds/.test(gap));
+    assert.ok(sunk);
+    assert.match(sunk!, /^overlap: Rail embeds .* allowance\. Move Rail (to the right|to the left|up|down|forward|back) \d+\.\d\d in along [xyz] so it sits against Post instead of inside it$/);
+  });
+
+  it("asks for two first plans at once and serves the first that passes, else repairs the one that got further", async () => {
+    const good = stool(true);
+    const bad = { ...good, relations: good.relations.filter((relation) => relation.kind !== "centered" || relation.axis !== "z"), joints: [...good.joints, { a: "leg1", b: "leg4", kind: "screw" as const }] };
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    try {
+      let n = 0;
+      const served = await planBoard("stool", {
+        budgetMs: 10_000,
+        parallel: 2,
+        complete: (_messages, call) => { const mine = n++; return new Promise((resolve) => setTimeout(() => resolve({ ok: true, text: mine === 0 ? "not json" : JSON.stringify(good) }), mine === 0 ? 5 : 40)); },
+        judge: async () => ({ real: true, reason: "A stool." }),
+      });
+      assert.equal(served.served, "board", served.reason);
+      assert.deepEqual(served.trace.map((call) => call.kind), ["plan", "plan", "judge"]);
+      const seen: string[] = [];
+      let m = 0;
+      await planBoard("stool", {
+        budgetMs: 10_000,
+        parallel: 2,
+        complete: async (messages, call) => {
+          if (call?.kind === "repair") { seen.push(messages[1].content); return { ok: false, error: "stop" }; }
+          return { ok: true, text: m++ === 0 ? "not json" : JSON.stringify(bad) };
+        },
+        judge: async () => ({ real: true, reason: "A stool." }),
+      });
+      assert.equal(seen.length, 1);
+      assert.doesNotMatch(seen[0], /not JSON/);
+      assert.match(seen[0], /The plan that failed:/);
+    } finally {
+      if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+      else process.env.YARD_BOARD_PLAN = previous;
+    }
+  });
+
+  it("tells the model to center a seat, lid or top on the whole group", async () => {
+    let system = "";
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    await planBoard("stool", { budgetMs: 2_000, complete: async (messages) => { system = messages[0].content; return { ok: false, error: "stop" }; } });
+    if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+    else process.env.YARD_BOARD_PLAN = previous;
+    assert.match(system, /Center a seat, lid or top on the whole group/);
+  });
+});
