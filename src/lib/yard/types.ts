@@ -61,6 +61,11 @@ export type CatalogItem = {
   unitsPerPack?: number;
   unitCostUsd?: number;
   aliases?: string[];
+  /**
+   * Stock the parts-spec planner may buy. The engine's sheet picker and catalog
+   * search skip it, so a flag-off build never selects it.
+   */
+  aiSpecOnly?: boolean;
   tags?: string[];
   preferredJoins?: JoinMethod[];
   canCut?: boolean;
@@ -156,6 +161,13 @@ export type Panel = {
   materialId: string;
   /** Yaw in radians — table legs/aprons rotate about Y. */
   yaw?: number;
+  /**
+   * One extra turn about the foot, in degrees. Engine panels leave this unset and keep using yaw.
+   * y is up, x is width, z is depth.
+   */
+  rotation?: { axis: "x" | "y" | "z"; degrees: number };
+  /** Further tilts about the same foot, in the order written. Engine panels leave this unset. */
+  rotations?: { axis: "x" | "y" | "z"; degrees: number }[];
   /** A round rod from a to b (inches, from the box's min corner), drawn inside its bounding box: a leaning tipi pole. */
   strut?: { a: [number, number, number]; b: [number, number, number]; r: number };
   /** Curved form drawn in the part's box: a dome (half sphere, base down) or an open cone (tipi cover). */
@@ -188,6 +200,8 @@ export type Panel = {
   };
   /** Plain-shop cut note for this piece (angle, legs, heights) — lands on the cut list. */
   cutNote?: string;
+  /** Board-plan taper along the length. Engine panels leave this unset. */
+  taper?: { from: number; to: number };
   /**
    * The drawer this part belongs to (hollowDrawers): every part of one drawer (front, two sides, back, bottom) carries
    * the same id, so the bench slides them out together and a See-inside view can group them.

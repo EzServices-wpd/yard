@@ -1,0 +1,200 @@
+{
+  "prompt": "adirondack chair with an angled back",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "21 pieces of 2×6 (8 ft) · 1/2-day · ~$106",
+  "cuts": [
+    {
+      "name": "Leg",
+      "qty": 2,
+      "lengthIn": 36,
+      "widthIn": 5.5,
+      "thicknessIn": 1.5,
+      "material": "2×6 (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Back",
+      "qty": 2,
+      "lengthIn": 22,
+      "widthIn": 3.5,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Rail",
+      "qty": 1,
+      "lengthIn": 22,
+      "widthIn": 5.5,
+      "thicknessIn": 1.5,
+      "material": "2×6 (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Seat",
+      "qty": 2,
+      "lengthIn": 22,
+      "widthIn": 3.5,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Arm",
+      "qty": 2,
+      "lengthIn": 20,
+      "widthIn": 5.5,
+      "thicknessIn": 0.75,
+      "material": "1×6 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Rail",
+      "qty": 2,
+      "lengthIn": 20,
+      "widthIn": 5.5,
+      "thicknessIn": 1.5,
+      "material": "2×6 (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Seat",
+      "qty": 5,
+      "lengthIn": 20,
+      "widthIn": 3.5,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Back",
+      "qty": 3,
+      "lengthIn": 19.75,
+      "widthIn": 3.5,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Leg",
+      "qty": 2,
+      "lengthIn": 16.25,
+      "widthIn": 5.5,
+      "thicknessIn": 1.5,
+      "material": "2×6 (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "2×6 (8 ft)",
+      "qty": 2,
+      "cost": 17.5,
+      "catalogId": "lumber-2x6-8",
+      "notes": "7 pieces · Cut to: 36\", 22\", 20\", 16 1/4\" · from 2 whole sticks"
+    },
+    {
+      "name": "1×4 Board (8 ft)",
+      "qty": 3,
+      "cost": 12,
+      "catalogId": "lumber-1x4-8",
+      "notes": "12 pieces · Cut to: 22\", 20\", 19 3/4\" · from 3 whole boards"
+    },
+    {
+      "name": "1×6 Board (8 ft)",
+      "qty": 1,
+      "cost": 14.68,
+      "catalogId": "lumber-1x6-8",
+      "notes": "2 pieces · Cut to: 20\" · from 1 whole board"
+    },
+    {
+      "name": "#8 × 2-1/2\" exterior-coated or stainless wood screws",
+      "qty": 2,
+      "cost": 25.98,
+      "catalogId": "outdoor-screws",
+      "notes": "78 screws from the model's joints: 78 for 39 frame joints. Exterior-coated or stainless so they stay bright in the rain and leave no rust streaks."
+    },
+    {
+      "name": "Titebond III Ultimate wood glue (waterproof, exterior)",
+      "qty": 1,
+      "cost": 8.97,
+      "catalogId": "outdoor-glue",
+      "notes": "Waterproof exterior glue for every joint on an outdoor build."
+    },
+    {
+      "name": "Exterior finish — spar urethane or exterior oil, 1 quart (also seals the end grain)",
+      "qty": 1,
+      "cost": 18.98,
+      "catalogId": "outdoor-finish",
+      "notes": "Three coats on every face. Flood the bottom edges where it meets the ground and every other cut end until they stop soaking it in."
+    },
+    {
+      "name": "Outdoor furniture glides (nylon, nail-in)",
+      "qty": 1,
+      "cost": 7.99,
+      "catalogId": "outdoor-glides",
+      "notes": "One under each foot (4) so the end grain sits off wet ground."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Read this Adirondack Chair Angled Back before you cut",
+      "description": "21 pieces: 12 of 1×4 Board (8 ft), 7 of 2×6 (8 ft), 2 of 1×6 Board (8 ft). 21 marked cuts (2 × 36\", 5 × 22\", 9 × 20\", 3 × 19 13/16\", 2 × 16 5/16\"). Every piece is cut to its mark. Envelope about 25 7/8\" × 23 7/8\" × 37 7/8\". Adirondack chair — outdoor seat. No material typed, so this builds from 2×4 lumber at full size, the way people use it. Type popsicle sticks to build a small one."
+    },
+    {
+      "step": 2,
+      "title": "Lay out the footprint on the bench",
+      "description": "Tape a rectangle 25 7/8\" × 23 7/8\" on the bench. Mark centerlines both ways."
+    },
+    {
+      "step": 3,
+      "title": "Cut the 2×6 (8 ft) and 1×4 Board (8 ft) and 1×6 Board (8 ft)",
+      "description": "From the 2×6 (8 ft): 2 Leg 36 × 5 1/2 × 1 1/2\". 1 Rail 22 × 5 1/2 × 1 1/2\". 2 Rail 20 × 5 1/2 × 1 1/2\". 2 Leg 16 1/4 × 5 1/2 × 1 1/2\". From the 1×4 Board (8 ft): 2 Back 22 × 3 1/2 × 3/4\". 2 Seat 22 × 3 1/2 × 3/4\". 5 Seat 20 × 3 1/2 × 3/4\". 3 Back 19 3/4 × 3 1/2 × 3/4\". From the 1×6 Board (8 ft): 2 Arm 20 × 5 1/2 × 3/4\". Hand saw or circular saw. Square every cut. Predrill near the ends — boards split. Mark A, B, C on the first of each size, then batch the rest."
+    },
+    {
+      "step": 4,
+      "title": "Stand the legs — two sides first — 4 legs",
+      "description": "4 legs. Finish nails or brads, plus glue. Predrill near the ends so the board does not split. Dry-fit the joint, then join. Each side is a front leg, a back leg, and a side rail. Where: The 4 legs stand plumb, 36\" tall, centers 22\" apart one way and 20\" the other — measure the diagonals equal."
+    },
+    {
+      "step": 5,
+      "title": "Build the seat — 7 seats",
+      "description": "7 seats. Finish nails or brads, plus glue. Predrill near the ends so the board does not split. Dry-fit the joint, then join. Seat rails and slats you sit on — not a ring or open box. Set the 7 seats on the 4 legs. Fasten it with #8 x 2 1/2\" exterior screws, the same screws on the Buy list. Where: All 7 seats lie 16 3/16\" up from the floor (center line) — level with the tops of the legs. 78 screws where the parts meet: 78 for 39 frame joints. Exterior-coated or stainless so they stay bright in the rain and leave no rust streaks."
+    },
+    {
+      "step": 6,
+      "title": "Set the arms — 2 arms",
+      "description": "2 arms. Finish nails or brads, plus glue. Predrill near the ends so the board does not split. Dry-fit the joint, then join. Arms rest on the front legs and meet the back. Fasten the 2 arms to the parts it meets with #8 x 2 1/2\" exterior screws, the same screws on the Buy list. Where: All 2 arms lie 20 9/16\" up from the floor (center line)."
+    },
+    {
+      "step": 7,
+      "title": "Build the backrest — 5 backs",
+      "description": "5 backs. Finish nails or brads, plus glue. Predrill near the ends so the board does not split. Dry-fit the joint, then join. Back rails and slats between the back legs. Where: The backs lie at 27 1/16\" and 36\" up from the floor (center lines). The 3 backs stand plumb, 19 13/16\" tall."
+    },
+    {
+      "step": 8,
+      "title": "Seat rails, slats, and stretchers — 3 rails",
+      "description": "3 rails. Finish nails or brads, plus glue. Predrill near the ends so the board does not split. Dry-fit the joint, then join. Aprons keep the legs from walking apart. Where: All 3 rails lie 5\" up from the floor (center line)."
+    },
+    {
+      "step": 9,
+      "title": "Sit on it",
+      "description": "Sit on the seat. It should feel solid, not springy. If a rail rocks, re-join that joint before you finish."
+    },
+    {
+      "step": 10,
+      "title": "Seal it for outdoors — finish, end grain and feet",
+      "description": "Sand to 180 grit and wipe off the dust. Seal the end grain first: brush finish onto the bottom edges where it meets the ground and every other cut end, let it soak in, and add coats until the end grain stops drinking — end grain wicks water up into the wood. Then brush three coats of exterior finish (spar urethane or exterior oil) on every face, inside and out, with a light sand between coats. When the finish is dry, tap a nylon glide into each of the 4 feet so the sealed end grain sits off wet ground."
+    },
+    {
+      "step": 11,
+      "title": "Check plumb and square",
+      "description": "Stand it up. Sight the long edges. If something racks, find the soft joint and re-join."
+    }
+  ],
+  "snapshot": null
+}

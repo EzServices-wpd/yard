@@ -13,6 +13,7 @@ import { BENCH_INK, SHOP_GROUND, STEP_GLOW, plyCount, shopLook } from "@/compone
 import { panelRenderLook } from "@/lib/yard/partStock";
 import { isBoughtHardwareName } from "@/lib/yard/boughtHardware";
 import { doorHingeLayout } from "@/lib/yard/hingedLeaf";
+import { boardTurnPivot } from "@/lib/yard/geometry";
 import {
   BarPull,
   CoatHook,
@@ -26,6 +27,32 @@ import { useShopDrawingOn } from "@/components/workspace/shop-drawing";
 
 export { StickCloud } from "@/components/workspace/stickCloudCraft";
 export { CarcaseJoins } from "@/components/workspace/carcaseJoins";
+
+/** A board-plan taper: `from` across the width at the foot, `to` at the top. The depth stays constant. */
+function taperedBox(w: number, h: number, d: number, from: number, to: number) {
+  const geo = new THREE.BufferGeometry();
+  const y0 = -h / 2;
+  const y1 = h / 2;
+  const z0 = -d / 2;
+  const z1 = d / 2;
+  const foot = Math.min(from, w);
+  const head = Math.min(to, w);
+  const positions = new Float32Array([
+    -foot / 2, y0, z0, foot / 2, y0, z0, foot / 2, y0, z1, -foot / 2, y0, z1,
+    -head / 2, y1, z0, head / 2, y1, z0, head / 2, y1, z1, -head / 2, y1, z1,
+  ]);
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+  ]);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 export function PanelMesh({
   panel,
@@ -106,6 +133,20 @@ export function PanelMesh({
   // panel.yaw is Three.js Y-up radians (see tableFitted / panelWorldCorners).
   let groupRot: [number, number, number] = [0, yaw, 0];
   let meshPos: [number, number, number] = [0, 0, 0];
+  const turns = panel.rotations?.filter((turn) => Math.abs(turn.degrees) > 0.05)
+    ?? (panel.rotation && Math.abs(panel.rotation.degrees) > 0.05 ? [panel.rotation] : []);
+  if (turns.length) {
+    const pivot = boardTurnPivot(panel.size, turns[0]);
+    const q = new THREE.Quaternion();
+    for (const turn of turns) {
+      const vector = turn.axis === "x" ? new THREE.Vector3(1, 0, 0) : turn.axis === "y" ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(vector, (turn.degrees * Math.PI) / 180));
+    }
+    const euler = new THREE.Euler().setFromQuaternion(q, "XYZ");
+    groupPos = [(panel.position.x + pivot.x) * explode, panel.position.y + pivot.y, (panel.position.z + pivot.z) * explode];
+    groupRot = [euler.x, euler.y, euler.z];
+    meshPos = [w / 2 - pivot.x, h / 2 - pivot.y, d / 2 - pivot.z];
+  }
 
   if (leaf && open) {
     const left = leaf.hinge === "left";
@@ -241,6 +282,7 @@ export function PanelMesh({
     geo.computeVertexNormals();
     return geo;
   }, [panel.outline, panel.form, panel.strut, poly, w, h, d]);
+  const taperGeo = useMemo(() => (panel.taper ? taperedBox(w, h, d, panel.taper.from, panel.taper.to) : null), [panel.taper, w, h, d]);
   const topRadius = Math.min(w, d) / 2;
   const shadows = !!useShadows;
   // See inside: the staged explode moves these two groups (transform only, explode-driver.tsx).
@@ -286,6 +328,8 @@ export function PanelMesh({
         >
           {outlineGeo ? (
             <primitive object={outlineGeo} attach="geometry" />
+          ) : taperGeo ? (
+            <primitive object={taperGeo} attach="geometry" />
           ) : isRoundTop ? (
             <cylinderGeometry args={[topRadius, topRadius, h, 64]} />
           ) : (

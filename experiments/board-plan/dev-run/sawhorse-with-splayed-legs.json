@@ -1,0 +1,114 @@
+{
+  "prompt": "sawhorse with splayed legs",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "8 pieces · 5 sizes · 1/2-day · ~$21.32",
+  "cuts": [
+    {
+      "name": "Top beam inner",
+      "qty": 1,
+      "lengthIn": 36,
+      "widthIn": 3.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Top beam outer",
+      "qty": 1,
+      "lengthIn": 36,
+      "widthIn": 3.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "-frame leg",
+      "qty": 4,
+      "lengthIn": 30,
+      "widthIn": 3.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": "Cut 28 1/2\" long with both ends at 68° — level on the ground, tight under the beam."
+    },
+    {
+      "name": "A-frame 1 cross brace",
+      "qty": 1,
+      "lengthIn": 12.625,
+      "widthIn": 3.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "A-frame 2 cross brace",
+      "qty": 1,
+      "lengthIn": 12.625,
+      "widthIn": 3.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "2×4 Stud (8 ft)",
+      "qty": 3,
+      "cost": 11.850000000000001,
+      "catalogId": "lumber-2x4-8",
+      "notes": "3 × 8 ft 2×4 Stud (8 ft) for the 8 main box parts."
+    },
+    {
+      "name": "#8 x 2-1/2\" wood screws",
+      "qty": 1,
+      "cost": 9.47,
+      "catalogId": "screws-8",
+      "notes": "18 screws from the model's joints: 8 for 4 butt joints, 10 for 5 face glue-ups."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Sawhorse. Unit 21\" wide × 36\" deep × 30\" high. Freestanding rectangle. Mark the footprint on the floor. Check it is square. 8 parts on this list. Assumed 21\" wide — type a width to lock it. Assumed 30\" tall — type a height to lock it. Assumed 36\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 2×4 Stud (8 ft)",
+      "description": "Hand saw or circular saw. Square every cut. Predrill near the ends — boards split. 1 Top beam inner 36 × 3 1/2 × 1 1/2\". 1 Top beam outer 36 × 3 1/2 × 1 1/2\". 4 -frame leg 30 × 3 1/2 × 1 1/2\". 1 A-frame 1 cross brace 12 5/8 × 3 1/2 × 1 1/2\". 1 A-frame 2 cross brace 12 5/8 × 3 1/2 × 1 1/2\". 1 Top beam inner 36 × 3 1/2 × 1 1/2\". 4 -frame legs 30 × 3 1/2 × 1 1/2\". Label every piece on the waste face before you move the stack."
+    },
+    {
+      "step": 3,
+      "title": "Stand the legs",
+      "description": "Stand the 4 legs. A-frame 1 leg left — 30 × 3 1/2 × 1 1/2\"; A-frame 1 leg right — 30 × 3 1/2 × 1 1/2\"; A-frame 2 leg left — 30 × 3 1/2 × 1 1/2\"; A-frame 2 leg right — 30 × 3 1/2 × 1 1/2\". The parts they carry follow, each on the parts under it."
+    },
+    {
+      "step": 4,
+      "title": "Fasten the A-frame 2 cross brace",
+      "description": "Fasten the A-frame 2 cross brace to both -frame legs with #8 x 2 1/2\" screws, the same screws on the Buy list. Where: Top edge of A-frame 2 cross brace sits 14 1/8\" up from the floor. Drive 4 × #8 × 2 1/2\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 5,
+      "title": "Fasten the A-frame 1 cross brace",
+      "description": "Fasten the A-frame 1 cross brace to both -frame legs with #8 x 2 1/2\" screws, the same screws on the Buy list. Where: Top edge of A-frame 1 cross brace sits 14 1/8\" up from the floor. Drive 4 × #8 × 2 1/2\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 6,
+      "title": "Set the Top beam inner",
+      "description": "Set the Top beam inner on both -frame legs. Fasten it with #8 x 2 1/2\" screws, the same screws on the Buy list. Where: Top edge of Top beam inner sits 30\" up from the floor. Drive 4 × #8 × 2 1/2\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 7,
+      "title": "Set the Top beam outer",
+      "description": "Set the Top beam outer on both -frame legs. Fasten it with #8 x 2 1/2\" screws, the same screws on the Buy list. Where: Top edge of Top beam outer sits 30\" up from the floor. Drive 6 × #8 × 2 1/2\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 18 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 8,
+      "title": "Level it",
+      "description": "Level the unit. Check both diagonals match so the frame stays square. If it sits on a floor that is out, shim the feet, keeping the main box square."
+    }
+  ],
+  "snapshot": null
+}

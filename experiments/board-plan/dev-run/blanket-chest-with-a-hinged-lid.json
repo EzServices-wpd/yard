@@ -1,0 +1,135 @@
+{
+  "prompt": "blanket chest with a hinged lid",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "6 pieces · 5 sizes · 1/2-day · ~$115",
+  "cuts": [
+    {
+      "name": "Lid",
+      "qty": 1,
+      "lengthIn": 36,
+      "widthIn": 16,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Back",
+      "qty": 1,
+      "lengthIn": 34.5,
+      "widthIn": 29.25,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Bottom",
+      "qty": 1,
+      "lengthIn": 34.5,
+      "widthIn": 14.5,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Front",
+      "qty": 1,
+      "lengthIn": 34.5,
+      "widthIn": 29.25,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Upright",
+      "qty": 2,
+      "lengthIn": 29.25,
+      "widthIn": 16,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "3/4\" Plywood 4×8",
+      "qty": 2,
+      "cost": 76.86,
+      "catalogId": "plywood-3-4-4x8",
+      "notes": "From nest · 2 sheets · 1/8\" kerf included."
+    },
+    {
+      "name": "#8 x 1-1/4\" wood screws",
+      "qty": 1,
+      "cost": 8.47,
+      "catalogId": "screws-8",
+      "notes": "44 screws from the model's joints: 44 for 12 butt joints."
+    },
+    {
+      "name": "Piano hinge",
+      "qty": 1,
+      "cost": 14.98,
+      "catalogId": "piano-hinge",
+      "notes": "Along the back edge of the lid · length ≈ 36\" (chest width). Long continuous hinge — not two butt hinges."
+    },
+    {
+      "name": "Lid stay / lid support",
+      "qty": 1,
+      "cost": 9.98,
+      "catalogId": "lid-stay",
+      "notes": "Keeps the lid from slamming. Mount per the stay instructions — usually one side of the lid into the main box."
+    },
+    {
+      "name": "Wood glue",
+      "qty": 1,
+      "cost": 4.98,
+      "catalogId": "glue",
+      "notes": ""
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Chest. Freestanding hinged-lid chest 36\" wide × 16\" deep × 30\" high. Mark the rectangle on the floor. 6 parts on this list — the Lid stays off until it is hinged. Assumed 36\" wide — type a width to lock it. Assumed 30\" tall — type a height to lock it. Assumed 16\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 3/4\" Plywood 4×8",
+      "description": "Circular saw and a straightedge — or take this cut list to the lumber aisle and have them cut the sheets. Good face up. Write the letter from the cut list on the waste face (the side nobody sees). 2 Uprights 29 1/4 × 16 × 3/4\". 1 Back 34 1/2 × 29 1/4 × 3/4\". 1 Front 34 1/2 × 29 1/4 × 3/4\". 1 Bottom 34 1/2 × 14 1/2 × 3/4\". 1 Lid 36 × 16 × 3/4\". Label every piece on the waste face before you move the stack."
+    },
+    {
+      "step": 3,
+      "title": "Stand the main box — sides, back, front, bottom only",
+      "description": "Left side — 29 1/4 × 16 × 3/4\"; Right side — 29 1/4 × 16 × 3/4\"; Back — 34 1/2 × 29 1/4 × 3/4\"; Bottom — 34 1/2 × 14 1/2 × 3/4\"; Front — 34 1/2 × 29 1/4 × 3/4\". One join: attach Back to both uprights with 8 × #8 × 1 1/4\" screws (4 per upright). Glue the mating edges. Predrill near the ends so the ply does not split. Leave the Lid loose for now — it hinges on next."
+    },
+    {
+      "step": 4,
+      "title": "Attach Bottom to both uprights",
+      "description": "One join: attach Bottom to both uprights with 4 × #8 × 1 1/4\" screws (2 per upright). Glue the mating edges. Predrill near the ends so the ply does not split. Where: Top of Bottom sits 3/4\" up from the floor — flush with the bottom ends of both uprights. Front edge set back 3/4\" from the front of both uprights. In all, this step drives 9 × #8 × 1 1/4\" screws, where the parts meet."
+    },
+    {
+      "step": 5,
+      "title": "Attach Front to both uprights",
+      "description": "One join: attach Front to both uprights with 8 × #8 × 1 1/4\" screws (4 per upright). Glue the mating edges. Predrill near the ends so the ply does not split. Where: Top edge of Front sits 29 1/4\" up from the floor — flush with the tops of both uprights. Front face flush with the front of both uprights. In all, this step drives 13 × #8 × 1 1/4\" screws, where the parts meet."
+    },
+    {
+      "step": 6,
+      "title": "Hang the lid on a piano hinge",
+      "description": "One join: attach Lid to Back with 1 piano hinge (continuous hinge). Lid — 36 × 16 × 3/4\" Set the lid in place and screw a piano hinge (one long continuous hinge, not two butt hinges) about as long as the lid along its back edge, into the top edge of the main box back (or the back rail), so the lid opens up and back. Predrill so the ply does not split. No screws go through the lid into anything else, so it opens. Drive 14 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 44 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 7,
+      "title": "Add a lid stay — open/close test",
+      "description": "One join: attach 1 lid stay (lid support) between the Lid and the main box. Fit a lid stay (or a short chain) so the lid stays open and closes gently. Open and close the lid a few times — it should lift smoothly on its hinge and hold or slow on the stay."
+    },
+    {
+      "step": 8,
+      "title": "Level it",
+      "description": "This chest sits on the floor. Shim the feet if the floor is out, keeping the main box square. The lid should still open/close after leveling."
+    }
+  ],
+  "snapshot": null
+}

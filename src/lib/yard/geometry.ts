@@ -240,10 +240,46 @@ export type Aabb3 = {
   maxZ: number;
 };
 
-/** World-space corners. Yaw is about Y through the panel center (same as PanelMesh). */
+/** The point a board-plan turn spins around. A standing leg uses the downhill bottom corner so the foot stays put. */
+export function boardTurnPivot(size: { width: number; height: number; depth: number }, rotation: { axis: "x" | "y" | "z"; degrees: number }): { x: number; y: number; z: number } {
+  const along = size.height >= size.width && size.height >= size.depth ? "y" : size.depth >= size.width ? "z" : "x";
+  if (along === "y" && rotation.axis !== "y" && Math.abs(rotation.degrees) >= 0.05) {
+    const positive = rotation.degrees > 0;
+    if (rotation.axis === "z") return { x: positive ? 0 : size.width, y: 0, z: size.depth / 2 };
+    if (rotation.axis === "x") return { x: size.width / 2, y: 0, z: positive ? size.depth : 0 };
+  }
+  if (along === "y") return { x: size.width / 2, y: 0, z: size.depth / 2 };
+  if (along === "z") return { x: size.width / 2, y: size.height / 2, z: 0 };
+  return { x: 0, y: size.height / 2, z: size.depth / 2 };
+}
+
+function spin(point: { x: number; y: number; z: number }, origin: { x: number; y: number; z: number }, rotation: { axis: "x" | "y" | "z"; degrees: number }) {
+  const rad = (rotation.degrees * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const x = point.x - origin.x;
+  const y = point.y - origin.y;
+  const z = point.z - origin.z;
+  if (rotation.axis === "z") return { x: origin.x + x * c - y * s, y: origin.y + x * s + y * c, z: point.z };
+  if (rotation.axis === "y") return { x: origin.x + x * c + z * s, y: point.y, z: origin.z - x * s + z * c };
+  return { x: point.x, y: origin.y + y * c - z * s, z: origin.z + y * s + z * c };
+}
+
+/** World-space corners. Yaw is about Y through the panel center (same as PanelMesh). A board-plan rotation, when set, is the only turn. */
 export function panelWorldCorners(panel: Panel): { x: number; y: number; z: number }[] {
   const { x, y, z } = panel.position;
   const { width: w, height: h, depth: d } = panel.size;
+  const turns = panel.rotations?.filter((turn) => Math.abs(turn.degrees) > 1e-6)
+    ?? (panel.rotation && Math.abs(panel.rotation.degrees) > 1e-6 ? [panel.rotation] : []);
+  if (turns.length) {
+    const pivot = boardTurnPivot(panel.size, turns[0]);
+    const origin = { x: x + pivot.x, y: y + pivot.y, z: z + pivot.z };
+    const locals: [number, number, number][] = [
+      [x, y, z], [x + w, y, z], [x + w, y, z + d], [x, y, z + d],
+      [x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d],
+    ];
+    return locals.map(([px, py, pz]) => turns.reduce((point, turn) => spin(point, origin, turn), { x: px, y: py, z: pz }));
+  }
   const yaw = panel.yaw ?? 0;
   const locals: [number, number, number][] = [
     [x, y, z],

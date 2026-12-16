@@ -1,0 +1,109 @@
+{
+  "prompt": "stool with four stretchers",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "9 pieces · 4 sizes · 1/2-day · ~$40.42",
+  "cuts": [
+    {
+      "name": "Seat",
+      "qty": 1,
+      "lengthIn": 18,
+      "widthIn": 16,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood Project Panel 2×4",
+      "notes": ""
+    },
+    {
+      "name": "Leg",
+      "qty": 4,
+      "lengthIn": 17.25,
+      "widthIn": 1.5,
+      "thicknessIn": 1.5,
+      "material": "2×4 Stud (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Apron",
+      "qty": 2,
+      "lengthIn": 15,
+      "widthIn": 2.75,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Apron",
+      "qty": 2,
+      "lengthIn": 13,
+      "widthIn": 2.75,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "3/4\" Plywood Project Panel 2×4",
+      "qty": 1,
+      "cost": 24,
+      "catalogId": "plywood-3-4-2x4",
+      "notes": "Every part fits one 2×4 ft panel, so you buy the panel, not a full 4×8 sheet."
+    },
+    {
+      "name": "1×4 Board (8 ft)",
+      "qty": 1,
+      "cost": 4,
+      "catalogId": "lumber-1x4-8",
+      "notes": "1 × 8 ft 1×4 Board (8 ft) for the 4 parts on the cut list. Packed with 1/8\" kerf."
+    },
+    {
+      "name": "2×4 Stud (8 ft)",
+      "qty": 1,
+      "cost": 3.95,
+      "catalogId": "lumber-2x4-8",
+      "notes": "4 parts (leg) cut to 17 1/4\", from 1 × 8 ft solid lumber with 1/8\" kerf."
+    },
+    {
+      "name": "#8 x 1-1/4\" wood screws",
+      "qty": 1,
+      "cost": 8.47,
+      "catalogId": "screws-8",
+      "notes": "32 screws from the model's joints: 32 for 16 butt joints."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Mark the four leg centers. Check both diagonals. Assumed 18\" wide — type a width to lock it. Assumed 18\" tall — type a height to lock it. Assumed 16\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 3/4\" Plywood Project Panel 2×4 and 2×4 Stud (8 ft) and 1×4 Board (8 ft)",
+      "description": "From the 3/4\" Plywood Project Panel 2×4: 1 Seat 18 × 16 × 3/4\". From the 2×4 Stud (8 ft): 4 Leg 17 1/4 × 1 1/2 × 1 1/2\". From the 1×4 Board (8 ft): 2 C Apron 15 × 2 3/4 × 3/4\". 2 D Apron 13 × 2 3/4 × 3/4\". Four legs, four aprons, and the seat."
+    },
+    {
+      "step": 3,
+      "title": "Stand the 4 legs",
+      "description": "Stand the 4 legs on the marks. Fasten the pairs with the screws on the Buy list."
+    },
+    {
+      "step": 4,
+      "title": "Set the 4 aprons on the legs",
+      "description": "One join: attach the C and D Aprons to the Legs with 2 × #8 × 1 1/4\" screws per end. Set the front, back, left, and right aprons on the legs. Fasten with #8 × 1 1/4\" screws, the same screws on the Buy list. Where: Top edges of both C aprons sit 17 1/4\" up from the floor — flush with the tops of each leg. Outside face flush with the outside of each leg. Top edges of both D aprons sit 17 1/4\" up from the floor — flush with the tops of each leg. Outside face flush with the outside of each leg. In all, this step drives 16 × #8 × 1 1/4\" screws, where the parts meet."
+    },
+    {
+      "step": 5,
+      "title": "Set the seat on the aprons",
+      "description": "Set the seat on the aprons. Fasten with #8 × 1 1/4\" screws, the same screws on the Buy list. Where: Top of Seat sits 18\" up from the floor. Its underside rests on the top of each leg, both C aprons and both D aprons, 17 1/4\" up from the floor. Drive 16 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 32 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 6,
+      "title": "Sit on it",
+      "description": "Sit on the seat. It should feel solid. If an apron rocks, re-join that joint."
+    }
+  ],
+  "snapshot": null
+}

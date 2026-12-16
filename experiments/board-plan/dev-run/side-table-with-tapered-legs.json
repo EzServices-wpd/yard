@@ -1,0 +1,107 @@
+{
+  "prompt": "side table with tapered legs",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "9 pieces · 3 sizes · 1/2-day · ~$45.95",
+  "cuts": [
+    {
+      "name": "Leg",
+      "qty": 4,
+      "lengthIn": 21.25,
+      "widthIn": 1.5,
+      "thicknessIn": 1.5,
+      "material": "2×2 (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Top",
+      "qty": 1,
+      "lengthIn": 20,
+      "widthIn": 20,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood Project Panel 2×4",
+      "notes": ""
+    },
+    {
+      "name": "Apron",
+      "qty": 4,
+      "lengthIn": 12,
+      "widthIn": 3.125,
+      "thicknessIn": 0.75,
+      "material": "1×4 Board (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "3/4\" Plywood Project Panel 2×4",
+      "qty": 1,
+      "cost": 24,
+      "catalogId": "plywood-3-4-2x4",
+      "notes": "Every part fits one 2×4 ft panel, so you buy the panel, not a full 4×8 sheet."
+    },
+    {
+      "name": "1×4 Board (8 ft)",
+      "qty": 1,
+      "cost": 4,
+      "catalogId": "lumber-1x4-8",
+      "notes": "1 × 8 ft 1×4 Board (8 ft) for the 4 parts on the cut list. Packed with 1/8\" kerf."
+    },
+    {
+      "name": "2×2 (8 ft)",
+      "qty": 1,
+      "cost": 4.5,
+      "catalogId": "lumber-2x2-8",
+      "notes": "4 parts (leg) cut to 21 1/4\", from 1 × 8 ft solid lumber with 1/8\" kerf."
+    },
+    {
+      "name": "#8 x 1-1/4\" wood screws",
+      "qty": 1,
+      "cost": 8.47,
+      "catalogId": "screws-8",
+      "notes": "32 screws from the model's joints: 32 for 16 butt joints."
+    },
+    {
+      "name": "Wood glue",
+      "qty": 1,
+      "cost": 4.98,
+      "catalogId": "glue",
+      "notes": ""
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Side table. Top 20\" × 20\" · height 22\" · 4 legs. Mark the footprint on the floor. Check it is square. 4 legs stay on the plan. Assumed 20\" across × 22\" tall (finished top, overhang included) — side / end table size (18–22\" tall sits at sofa-arm height). Type a size to change it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 2×2 (8 ft) and 3/4\" Plywood Project Panel 2×4 and 1×4 Board (8 ft)",
+      "description": "From the 2×2 (8 ft): 4 Leg 21 1/4 × 1 1/2 × 1 1/2\". From the 3/4\" Plywood Project Panel 2×4: 1 Top 20 × 20 × 3/4\". From the 1×4 Board (8 ft): 4 Apron 12 × 3 1/8 × 3/4\". Circular saw and a straightedge. Face up, label the waste face. Top — 20 × 3/4 × 20\"; Front apron — 12 × 3 1/8 × 3/4\"; Back apron — 12 × 3 1/8 × 3/4\"; Left apron — 3/4 × 3 1/8 × 12\"; Right apron — 3/4 × 3 1/8 × 12\"."
+    },
+    {
+      "step": 3,
+      "title": "Cut 4 legs from 2x2",
+      "description": "Leg 1 — 1 1/2 × 21 1/4 × 1 1/2\"; Leg 2 — 1 1/2 × 21 1/4 × 1 1/2\"; Leg 3 — 1 1/2 × 21 1/4 × 1 1/2\"; Leg 4 — 1 1/2 × 21 1/4 × 1 1/2\". Buy 2x2 (1-1/2\" actual). Square both ends. All 4 the same length (21 1/4\") so the top sits level."
+    },
+    {
+      "step": 4,
+      "title": "Screw the 4 aprons to the legs",
+      "description": "One join: attach the Aprons to the Legs with 2 × #8 × 1 1/4\" screws per end. Build the base upside-down on the bench. Front apron — 12 × 3 1/8 × 3/4\"; Back apron — 12 × 3 1/8 × 3/4\"; Left apron — 3/4 × 3 1/8 × 12\"; Right apron — 3/4 × 3 1/8 × 12\". Each apron spans two legs, flush with the top of the posts. Glue + #8 × 1 1/4\" screws, two per end. Predrill so the 2x2 does not split. Where: Top edges of all 4 aprons sit 21 1/4\" up from the floor — flush with the tops of each leg. Outside face set in 3/4\" from the outside of each leg. In all, this step drives 16 × #8 × 1 1/4\" screws, where the parts meet."
+    },
+    {
+      "step": 5,
+      "title": "Set the top on the base",
+      "description": "One join: attach Top to Aprons with #8 × 1 1/4\" screws up through the aprons (not down through the face). Top — 20 × 3/4 × 20\". Flip the base right-side up. Center the top on the aprons so the overhang is even on all four sides. Glue the aprons, then screw up through the aprons into the top (not down through the face). Where: Top of Top sits 22\" up from the floor. Its underside rests on the top of each leg and each apron, 21 1/4\" up from the floor; centered, overhanging 2 1/2\" on all four sides. Drive 16 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 32 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 6,
+      "title": "Level it",
+      "description": "Stand the table. Sight the top. If a leg is short, shim the foot, keeping the base square. Height should read 22\"."
+    }
+  ],
+  "snapshot": null
+}

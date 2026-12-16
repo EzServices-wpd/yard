@@ -1,0 +1,187 @@
+{
+  "label": "MOCK",
+  "warning": "Hand-written specs run through the real compiler. No xAI call. Not a bakeoff result. Not a measure of the model.",
+  "cases": [
+    {
+      "source": "recorded-mock",
+      "ask": "bookcase 36 wide 12 deep 72 tall with 4 shelves",
+      "note": "Recorded spec, not a model reply. Used to show the compiler on a known-good shape.",
+      "specValid": true,
+      "via": "fitted",
+      "checksPass": true,
+      "covered": true,
+      "failures": [],
+      "partsSane": true,
+      "buySane": true,
+      "name": "Bookcase 36\" × 12\" × 72\"",
+      "pieces": 9,
+      "cutLines": 5,
+      "buyLines": [
+        {
+          "name": "3/4\" Plywood 4×8",
+          "quantity": 2,
+          "estimatedCost": 76.86
+        },
+        {
+          "name": "1/4\" plywood 4x8 (backer)",
+          "quantity": 1,
+          "estimatedCost": 24.98
+        },
+        {
+          "name": "#8 x 1-1/4\" wood screws",
+          "quantity": 1,
+          "estimatedCost": 8.47
+        },
+        {
+          "name": "3/16\" shelf pins",
+          "quantity": 1,
+          "estimatedCost": 6.49
+        },
+        {
+          "name": "Wood glue",
+          "quantity": 1,
+          "estimatedCost": 4.98
+        },
+        {
+          "name": "Furniture anti-tip kit",
+          "quantity": 1,
+          "estimatedCost": 9.98
+        }
+      ],
+      "usd": 131.76,
+      "steps": 8
+    },
+    {
+      "source": "recorded-mock",
+      "ask": "garage shelving 48 wide 72 tall 18 deep",
+      "note": "Recorded spec with no divider. The compiler adds a mid support when the span needs one. Not a model reply.",
+      "specValid": true,
+      "via": "fitted",
+      "checksPass": true,
+      "covered": true,
+      "failures": [],
+      "partsSane": true,
+      "buySane": true,
+      "name": "Garage shelving 48\" × 18\" × 72\"",
+      "pieces": 14,
+      "cutLines": 6,
+      "buyLines": [
+        {
+          "name": "3/4\" Plywood 4×8",
+          "quantity": 3,
+          "estimatedCost": 115.28999999999999
+        },
+        {
+          "name": "1/4\" plywood 4x8 (backer)",
+          "quantity": 1,
+          "estimatedCost": 24.98
+        },
+        {
+          "name": "#8 x 1-1/4\" wood screws",
+          "quantity": 2,
+          "estimatedCost": 16.94
+        },
+        {
+          "name": "3/16\" shelf pins",
+          "quantity": 1,
+          "estimatedCost": 6.49
+        },
+        {
+          "name": "Wood glue",
+          "quantity": 1,
+          "estimatedCost": 4.98
+        },
+        {
+          "name": "Furniture anti-tip kit",
+          "quantity": 1,
+          "estimatedCost": 9.98
+        }
+      ],
+      "usd": 178.66,
+      "steps": 9
+    },
+    {
+      "source": "recorded-mock",
+      "ask": "garage shelving 48 wide 72 tall 18 deep with 1 divider",
+      "note": "Recorded repair of the case above: one divider, so each shelf stays under the span limit. Not a model reply.",
+      "specValid": true,
+      "via": "fitted",
+      "checksPass": true,
+      "covered": true,
+      "failures": [],
+      "partsSane": true,
+      "buySane": true,
+      "name": "Garage shelving 48\" × 18\" × 72\"",
+      "pieces": 14,
+      "cutLines": 6,
+      "buyLines": [
+        {
+          "name": "3/4\" Plywood 4×8",
+          "quantity": 3,
+          "estimatedCost": 115.28999999999999
+        },
+        {
+          "name": "1/4\" plywood 4x8 (backer)",
+          "quantity": 1,
+          "estimatedCost": 24.98
+        },
+        {
+          "name": "#8 x 1-1/4\" wood screws",
+          "quantity": 2,
+          "estimatedCost": 16.94
+        },
+        {
+          "name": "3/16\" shelf pins",
+          "quantity": 1,
+          "estimatedCost": 6.49
+        },
+        {
+          "name": "Wood glue",
+          "quantity": 1,
+          "estimatedCost": 4.98
+        },
+        {
+          "name": "Furniture anti-tip kit",
+          "quantity": 1,
+          "estimatedCost": 9.98
+        }
+      ],
+      "usd": 178.66,
+      "steps": 9
+    },
+    {
+      "source": "recorded-mock",
+      "ask": "8 foot folding table",
+      "note": "Recorded spec that ignores folding. The check should reject it. Not a model reply.",
+      "specValid": true,
+      "via": "recipe",
+      "checksPass": true,
+      "covered": false,
+      "failures": [],
+      "partsSane": true,
+      "buySane": true,
+      "name": "Folding table",
+      "pieces": 11,
+      "cutLines": 5,
+      "buyLines": [
+        {
+          "name": "3/4\" Plywood 4×8",
+          "quantity": 1,
+          "estimatedCost": 38.43
+        },
+        {
+          "name": "2×2 (8 ft)",
+          "quantity": 6,
+          "estimatedCost": 27
+        },
+        {
+          "name": "#8 x 1-1/4\" wood screws",
+          "quantity": 2,
+          "estimatedCost": 16.94
+        }
+      ],
+      "usd": 82.37,
+      "steps": 12
+    }
+  ]
+}
