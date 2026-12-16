@@ -114,7 +114,9 @@ export type RelationMatch = { kind: Relation["kind"]; part: string; host?: strin
 export type PlanFix =
   | { kind: "offset"; part: string; host: string; axis: "x" | "y" | "z"; inches: number; replace?: RelationMatch }
   | { kind: "drop"; match: RelationMatch }
-  | { kind: "length"; part: string; length: number };
+  | { kind: "length"; part: string; length: number }
+  /** Move the start of a spaced row of copies. */
+  | { kind: "row"; part: string; axis: "x" | "y" | "z"; start: number };
 
 export type Pose = {
   id: string;
@@ -146,4 +148,4 @@ export function boardPlanJsonSchema(): Record<string, unknown> {
   return z.toJSONSchema(boardPlanSchema, { target: "draft-7" }) as Record<string, unknown>;
 }
 
-export { solveBoard } from "./solve";
+export { isWallHung, solveBoard } from "./solve";

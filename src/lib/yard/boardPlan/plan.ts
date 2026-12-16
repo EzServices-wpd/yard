@@ -301,7 +301,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
       snapshot: snapshot(solved.poses),
       trace,
       attempts,
-      ...(solved.notes?.length ? { notes: solved.notes } : {}),
+      ...((solved.notes?.length || compiled.project.notes.length) ? { notes: [...(solved.notes ?? []), ...compiled.project.notes] } : {}),
       ...(inFlight ? { inFlight } : {}),
       ...(passed.autoFixed ? { autoFixed: passed.autoFixed } : {}),
     };

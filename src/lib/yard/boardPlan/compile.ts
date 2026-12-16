@@ -5,6 +5,7 @@ import { spanFindings } from "../spanCheck";
 import { orderStepsBySupport } from "../supportOrder";
 import type { AssemblyStep, BomLine, BuildPlan, CutLine, Panel, PanelType, YardProject } from "../types";
 import type { BoardPlan, PlanFix, Pose, Vec3 } from "./schema";
+import { isWallHung } from "./solve";
 
 /**
  * Turns a solved plan into a Yard project, a cut list, and a Buy list.
@@ -493,6 +494,11 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   if (/\b(?:finish|stain|varnish|polyurethane|linseed|danish oil|paint)\b/i.test(finishWords)) {
     bom.push({ name: "Finish — Estimated price", quantity: 1, unit: "can", notes: "Estimated price" });
   }
+  // A wall-hung build is screwed to the wall: the Buy carries wall screws or anchors even when the plan left them out.
+  if (isWallHung(plan) && !bom.some((line) => /anchor|wall screw|lag|toggle|drywall|mounting screw/i.test(line.name))) {
+    bom.push({ name: "Wall screws and anchors — Estimated price", quantity: 1, unit: "pack", estimatedCost: 8, notes: "Estimated price · added: a wall-hung build needs wall screws or anchors" });
+    project.notes.push("Added wall screws and anchors to the Buy: the plan hangs on the wall and listed none.");
+  }
   const cost = Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
   const buy: BuildPlan = {
     feasibility: { status: "ok", summary: `${cuts.length} pieces · ~$${cost >= 100 ? cost.toFixed(0) : cost.toFixed(2)}`, issues: [] },
@@ -642,11 +648,47 @@ function moverOf(plan: BoardPlan, a: Pose, b: Pose): { mover: Pose; anchor: Pose
 const midOf = (pose: Pose, axis: "x" | "y" | "z") => (pose.bounds.min[axis] + pose.bounds.max[axis]) / 2;
 
 /** The axis two overlapping parts share least, and how far the mover goes along it, away from the anchor, to clear it. */
+const dimOf = (pose: Pose, axis: "x" | "y" | "z") => pose.bounds.max[axis] - pose.bounds.min[axis];
+
+/** The axis a board or panel is thin along, or null for a stick that is about as thick as it is wide. */
+function plateAxis(pose: Pose): "x" | "y" | "z" | null {
+  const dims = (["x", "y", "z"] as const).map((axis) => ({ axis, size: dimOf(pose, axis) })).sort((p, q) => p.size - q.size);
+  return dims[0].size * 1.5 < dims[1].size ? dims[0].axis : null;
+}
+
+/**
+ * Moving a board across its thickness when its whole thickness sits inside the other part's slab takes it out of
+ * the plane it shares with that part (a frame rail pushed in front of the stiles). Such a move never clears an overlap.
+ */
+function outOfPlane(mover: Pose, anchor: Pose, axis: "x" | "y" | "z"): boolean {
+  if (plateAxis(mover) !== axis) return false;
+  if (edgeMates(mover, anchor) === axis) return true;
+  const overlap = Math.min(mover.bounds.max[axis], anchor.bounds.max[axis]) - Math.max(mover.bounds.min[axis], anchor.bounds.min[axis]);
+  if (overlap < dimOf(mover, axis) - 0.01) return false;
+  // Two boards drawn on the same footprint (a French cleat's halves) are a stack, not a plane: the mover may step off the other's face.
+  const [u, v] = (["x", "y", "z"] as const).filter((item) => item !== axis);
+  const span = (item: "x" | "y" | "z") => Math.max(0, Math.min(mover.bounds.max[item], anchor.bounds.max[item]) - Math.max(mover.bounds.min[item], anchor.bounds.min[item]));
+  return span(u) * span(v) < 0.9 * dimOf(mover, u) * dimOf(mover, v);
+}
+
+/**
+ * Two boards thin along the same axis that meet edge to edge (a frame's rail and stile, two edge-glued panels) share a
+ * plane: their faces overlap less than half of the smaller one. Returns that shared thin axis, or null.
+ */
+function edgeMates(a: Pose, b: Pose): "x" | "y" | "z" | null {
+  const plane = plateAxis(a);
+  if (!plane || plateAxis(b) !== plane) return null;
+  const [u, v] = (["x", "y", "z"] as const).filter((axis) => axis !== plane);
+  const span = (axis: "x" | "y" | "z") => Math.max(0, Math.min(a.bounds.max[axis], b.bounds.max[axis]) - Math.max(a.bounds.min[axis], b.bounds.min[axis]));
+  const face = (pose: Pose) => dimOf(pose, u) * dimOf(pose, v);
+  return span(u) * span(v) < 0.5 * Math.min(face(a), face(b)) ? plane : null;
+}
+
 function clearMove(mover: Pose, anchor: Pose, away?: Vec3): { axis: "x" | "y" | "z"; depth: number; dir: string } | null {
   let best: { axis: "x" | "y" | "z"; depth: number; dir: string } | null = null;
   for (const axis of ["x", "y", "z"] as const) {
     const overlap = Math.min(mover.bounds.max[axis], anchor.bounds.max[axis]) - Math.max(mover.bounds.min[axis], anchor.bounds.min[axis]);
-    if (overlap <= 0) continue;
+    if (overlap <= 0 || outOfPlane(mover, anchor, axis)) continue;
     // Out through the nearer face of the anchor.
     const up = anchor.bounds.max[axis] - mover.bounds.min[axis];
     const down = mover.bounds.max[axis] - anchor.bounds.min[axis];
@@ -708,6 +750,75 @@ function relationHint(mover: Pose, axis: "x" | "y" | "z", delta: number, byId: M
       if (placement.kind.endsWith("-of")) return `${mover.name}'s ${axis} comes from ${placement.host}'s ${placement.kind.slice(0, -3)} its ${placement.face} face; change that relation so ${mover.name} ends ${n(Math.abs(delta))} in ${way}`;
       return `${mover.name}'s ${axis} comes from its ${placement.kind} ${placement.host}'s ${placement.face} face; change that face or host, or replace it with ${offsetFrom(host)}`;
   }
+}
+
+/** Whether a part's axis is set by a number the code can edit (an offset, or nothing at all), so it can be the one that moves. */
+function editable(pose: Pose, axis: "x" | "y" | "z"): boolean {
+  if (pose.id.includes("~")) return false;
+  const kind = pose.placedBy?.[axis]?.kind;
+  return !kind || kind === "origin" || kind === "inherit" || kind === "centered" || kind === "offset" || kind === "offset-of";
+}
+
+type Snap = { mover: Pose; anchor: Pose; axis: "x" | "y" | "z"; delta: number; face: string };
+
+/**
+ * The face a part belongs on, read from the relation between the two parts: on top of its host, under the part on top
+ * of it, against the face it is attached to, flush with the face it is flush with, or against the inner face of a part
+ * it sits between. delta moves the mover there along +axis.
+ */
+function faceTarget(plan: BoardPlan, mover: Pose, anchor: Pose, byId: Map<string, Pose>): Omit<Snap, "mover" | "anchor"> | null {
+  const m = mover.id.split("~")[0];
+  const a = anchor.id.split("~")[0];
+  for (const relation of plan.relations) {
+    if (relation.kind === "on-top-of") {
+      if (relation.part === m && relation.host === a) return { axis: "y", delta: anchor.bounds.max.y - mover.bounds.min.y, face: `on top of ${anchor.name}` };
+      if (relation.part === a && relation.host === m) return { axis: "y", delta: anchor.bounds.min.y - mover.bounds.max.y, face: `under ${anchor.name}` };
+    } else if (relation.kind === "attached-to-face" || relation.kind === "flush-with") {
+      const forward = relation.part === m && relation.host === a;
+      const backward = relation.part === a && relation.host === m;
+      if (!forward && !backward) continue;
+      const axis = relation.face === "left" || relation.face === "right" ? "x" : relation.face === "front" || relation.face === "back" ? "z" : "y";
+      const high = relation.face === "right" || relation.face === "front" || relation.face === "top";
+      if (relation.kind === "flush-with") {
+        return { axis, delta: high ? anchor.bounds.max[axis] - mover.bounds.max[axis] : anchor.bounds.min[axis] - mover.bounds.min[axis], face: `flush with ${anchor.name}'s ${relation.face} face` };
+      }
+      if (forward) return { axis, delta: high ? anchor.bounds.max[axis] - mover.bounds.min[axis] : anchor.bounds.min[axis] - mover.bounds.max[axis], face: `against ${anchor.name}'s ${relation.face} face` };
+      return { axis, delta: high ? anchor.bounds.min[axis] - mover.bounds.max[axis] : anchor.bounds.max[axis] - mover.bounds.min[axis], face: `behind ${anchor.name}, on its own ${relation.face} face` };
+    } else if (relation.kind === "between") {
+      const axis = relation.axis;
+      if (relation.part === m && (relation.a === a || relation.b === a)) {
+        const other = byId.get(relation.a === a ? relation.b : relation.a);
+        const low = midOf(anchor, axis) < (other ? midOf(other, axis) : midOf(mover, axis));
+        return { axis, delta: low ? anchor.bounds.max[axis] - mover.bounds.min[axis] : anchor.bounds.min[axis] - mover.bounds.max[axis], face: `against the inner face of ${anchor.name}` };
+      }
+      if (relation.part === a && (relation.a === m || relation.b === m)) {
+        const low = midOf(mover, axis) < midOf(anchor, axis);
+        return { axis, delta: low ? anchor.bounds.min[axis] - mover.bounds.max[axis] : anchor.bounds.max[axis] - mover.bounds.min[axis], face: `outside ${anchor.name}, which sits between it and its mate` };
+      }
+    }
+  }
+  return null;
+}
+
+/** Which of two related parts moves, and where: the one whose axis is an editable number, onto the face the relation names. */
+function snapFace(plan: BoardPlan, a: Pose, b: Pose, byId: Map<string, Pose>): Snap | null {
+  let { mover, anchor } = moverOf(plan, a, b);
+  // Boards that meet edge to edge in one plane line up in it before anything else moves.
+  const plane = edgeMates(a, b);
+  if (plane && Math.abs(a.bounds.min[plane] - b.bounds.min[plane]) > 1 / 16) {
+    if (!editable(mover, plane) && editable(anchor, plane)) [mover, anchor] = [anchor, mover];
+    return { mover, anchor, axis: plane, delta: anchor.bounds.min[plane] - mover.bounds.min[plane], face: `in ${anchor.name}'s plane` };
+  }
+  const target = faceTarget(plan, mover, anchor, byId);
+  if (target) {
+    if (!editable(mover, target.axis) && editable(anchor, target.axis)) {
+      const back = faceTarget(plan, anchor, mover, byId);
+      if (back && back.axis === target.axis) return { mover: anchor, anchor: mover, ...back };
+    }
+    return { mover, anchor, ...target };
+  }
+  const back = faceTarget(plan, anchor, mover, byId);
+  return back ? { mover: anchor, anchor: mover, ...back } : null;
 }
 
 /** Exact edits the failures of one check name, collected while checkBoard runs. */
@@ -777,8 +888,24 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       if (joint && miterCornerOnly(a, b) && depth <= miterWedge(a, b) + 0.05) continue;
       if (!joint) {
         const hit = overlapAxis(a, b);
-        const { mover, anchor } = moverOf(plan, a, b);
-        const out = clearMove(mover, anchor, center) ?? { axis: hit.axis, depth: hit.depth, dir: hit.dir };
+        // A part that rests on or is attached to the other goes onto the face the relation names.
+        const snap = snapFace(plan, a, b, byId);
+        if (snap && Math.abs(snap.delta) > 0.05) {
+          const way = snap.delta > 0 ? WAY[snap.axis][0] : WAY[snap.axis][1];
+          gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. ${tag(snap.mover)} belongs ${snap.face}: it must move ${way} ${Math.abs(snap.delta).toFixed(2)} in along ${snap.axis} to sit flush: ${relationHint(snap.mover, snap.axis, snap.delta, byId, snap.anchor)}`);
+          continue;
+        }
+        // Otherwise out along the axis it sinks in least, never across a board's thickness out of its plane; the part whose axis is a number moves.
+        let { mover, anchor } = moverOf(plan, a, b);
+        let out = clearMove(mover, anchor, center);
+        if (out && !editable(mover, out.axis)) {
+          const swap = clearMove(anchor, mover, center);
+          if (swap && editable(anchor, swap.axis)) [mover, anchor, out] = [anchor, mover, swap];
+        }
+        if (!out) {
+          gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. They share a plane, so neither can step out of it: move one along its length or width, or add a joint if they really meet`);
+          continue;
+        }
         gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. ${tag(mover)} must move ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} to clear ${tag(anchor)}: ${relationHint(mover, out.axis, signed(out.axis, out.dir, out.depth), byId, anchor)}, or add a joint if they really meet`);
         continue;
       }
@@ -787,9 +914,22 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       const tiltedHalf = [a, b].some((pose) => pose.rotations.some((turn) => Math.abs(turn.degrees) > 0.1));
       const allowance = cleats && tiltedHalf ? Math.max(crossOf(a), crossOf(b)) : (JOINT_ALLOWANCE[joint.kind] ?? 0.25);
       if (depth <= allowance + 0.05) continue;
-      const { mover: other, anchor: host } = moverOf(plan, a, b);
-      const out = clearMove(other, host, center);
-      const fix = out ? `. ${tag(other)} must move ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} to sit against ${tag(host)}: ${relationHint(other, out.axis, signed(out.axis, out.dir, out.depth), byId, host)}` : "";
+      const snap = snapFace(plan, a, b, byId);
+      let fix = "";
+      if (snap && Math.abs(snap.delta) > 0.05) {
+        const way = snap.delta > 0 ? WAY[snap.axis][0] : WAY[snap.axis][1];
+        fix = `. ${tag(snap.mover)} belongs ${snap.face}: it must move ${way} ${Math.abs(snap.delta).toFixed(2)} in along ${snap.axis} to sit flush: ${relationHint(snap.mover, snap.axis, snap.delta, byId, snap.anchor)}`;
+      } else {
+        let { mover: other, anchor: host } = moverOf(plan, a, b);
+        let out = clearMove(other, host, center);
+        if (out && !editable(other, out.axis)) {
+          const swap = clearMove(host, other, center);
+          if (swap && editable(host, swap.axis)) [other, host, out] = [host, other, swap];
+        }
+        fix = out ? `. ${tag(other)} must move ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} to sit against ${tag(host)}: ${relationHint(other, out.axis, signed(out.axis, out.dir, out.depth), byId, host)}` : ". They share a plane, so neither steps out of it: move one along its length or width";
+      }
+      const other = snap && Math.abs(snap.delta) > 0.05 ? snap.mover : moverOf(plan, a, b).mover;
+      const host = other.id === a.id ? b : a;
       gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}, deeper than the ${allowance.toFixed(2)} in ${joint.kind} allowance${fix}`);
     }
   }
@@ -971,9 +1111,21 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const gap = orientedGap(a, b);
     if (gap > 1 / 16) {
       const way = gapWay(a, b);
-      const { mover, anchor } = moverOf(plan, a, b);
-      const meet = meetMove(mover, anchor);
-      const fix = meet ? `. ${mover.name} must move ${meet.dir} ${meet.gap.toFixed(2)} in along ${meet.axis} to meet ${anchor.name}: ${relationHint(mover, meet.axis, signed(meet.axis, meet.dir, meet.gap), byId, anchor)}` : "";
+      // The face the relation names first; else the axis they are furthest apart on. The part whose axis is a number moves.
+      const snap = snapFace(plan, a, b, byId);
+      let fix = "";
+      if (snap && Math.abs(snap.delta) > 1 / 16) {
+        const dir = snap.delta > 0 ? WAY[snap.axis][0] : WAY[snap.axis][1];
+        fix = `. ${snap.mover.name} belongs ${snap.face}: it must move ${dir} ${Math.abs(snap.delta).toFixed(2)} in along ${snap.axis} to sit flush: ${relationHint(snap.mover, snap.axis, snap.delta, byId, snap.anchor)}`;
+      } else {
+        let { mover, anchor } = moverOf(plan, a, b);
+        let meet = meetMove(mover, anchor);
+        if (meet && !editable(mover, meet.axis) && editable(anchor, meet.axis)) {
+          const swap = meetMove(anchor, mover);
+          if (swap) [mover, anchor, meet] = [anchor, mover, swap];
+        }
+        fix = meet ? `. ${mover.name} must move ${meet.dir} ${meet.gap.toFixed(2)} in along ${meet.axis} to meet ${anchor.name}: ${relationHint(mover, meet.axis, signed(meet.axis, meet.dir, meet.gap), byId, anchor)}` : "";
+      }
       gaps.push(`${a.name} and ${b.name} are joined but they do not touch: ${gap.toFixed(2)} in ${way.dir} along ${way.axis}${fix}`);
     }
   }
@@ -1094,6 +1246,101 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     gaps.push(partners.length
       ? `${pose.name} is joined to ${near.other.name} but does not touch it: ${near.gap.toFixed(2)} in away${fix}`
       : `${pose.name} touches no part of the build: it is ${near.gap.toFixed(2)} in from ${near.other.name}${fix}`);
+  }
+  // Hardware sits within the parts it fastens: a hinge, or a row of hinges, hanging past the end of the lid is misplaced.
+  const rowsDone = new Set<string>();
+  const round = (inches: number) => Math.round(inches * 1000) / 1000;
+  for (const pose of poses) {
+    const part = partOf(pose.id);
+    if (!part || part.stock.kind !== "hardware" || /\b(?:screws|nails|bolts|anchors?|plugs?|glue|finish|stain|paint|kit|pack)\b/.test(words(part))) continue;
+    const base = pose.id.split("~")[0];
+    if (rowsDone.has(base)) continue;
+    rowsDone.add(base);
+    // A row of copies (hinges along a lid) is placed as one: judge the whole row against the parts it fastens.
+    const row = poses.filter((other) => other.id.split("~")[0] === base);
+    const partners = linked(base).map((id) => byId.get(id)).filter((other): other is Pose => !!other && !isHardware(other.id));
+    // Not touching at all is the contact rule's failure.
+    if (!partners.length || row.every((copy) => partners.every((other) => orientedGap(copy, other) > 1 / 16))) continue;
+    // Rolls, mesh and sheets bought as hardware cover the build; the rule is for small fittings.
+    if (Math.max(dimOf(pose, "x"), dimOf(pose, "y"), dimOf(pose, "z")) > 12) continue;
+    const thin = (["x", "y", "z"] as const).reduce((low, axis) => (dimOf(pose, axis) < dimOf(pose, low) ? axis : low), "x" as "x" | "y" | "z");
+    const span = (axis: "x" | "y" | "z") => Math.min(pose.bounds.max[axis], Math.max(...partners.map((other) => other.bounds.max[axis]))) - Math.max(pose.bounds.min[axis], Math.min(...partners.map((other) => other.bounds.min[axis])));
+    // The axis it is mounted across (it sits on a face, outside the part) is not a containment axis; a row's own axis is.
+    for (const axis of (["x", "y", "z"] as const).filter((item) => item !== thin && (span(item) > 1 / 16 || row.length > 1 && dimOf(pose, item) > 1 / 16 && new Set(row.map((copy) => copy.bounds.min[item].toFixed(2))).size > 1))) {
+      const u0 = Math.min(...partners.map((other) => other.bounds.min[axis]));
+      const u1 = Math.max(...partners.map((other) => other.bounds.max[axis]));
+      const r0 = Math.min(...row.map((other) => other.bounds.min[axis]));
+      const r1 = Math.max(...row.map((other) => other.bounds.max[axis]));
+      const over = Math.max(u0 - r0, r1 - u1);
+      // A hinge barrel or bracket lip may stand a little proud of an edge.
+      if (over <= 0.25) continue;
+      const rowAxis = row.length > 1 && new Set(row.map((copy) => copy.bounds.min[axis].toFixed(2))).size > 1;
+      const lead = byId.get(base) ?? pose;
+      const names = partners.map((other) => other.name).join(" and ");
+      const slack = (u1 - u0) - (r1 - r0);
+      if (slack < -0.01) {
+        gaps.push(`${pose.name} hangs ${over.toFixed(2)} in past ${names} along ${axis}: hardware sits within the part it fastens, and the row is ${(r1 - r0).toFixed(2)} in on a ${(u1 - u0).toFixed(2)} in part. Space the copies closer or use fewer`);
+        break;
+      }
+      const inset = Math.min(0.25, slack / 2);
+      const delta = rowAxis ? (u0 + u1) / 2 - (r0 + r1) / 2 : r0 < u0 ? u0 - r0 + inset : u1 - r1 - inset;
+      const spaced = plan.relations.find((relation): relation is Extract<BoardPlan["relations"][number], { kind: "spaced" }> => relation.kind === "spaced" && relation.part === base && relation.axis === axis);
+      let how: string;
+      if (spaced?.start != null) {
+        if (fixSink) fixSink.push({ kind: "row", part: base, axis, start: round(spaced.start + delta) });
+        how = `the row of ${lead.name} starts at ${spaced.start.toFixed(2)}; set its start to ${(spaced.start + delta).toFixed(2)}`;
+      } else how = relationHint(lead, axis, delta, byId, partners[0]);
+      gaps.push(`${pose.name} hangs ${over.toFixed(2)} in past ${names} along ${axis}: hardware sits within the part it fastens. Move ${row.length > 1 ? `the row of ${lead.name}` : lead.name} ${delta > 0 ? WAY[axis][0] : WAY[axis][1]} ${Math.abs(delta).toFixed(2)} in along ${axis}: ${how}`);
+      break;
+    }
+  }
+  // Mitered frame pieces lie in one plane: a rail in front of the stiles leaves the corners open.
+  const framedParts = frameMembers(plan, poses);
+  for (const joint of plan.joints) {
+    const a = byId.get(joint.a);
+    const b = byId.get(joint.b);
+    if (!a || !b || !framedParts.has(a.id) || !framedParts.has(b.id)) continue;
+    const plane = plateAxis(a);
+    if (!plane || plateAxis(b) !== plane || Math.abs(a.bounds.min[plane] - b.bounds.min[plane]) <= 1 / 16) continue;
+    let { mover, anchor } = moverOf(plan, a, b);
+    if (!editable(mover, plane) && editable(anchor, plane)) [mover, anchor] = [anchor, mover];
+    const delta = anchor.bounds.min[plane] - mover.bounds.min[plane];
+    gaps.push(`${mover.name} sits ${Math.abs(delta).toFixed(2)} in out of the frame's plane: mitered frame pieces lie in one plane. ${mover.name} must move ${delta > 0 ? WAY[plane][0] : WAY[plane][1]} ${Math.abs(delta).toFixed(2)} in along ${plane} to line up with ${anchor.name}: ${relationHint(mover, plane, delta, byId, anchor)}`);
+  }
+  // A French cleat's two halves lie parallel, face to face, and overlap in height so the bevels hook.
+  const halves = [...frenchCleats(plan)].map((id) => byId.get(id)).filter((pose): pose is Pose => !!pose);
+  for (let i = 0; i < halves.length; i++) {
+    for (let j = i + 1; j < halves.length; j++) {
+      const a = halves[i];
+      const b = halves[j];
+      if (!joined(plan, a.id, b.id)) continue;
+      const along = (pose: Pose) => (["x", "y", "z"] as const).reduce((high, axis) => (dimOf(pose, axis) > dimOf(pose, high) ? axis : high), "x" as "x" | "y" | "z");
+      const thinA = plateAxis(a);
+      if (along(a) !== along(b) || thinA !== plateAxis(b)) {
+        gaps.push(`${a.name} and ${b.name} are the two halves of a French cleat and must lie parallel: give both the same along and orient`);
+        continue;
+      }
+      if (!thinA) continue;
+      const height = (["x", "y", "z"] as const).find((axis) => axis !== along(a) && axis !== thinA)!;
+      const shared = Math.min(a.bounds.max[height], b.bounds.max[height]) - Math.max(a.bounds.min[height], b.bounds.min[height]);
+      if (shared >= 0.5 * Math.min(dimOf(a, height), dimOf(b, height))) continue;
+      let mover = b;
+      let anchor = a;
+      if (!editable(mover, height) && editable(anchor, height)) [mover, anchor] = [anchor, mover];
+      const delta = midOf(anchor, height) - midOf(mover, height);
+      gaps.push(`${a.name} and ${b.name} do not overlap enough to hook: the halves of a French cleat nest face to face. ${mover.name} must move ${delta > 0 ? WAY[height][0] : WAY[height][1]} ${Math.abs(delta).toFixed(2)} in along ${height} to line up with ${anchor.name}: ${relationHint(mover, height, delta, byId, anchor)}`);
+    }
+  }
+  // A flat shelf hung on a cleat with nothing under or behind it tips off the cleat: it needs a back or brackets.
+  for (const pose of poses) {
+    const part = partOf(pose.id);
+    if (!part || part.stock.kind === "hardware" || !/\b(?:shelf|ledge)\b/.test(words(part)) || plateAxis(pose) !== "y") continue;
+    const mates = linked(pose.id).map((id) => ({ id, part: partOf(id), pose: byId.get(id) }));
+    const onCleat = mates.some((mate) => !!mate.part && /cleat/i.test(words(mate.part))) || plan.joints.some((joint) => joint.kind === "hang" && (joint.a === pose.id || joint.b === pose.id));
+    if (!onCleat) continue;
+    const carried = mates.some((mate) => !!mate.part && !/cleat/i.test(words(mate.part)) && (mate.part.stock.kind === "hardware" ? /bracket|brace|support/i.test(words(mate.part)) : !!mate.pose && plateAxis(mate.pose) !== "y"))
+      || plan.relations.some((relation) => relation.kind === "on-top-of" && relation.part === pose.id && !/cleat/i.test(words(partOf(relation.host) ?? part)));
+    if (!carried) gaps.push(`${pose.name} hangs only on a cleat: a flat shelf needs a back board (the cleat screws to the back) or brackets under it to carry a load. Add a back or brackets joined to ${pose.name}`);
   }
   // Nothing goes below the floor.
   const lowest = [...poses].sort((p, q) => p.bounds.min.y - q.bounds.min.y)[0];

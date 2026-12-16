@@ -41,7 +41,7 @@ export function applyFixes(plan: BoardPlan, fixes: PlanFix[]): BoardPlan {
   let parts = plan.parts;
   const done = new Set<string>();
   for (const fix of fixes) {
-    const key = fix.kind === "drop" ? `${fix.match.part}:${fix.match.axis ?? fix.match.kind}` : fix.kind === "offset" ? `${fix.part}:${fix.axis}` : `${fix.part}:length`;
+    const key = fix.kind === "drop" ? `${fix.match.part}:${fix.match.axis ?? fix.match.kind}` : fix.kind === "offset" || fix.kind === "row" ? `${fix.part}:${fix.axis}` : `${fix.part}:length`;
     if (done.has(key)) continue;
     done.add(key);
     if (fix.kind === "drop") {
@@ -51,6 +51,8 @@ export function applyFixes(plan: BoardPlan, fixes: PlanFix[]): BoardPlan {
       const index = relations.findIndex((relation) => relation.kind === "offset" && relation.part === fix.part && relation.host === fix.host && relation.axis === fix.axis);
       if (index >= 0) relations[index] = { ...(relations[index] as Extract<Relation, { kind: "offset" }>), inches: fix.inches };
       else relations.push({ kind: "offset", part: fix.part, host: fix.host, axis: fix.axis, inches: fix.inches });
+    } else if (fix.kind === "row") {
+      relations = relations.map((relation) => (relation.kind === "spaced" && relation.part === fix.part && relation.axis === fix.axis ? { ...relation, start: fix.start } : relation));
     } else {
       parts = parts.map((part) => (part.id === fix.part ? { ...part, stock: { ...part.stock, length: fix.length } } : part));
     }

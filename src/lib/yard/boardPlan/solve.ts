@@ -490,17 +490,18 @@ function ripCleats(plan: BoardPlan, notes: string[]): BoardPlan {
     if (!part || part.stock.kind === "hardware" || !/cleat/i.test(`${part.name} ${part.role}`)) return true;
     const turn = Math.abs(relation.degrees) % 180;
     const bevel = (turn >= 30 && turn <= 60) || (turn >= 120 && turn <= 150);
-    if (!bevel || relation.axis !== lengthAxis(part.stock, part.along, part.orient)) return true;
+    // About its length it was drawn as a bevel; about any other axis it is a cleat set crooked. Either way the half lies flat against the wall.
+    if (!bevel) return true;
     ripped.add(part.id);
     return false;
   });
   if (!ripped.size) return plan;
-  for (const part of plan.parts) if (ripped.has(part.id)) notes.push(`${part.name}: ripped at 45° along its length, not tilted`);
+  for (const part of plan.parts) if (ripped.has(part.id)) notes.push(`${part.name}: ripped at 45° along its length, not tilted; the two halves hang parallel`);
   return { ...plan, relations };
 }
 
 /** Wall-hung builds keep their height; everything else stands with its lowest point on the floor. */
-function isWallHung(plan: BoardPlan): boolean {
+export function isWallHung(plan: BoardPlan): boolean {
   return plan.joints.some((joint) => joint.kind === "hang")
     || plan.parts.some((part) => /cleat|keyhole|wall[-\s]?(?:mount|plane|hung)/i.test(`${part.name} ${part.role}`))
     || plan.features.some((feature) => /wall[-\s]?(?:mount|hung)|on the wall|french cleat|keyhole/i.test(feature.phrase));
