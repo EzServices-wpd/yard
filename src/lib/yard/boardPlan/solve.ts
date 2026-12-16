@@ -1,4 +1,4 @@
-import { boardPlanSchema, type BoardPlan, type Pose, type SolveResult, type Vec3 } from "./schema";
+import { boardPlanSchema, type BoardPlan, type Placement, type Pose, type SolveResult, type Vec3 } from "./schema";
 
 type Axis = "x" | "y" | "z";
 type Size = { width: number; height: number; depth: number };
@@ -13,6 +13,7 @@ type Work = {
   position: Vec3;
   bound: Record<Axis, boolean>;
   boundWhy: Record<Axis, string>;
+  placedBy: Partial<Record<Axis, Placement>>;
   rotation: Turn;
   rotations: Turn[];
   miters: { end: "start" | "end"; degrees: number }[];
@@ -36,7 +37,8 @@ function localSize(stock: BoardPlan["parts"][number]["stock"], along: Axis, orie
     return { width: thick, height: length, depth: face };
   }
   if (along === "z") return { width: face, height: thick, depth: length };
-  if (along === "y") return { width: face, height: thick, depth: length };
+  // A vertical part laid flat faces front (a frame stile, a wall-hung back): its length still runs up, face across x, thickness front to back.
+  if (along === "y") return { width: face, height: length, depth: thick };
   return { width: length, height: thick, depth: face };
 }
 
@@ -163,14 +165,49 @@ function openingOver(a: Work, b: Work, axis: Axis, sliceAxis: Axis, lo: number, 
   return { opening: rightEdge - leftEdge, leftEdge };
 }
 
-function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[]): string | null {
+const fmt = (inches: number | undefined) => (Math.round((inches ?? 0) * 100) / 100).toFixed(2);
+
+/** The relation behind one axis, in the words a plan uses. */
+export function describePlacement(placement: Placement): string {
+  switch (placement.kind) {
+    case "offset": return `its offset from ${placement.host} (${fmt(placement.inches)} in)`;
+    case "offset-of": return `the offset of ${placement.host} from it (${fmt(placement.inches)} in)`;
+    case "on-top-of": return `its on-top-of ${placement.host}`;
+    case "under": return `${placement.host}'s on-top-of it`;
+    case "centered": return `its centered on ${placement.host}`;
+    case "centered-of": return `${placement.host}'s centered on it`;
+    case "between": return `its between ${placement.host}`;
+    case "spaced": return `the spaced row of ${placement.host}`;
+    case "inherit": return `nothing (it copies ${placement.host}'s)`;
+    case "origin": return "nothing (it sits at the origin)";
+    default:
+      return placement.kind.endsWith("-of")
+        ? `${placement.host}'s ${placement.kind.slice(0, -3)} its ${placement.face} face`
+        : `its ${placement.kind} ${placement.host}'s ${placement.face} face`;
+  }
+}
+
+/** Contacts say more about a build than a bare number, so a clash keeps the contact and drops the number. */
+const PLACEMENT_RANK: Record<string, number> = { between: 5, "on-top-of": 4, under: 4, "flush-with": 3, "attached-to-face": 3, "flush-with-of": 3, "attached-to-face-of": 3, centered: 2, "centered-of": 2, offset: 1, "offset-of": 1, spaced: 1, inherit: 0, origin: 0 };
+
+function clashAdvice(work: Work, axis: Axis, next?: Placement, prev?: Placement): string {
+  if (!next || !prev) return "";
+  const rank = (placement: Placement) => PLACEMENT_RANK[placement.kind] ?? 1;
+  if (prev.kind === "inherit" || prev.kind === "origin") return `. ${work.name}'s ${axis} was copied from ${prev.host ?? "the origin"} before ${describePlacement(next)} ran; give ${work.name} one relation on ${axis} and place it from a part that is already placed`;
+  const drop = rank(next) < rank(prev) ? next : rank(prev) < rank(next) ? prev : next;
+  const keep = drop === next ? prev : next;
+  return `. Two relations set ${work.name}'s ${axis}: ${describePlacement(next)} and ${describePlacement(prev)}. Drop or change ${describePlacement(drop)}; ${describePlacement(keep)} already sets ${axis}. Never put two relations on one axis`;
+}
+
+function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[], placement?: Placement): string | null {
   if (work.bound[axis] && Math.abs(work.position[axis] - value) > TOLERANCE) {
-    clashes.push(`unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and ${work.boundWhy[axis]} wants ${axis} at ${work.position[axis].toFixed(2)}`);
+    clashes.push(`unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and ${work.boundWhy[axis]} wants ${axis} at ${work.position[axis].toFixed(2)}${clashAdvice(work, axis, placement, work.placedBy[axis])}`);
     return null;
   }
   work.position[axis] = value;
   work.bound[axis] = true;
   work.boundWhy[axis] = why;
+  if (placement) work.placedBy[axis] = placement;
   return null;
 }
 
@@ -189,6 +226,7 @@ function workFrom(part: BoardPlan["parts"][number], id = part.id, name = part.na
     position: { x: 0, y: 0, z: 0 },
     bound: { x: false, y: false, z: false },
     boundWhy: { x: "", y: "", z: "" },
+    placedBy: {},
     rotation: { axis: "z", degrees: 0 },
     rotations: [],
     miters: [],
@@ -220,6 +258,7 @@ function poseFrom(work: Work): Pose {
     top,
     miters: work.miters,
     taper: work.taper,
+    placedBy: { ...work.placedBy },
   };
 }
 
@@ -366,10 +405,48 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
       work.rotation = work.rotations[0] ?? { axis: "z", degrees: 0 };
       work.miters = srcPose.miters.map((miter) => ({ ...miter }));
       work.taper = srcPose.taper ? { ...srcPose.taper } : undefined;
+      work.placedBy = { ...(srcPose.placedBy ?? {}), [rel.axis]: { kind: "spaced", host: srcPart.name, hostId: srcPart.id } };
       next.push(poseFrom(work));
     }
   }
   return { plan: { ...plan, parts, joints }, poses: next };
+}
+
+const thinAxisOf = (size: Size): Axis => (size.width <= size.height && size.width <= size.depth ? "x" : size.height <= size.depth ? "y" : "z");
+const longAxisOf = (size: Size): Axis => (size.width >= size.height && size.width >= size.depth ? "x" : size.height >= size.depth ? "y" : "z");
+
+/**
+ * A mitered frame lies in one plane: a stile that a mitered rail spans is turned, if it must be, so its thin side
+ * matches the rail's. Otherwise a stile on edge stands sideways to the rails and the corners cannot meet.
+ */
+function alignFrames(plan: BoardPlan, notes: string[]): BoardPlan {
+  const miters = new Map<string, number>();
+  for (const relation of plan.relations) if (relation.kind === "mitered") miters.set(relation.part, (miters.get(relation.part) ?? 0) + 1);
+  const railOf = new Map<string, string>();
+  for (const relation of plan.relations) {
+    if (relation.kind !== "between" || (miters.get(relation.part) ?? 0) < 2) continue;
+    if (!miters.get(relation.a) || !miters.get(relation.b)) continue;
+    railOf.set(relation.a, relation.part);
+    railOf.set(relation.b, relation.part);
+  }
+  if (!railOf.size) return plan;
+  const byId = new Map(plan.parts.map((part) => [part.id, part]));
+  const parts = plan.parts.map((part) => {
+    const rail = byId.get(railOf.get(part.id) ?? "");
+    if (!rail) return part;
+    const want = thinAxisOf(localSize(rail.stock, rail.along, rail.orient));
+    const size = localSize(part.stock, part.along, part.orient);
+    if (thinAxisOf(size) === want) return part;
+    for (const orient of ["flat", "on-edge", "upright"] as const) {
+      const turned = localSize(part.stock, part.along, orient);
+      if (thinAxisOf(turned) === want && longAxisOf(turned) === longAxisOf(size)) {
+        notes.push(`${part.name}: turned to lie in the frame's plane with ${rail.name}`);
+        return { ...part, orient };
+      }
+    }
+    return part;
+  });
+  return { ...plan, parts };
 }
 
 /** Place every part from its relations. A contradiction is an exact error, not a nudge. */
@@ -377,7 +454,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
   const notes: string[] = [];
-  const plan = fitFixedSpans(applyMeasure(parsed.data), notes);
+  const plan = fitFixedSpans(alignFrames(applyMeasure(parsed.data), notes), notes);
   const clashes: string[] = [];
   const resized = new Map<string, number>();
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
@@ -391,6 +468,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
       position: { x: 0, y: 0, z: 0 },
       bound: { x: false, y: false, z: false },
       boundWhy: { x: "", y: "", z: "" },
+      placedBy: {},
       rotation: { axis: "z", degrees: 0 },
       rotations: [],
       miters: [],
@@ -481,12 +559,30 @@ export function solveBoard(input: BoardPlan): SolveResult {
     const faceAxis: Axis = side === "left" || side === "right" ? "x" : side === "front" || side === "back" ? "z" : "y";
     return faceAxis === axis;
   };
+  // A part resting on several supports, with nothing setting x or z, is centered over them instead of copying the first one's corner.
+  const soft = new Set<object>();
+  for (const part of plan.parts) {
+    const hosts = restsOn.get(part.id);
+    if (!hosts) continue;
+    if (pending.some((rel) => ("host" in rel && rel.host === part.id) || ("a" in rel && (rel.a === part.id || rel.b === part.id)))) continue;
+    const others = jointNeighbours(part.id).filter((id) => !hosts.has(id) && !dependsOn(id, part.id));
+    if (hosts.size < 2 && !others.length) continue;
+    const first = [...hosts][0];
+    for (const axis of ["x", "z"] as Axis[]) {
+      if (pending.some((rel) => rel.part === part.id && rel.kind !== "on-top-of" && setsAxis(rel, axis))) continue;
+      // A spaced row places its copies along that axis from the first one; centering the first would push the row off the supports.
+      if (plan.relations.some((rel) => rel.kind === "spaced" && rel.part === part.id && rel.axis === axis)) continue;
+      const rel = { kind: "centered" as const, part: part.id, host: first, axis };
+      soft.add(rel);
+      pending.push(rel);
+    }
+  }
   const inheritAxes = (work: Work, host: Work, except: Axis) => {
     for (const axis of AXES) {
       if (axis === except || work.bound[axis]) continue;
       const waiting = pending.some((rel, index) => !done.has(index) && rel.part === work.id && setsAxis(rel, axis));
       if (waiting || !host.bound[axis]) continue;
-      bind(work, axis, host.position[axis], "inherit", clashes);
+      bind(work, axis, host.position[axis], "inherit", clashes, { kind: "inherit", host: host.name, hostId: host.id });
     }
   };
   const pullFromHosts = () => {
@@ -522,9 +618,9 @@ export function solveBoard(input: BoardPlan): SolveResult {
       if (relation.kind === "offset") {
         const host = works.get(relation.host);
         if (host && readyAxis(host, relation.axis)) {
-          error = bind(work, relation.axis, host.position[relation.axis] + relation.inches, "offset", clashes);
+          error = bind(work, relation.axis, host.position[relation.axis] + relation.inches, "offset", clashes, { kind: "offset", host: host.name, hostId: host.id, inches: relation.inches });
           inheritAxes(work, host, relation.axis);
-        } else if (work.bound[relation.axis] && host && !host.bound[relation.axis]) error = bind(host, relation.axis, work.position[relation.axis] - relation.inches, "offset", clashes);
+        } else if (work.bound[relation.axis] && host && !host.bound[relation.axis]) error = bind(host, relation.axis, work.position[relation.axis] - relation.inches, "offset", clashes, { kind: "offset-of", host: work.name, hostId: work.id, inches: relation.inches });
         else continue;
         applied = true;
       } else if (relation.kind === "on-top-of" || relation.kind === "centered" || relation.kind === "flush-with" || relation.kind === "attached-to-face") {
@@ -542,9 +638,9 @@ export function solveBoard(input: BoardPlan): SolveResult {
         if (relation.kind === "on-top-of") {
           const rel = partBox.min.y - work.position.y;
           if (readyAxis(host, "y")) {
-            error = bind(work, "y", box.max.y - rel, "on-top-of", clashes);
+            error = bind(work, "y", box.max.y - rel, "on-top-of", clashes, { kind: "on-top-of", host: host.name, hostId: host.id });
             inheritAxes(work, host, "y");
-          } else error = bind(host, "y", partBox.min.y - (box.max.y - host.position.y), "on-top-of", clashes);
+          } else error = bind(host, "y", partBox.min.y - (box.max.y - host.position.y), "on-top-of", clashes, { kind: "under", host: work.name, hostId: work.id });
         } else if (relation.kind === "centered") {
           const rel = (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - work.position[relation.axis];
           let mid = (box.min[relation.axis] + box.max[relation.axis]) / 2;
@@ -552,9 +648,10 @@ export function solveBoard(input: BoardPlan): SolveResult {
             const group = centerGroup(work.id, host, relation.axis);
             if (group === "wait") { waitingBetween = true; continue; }
             if (group) mid = (group.min + group.max) / 2;
-            error = bind(work, relation.axis, mid - rel, "centered", clashes);
+            if (!group && soft.has(relation)) error = bind(work, relation.axis, host.position[relation.axis], "inherit", clashes, { kind: "inherit", host: host.name, hostId: host.id });
+            else error = bind(work, relation.axis, mid - rel, "centered", clashes, { kind: "centered", host: group ? `the parts under it (${host.name} and the rest)` : host.name, hostId: host.id });
             inheritAxes(work, host, relation.axis);
-          } else error = bind(host, relation.axis, (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - ((box.min[relation.axis] + box.max[relation.axis]) / 2 - host.position[relation.axis]), "centered", clashes);
+          } else error = bind(host, relation.axis, (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - ((box.min[relation.axis] + box.max[relation.axis]) / 2 - host.position[relation.axis]), "centered", clashes, { kind: "centered-of", host: work.name, hostId: work.id });
         } else {
           const side = relation.face;
           const axis: Axis = side === "left" || side === "right" ? "x" : side === "front" || side === "back" ? "z" : "y";
@@ -566,9 +663,9 @@ export function solveBoard(input: BoardPlan): SolveResult {
           const rel = edge - work.position[axis];
           const target = high ? box.max[axis] : box.min[axis];
           if (readyAxis(host, axis)) {
-            error = bind(work, axis, target - rel, relation.kind, clashes);
+            error = bind(work, axis, target - rel, relation.kind, clashes, { kind: relation.kind, host: host.name, hostId: host.id, face: relation.face });
             inheritAxes(work, host, axis);
-          } else error = bind(host, axis, edge - (target - host.position[axis]), relation.kind, clashes);
+          } else error = bind(host, axis, edge - (target - host.position[axis]), relation.kind, clashes, { kind: `${relation.kind}-of`, host: work.name, hostId: work.id, face: relation.face });
         }
         applied = true;
       } else if (relation.kind === "between") {
@@ -645,8 +742,17 @@ export function solveBoard(input: BoardPlan): SolveResult {
           work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
           notes.push(`${work.name}: ${fit.note}${work.rotations.length ? "; length set along its tilt to bridge the opening at its height" : ""}`);
         }
+        // Mitered frame pieces meet at the corners: a mitered rail set between mitered stiles runs out to their outside faces.
+        if (!work.rotations.length && Math.abs(slope - 1) < 0.01 && work.miters.length >= 2 && a.miters.length && b.miters.length) {
+          const low = world(a).min[axis] <= world(b).min[axis] ? a : b;
+          const length = Math.round(((resized.get(work.id) ?? spec.stock.length) + spanOf(a) + spanOf(b)) * 1000) / 1000;
+          resized.set(work.id, length);
+          work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
+          found.leftEdge -= spanOf(low);
+          notes.push(`${work.name}: mitered, so it runs to the outside corners (${length} in long point)`);
+        }
         const fitted = world(work);
-        error = bind(work, axis, found.leftEdge - (fitted.min[axis] - work.position[axis]), "between", clashes);
+        error = bind(work, axis, found.leftEdge - (fitted.min[axis] - work.position[axis]), "between", clashes, { kind: "between", host: `${a.name} and ${b.name}` });
         applied = true;
       }
       if (error) return { ok: false, errors: [error] };
@@ -669,12 +775,27 @@ export function solveBoard(input: BoardPlan): SolveResult {
       work.position[axis] = 0;
       work.bound[axis] = true;
       work.boundWhy[axis] = "origin";
+      work.placedBy[axis] = { kind: "origin" };
     }
   }
   if (clashes.length) return { ok: false, errors: [clashes[0]] };
+  // A soft centering that never found its group copies its host, as it would have without it.
+  pending.forEach((relation, index) => {
+    if (done.has(index) || !soft.has(relation) || relation.kind !== "centered") return;
+    const work = works.get(relation.part);
+    const host = works.get(relation.host);
+    if (!work || !host || !host.bound[relation.axis]) return;
+    if (!work.bound[relation.axis]) bind(work, relation.axis, host.position[relation.axis], "inherit", clashes, { kind: "inherit", host: host.name, hostId: host.id });
+    done.add(index);
+  });
   const stuck = pending.filter((_, index) => !done.has(index));
   if (stuck.length) {
-    return { ok: false, errors: stuck.map((relation) => `unsatisfiable: ${relation.kind} for ${byId.get(relation.part)?.name ?? relation.part} could not be placed`) };
+    return { ok: false, errors: stuck.map((relation) => {
+      const host = "host" in relation ? works.get(relation.host) : undefined;
+      const missing = host ? AXES.filter((axis) => !host.bound[axis]) : [];
+      const why = host && missing.length ? `: ${host.name} has no ${missing.join(" or ")} of its own. Place ${host.name} from a part that is placed, or place ${byId.get(relation.part)?.name ?? relation.part} from another host` : `: nothing it depends on was placed. Place it from a part that is placed`;
+      return `unsatisfiable: ${relation.kind} for ${byId.get(relation.part)?.name ?? relation.part} could not be placed${why}`;
+    }) };
   }
   for (const relation of pending) {
     if (relation.kind !== "offset" && relation.kind !== "centered" && relation.kind !== "on-top-of" && relation.kind !== "flush-with" && relation.kind !== "attached-to-face") continue;

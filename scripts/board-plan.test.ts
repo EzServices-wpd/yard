@@ -608,13 +608,17 @@ describe("board plan round 4", () => {
     assert.ok(gaps.some((line) => /entrance/.test(line) && /no part has that cut/.test(line)), gaps.join(" | "));
   });
 
-  it("rejects one 1x10 used as a 22 in top and accepts edge-glued boards", () => {
+  it("buys an 18 in top from 1x10 as edge-glued boards and accepts edge-glued leaves", () => {
     const wide = solveBoard(plan({
       parts: [{ id: "top", name: "Top", role: "top", along: "x", stock: { ...pineBoard, nominal: "1x10", length: 22, actual: { thick: 0.75, face: 18 }, price: { source: "estimate", usd: 12 } } }],
     }));
     assert.equal(wide.ok, true);
     if (!wide.ok) return;
-    assert.ok(checkBoard(wide.plan, wide.poses, compileBoard(wide.plan, wide.poses)).some((line) => /edge-glued|sheet goods/.test(line)));
+    const wideBuy = compileBoard(wide.plan, wide.poses);
+    assert.equal(checkBoard(wide.plan, wide.poses, wideBuy).some((line) => /edge-glued|sheet goods/.test(line)), false);
+    assert.match(wideBuy.buy.cutList[0].notes ?? "", /Edge-glue 2 boards 9.25 in wide/);
+    assert.ok(wideBuy.buy.bom.some((line) => /glue/i.test(line.name)));
+    assert.equal(wideBuy.buy.instructions[0].title, "Glue up Top");
     const glued = solveBoard(plan({
       parts: [
         { id: "a", name: "Leaf A", role: "top", along: "x", stock: { ...pineBoard, nominal: "1x10", length: 22, actual: { thick: 0.75, face: 9.25 } } },
@@ -1194,13 +1198,34 @@ describe("board plan round 5 rulebook", () => {
     assert.equal(compiled.project.panels[0].cutouts, undefined);
   });
 
-  it("rejects a 1.5 by 25 part that no single board can supply", () => {
+  it("buys a 1.5 by 25 face that no single board can supply as edge-glued boards, glue and a glue-up step", () => {
     const solved = solveBoard(plan({
       parts: [{ id: "top", name: "Top", role: "top", along: "x", stock: { ...pineBoard, nominal: "1.5x25", length: 22, actual: { thick: 1.5, face: 25 }, price: { source: "estimate", usd: 12 } } }],
     }));
     assert.equal(solved.ok, true);
     if (!solved.ok) return;
-    assert.ok(checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses)).some((line) => /edge-glued|sheet goods/.test(line)));
+    const out = compileBoard(solved.plan, solved.poses);
+    assert.deepEqual(checkBoard(solved.plan, solved.poses, out).filter((line) => /edge-glued|sheet goods/.test(line)), []);
+    const row = out.buy.bom.find((line) => /1.5x25/.test(line.name))!;
+    assert.match(row.notes ?? "", /edge-glued, 5 boards per panel/);
+    assert.equal(row.quantity, 2, "five 22 in strips nest three to a 6 ft board");
+    assert.ok(out.buy.bom.some((line) => /glue/i.test(line.name)));
+    assert.match(out.buy.instructions[0].description, /Edge-glue 5 boards/);
+  });
+
+  it("buys a 6 ft butcher block from estimated maple as five 6 ft boards and glue, not one 25 in board", () => {
+    const solved = solveBoard(plan({
+      name: "Butcher block",
+      parts: [{ id: "top", name: "Countertop", role: "top", along: "x", orient: "flat", stock: { kind: "board", species: "maple", nominal: "8/4", actual: { thick: 1.5, face: 25 }, length: 72, price: { source: "estimate", usd: 300 } } }],
+    }));
+    assert.equal(solved.ok, true);
+    if (!solved.ok) return;
+    const out = compileBoard(solved.plan, solved.poses);
+    const row = out.buy.bom.find((line) => /maple/.test(line.name))!;
+    assert.match(row.name, /maple 8\/4 × 5.5 in × 6 ft/);
+    assert.equal(row.quantity, 5);
+    assert.ok(out.buy.bom.some((line) => /glue/i.test(line.name)));
+    assert.equal(out.buy.instructions[0].title, "Glue up Countertop");
   });
 
   it("allows a mitered corner and still rejects a full overlap", () => {
@@ -1440,7 +1465,8 @@ describe("board plan round 7: root fixes from the dev6 live run", () => {
       parts: [
         { id: "top", name: "Top rail", role: "rail", along: "x", orient: "flat", stock: { ...rail, length: 12 } },
         { id: "bottom", name: "Bottom rail", role: "rail", along: "x", orient: "flat", stock: { ...rail, length: 12 } },
-        { id: "left", name: "Left rail", role: "rail", along: "y", orient: "flat", fixed: true, fixedWhy: "bought rail", stock: rail },
+        // Its length runs front to back, so it cannot span the up-and-down opening between the rails.
+        { id: "left", name: "Left rail", role: "rail", along: "z", orient: "flat", fixed: true, fixedWhy: "bought rail", stock: rail },
       ],
       relations: [
         { kind: "offset", part: "bottom", host: "top", axis: "y", inches: -10 },
@@ -1740,7 +1766,7 @@ describe("board plan round 8: group centering, overhang, actionable messages, tw
     const out = gapsOf(stool(false));
     const hang = out.gaps.find((gap) => /Seat overhangs the body below it/.test(gap));
     assert.ok(hang, out.gaps.join(" | "));
-    assert.match(hang!, /Move Seat (to the right|forward) \d+\.\d\d in along [xz] to center it over the body/);
+    assert.match(hang!, /Seat must move (to the right|forward) \d+\.\d\d in along [xz] to center over the body: Seat's [xz] comes from its centered on Leg 1; replace that centered with an offset from Leg 1 of/);
   });
 
   it("says which part to move, which way and how far for a gap or a joint that sinks in", () => {
@@ -1751,10 +1777,10 @@ describe("board plan round 8: group centering, overhang, actionable messages, tw
     });
     const apart = gapsOf(pair(6, "screw")).gaps.find((gap) => /do not touch/.test(gap));
     assert.ok(apart);
-    assert.match(apart!, /\. Move Rail to the left \d+\.\d\d in along x so it meets Post$/);
+    assert.match(apart!, /\. Rail must move to the left 4\.50 in along x to meet Post: Rail's x comes from its offset from Post; set that offset to 1\.50 \(now 6\.00\)$/);
     const sunk = gapsOf(pair(0.5, "glue")).gaps.find((gap) => /embeds/.test(gap));
     assert.ok(sunk);
-    assert.match(sunk!, /^overlap: Rail embeds .* allowance\. Move Rail (to the right|to the left|up|down|forward|back) \d+\.\d\d in along [xyz] so it sits against Post instead of inside it$/);
+    assert.match(sunk!, /^overlap: Rail embeds .* allowance\. Rail must move (to the right|to the left|up|down|forward|back) \d+\.\d\d in along [xyz] to sit against Post: /);
   });
 
   it("asks for two first plans at once and serves the first that passes, else repairs the one that got further", async () => {
@@ -1802,3 +1828,191 @@ describe("board plan round 8: group centering, overhang, actionable messages, tw
     assert.match(system, /Center a seat, lid or top on the whole group/);
   });
 });
+
+describe("board plan round 9: relation hints, hardware, group cover, glue-ups, mitered frames", () => {
+  const gapsOf = (input: BoardPlan) => {
+    const solved = solveBoard(input);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return { gaps: [] as string[], compiled: undefined as never, solved };
+    const compiled = compileBoard(solved.plan, solved.poses);
+    return { gaps: checkBoard(solved.plan, solved.poses, compiled), compiled, solved };
+  };
+  const two = { ...pineBoard, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 3 } };
+  const leg = (id: string, name: string, length = 18) => ({ id, name, role: "leg", along: "y" as const, orient: "upright" as const, stock: { ...two, length } });
+  const legs = [leg("l1", "Leg 1"), leg("l2", "Leg 2"), leg("l3", "Leg 3"), leg("l4", "Leg 4")];
+  const legRelations = [
+    { kind: "offset" as const, part: "l2", host: "l1", axis: "x" as const, inches: 12.5 },
+    { kind: "offset" as const, part: "l3", host: "l1", axis: "z" as const, inches: 12.5 },
+    { kind: "offset" as const, part: "l4", host: "l2", axis: "z" as const, inches: 12.5 },
+  ];
+  const seat = (face: number) => ({ id: "seat", name: "Seat", role: "seat", along: "x" as const, orient: "flat" as const, stock: { kind: "sheet" as const, species: "pine", nominal: "3/4 plywood", actual: { thick: 0.75, face }, length: 14, price: { source: "estimate" as const, usd: 20 } } });
+
+  it("names both relations in a clash and says which one to drop", () => {
+    const solved = solveBoard(plan({
+      parts: [leg("l1", "Leg 1"), seat(14)],
+      relations: [{ kind: "on-top-of", part: "seat", host: "l1" }, { kind: "offset", part: "seat", host: "l1", axis: "y", inches: 10 }],
+      joints: [{ a: "seat", b: "l1", kind: "screw" }],
+    }));
+    assert.equal(solved.ok, false);
+    if (solved.ok) return;
+    assert.match(solved.errors[0], /wants y at .* wants y at/);
+    assert.match(solved.errors[0], /Two relations set Seat's y: .*Drop or change its offset from Leg 1 \(10\.00 in\); its on-top-of Leg 1 already sets y\. Never put two relations on one axis/);
+  });
+
+  it("points a gap at the relation that placed the part and the number to give it", () => {
+    const rail = { id: "rail", name: "Rail", role: "rail", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 10 } };
+    const offset = gapsOf(plan({ parts: [leg("post", "Post"), rail], relations: [{ kind: "offset", part: "rail", host: "post", axis: "x", inches: 6 }], joints: [{ a: "rail", b: "post", kind: "screw" }] }));
+    assert.ok(offset.gaps.some((gap) => /Rail's x comes from its offset from Post; set that offset to 1\.50 \(now 6\.00\)/.test(gap)), offset.gaps.join(" | "));
+    const reverse = gapsOf(plan({ parts: [leg("post", "Post"), rail], relations: [{ kind: "offset", part: "post", host: "rail", axis: "x", inches: -6 }], joints: [{ a: "rail", b: "post", kind: "screw" }] }));
+    assert.ok(reverse.gaps.some((gap) => /comes from (its offset from|the offset of) /.test(gap) && /set that offset to/.test(gap)), reverse.gaps.join(" | "));
+  });
+
+  it("tells the repair to edit the named relation and never add a second one on an axis", async () => {
+    const seen: string[] = [];
+    let system = "";
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    try {
+      await planBoard("stool", {
+        budgetMs: 5_000,
+        complete: async (messages, call) => {
+          system = messages[0].content;
+          if (call?.kind === "repair") { seen.push(messages[1].content); return { ok: false, error: "stop" }; }
+          return { ok: true, text: JSON.stringify(plan({ parts: [leg("l1", "Leg 1"), seat(14)], relations: [{ kind: "on-top-of", part: "seat", host: "l1" }, { kind: "offset", part: "seat", host: "l1", axis: "y", inches: 10 }] })) };
+        },
+      });
+    } finally {
+      if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+      else process.env.YARD_BOARD_PLAN = previous;
+    }
+    assert.match(system, /edit the relation that sets that axis .*never add a second relation on the same axis/);
+    assert.match(seen[0], /Edit that relation in place/);
+    assert.match(seen[0], /Drop or change its offset from Leg 1/);
+  });
+
+  it("lets hardware and dowel pins go into the wood without a joint", () => {
+    const board = { id: "back", name: "Back board", role: "back", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 12 } };
+    const anchor = { id: "anchor", name: "Wall anchor", role: "wall anchor", along: "z" as const, stock: { ...pineBoard, kind: "hardware" as const, length: 2, actual: { thick: 0.25, face: 0.25 }, price: { source: "estimate" as const, usd: 1 } } };
+    const peg = { id: "peg", name: "Peg", role: "peg", along: "z" as const, stock: { kind: "dowel" as const, species: "oak", nominal: "1/2 dowel", actual: { thick: 0.5, face: 0.5 }, length: 3, price: { source: "estimate" as const, usd: 1 } } };
+    const out = gapsOf(plan({ parts: [board, anchor, peg], relations: [{ kind: "offset", part: "anchor", host: "back", axis: "x", inches: 2 }, { kind: "offset", part: "peg", host: "back", axis: "x", inches: 6 }], joints: [{ a: "peg", b: "back", kind: "glue" }] }));
+    assert.deepEqual(out.gaps.filter((gap) => /overlap/.test(gap)), []);
+  });
+
+  const cleatPlan = (halves: 1 | 2) => plan({
+    name: "Key holder",
+    parts: [
+      { id: "back", name: "Back board", role: "back", along: "x", orient: "on-edge", stock: { ...pineBoard, length: 12, nominal: "1x6", actual: { thick: 0.75, face: 5.5 } } },
+      { id: "cleat", name: "French cleat", role: "french cleat", along: "x", orient: "on-edge", stock: { ...pineBoard, length: 10, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+      ...(halves === 2 ? [{ id: "wallCleat", name: "Wall cleat", role: "french cleat", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 10, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } }] : []),
+      { id: "anchor", name: "Wall anchors", role: "wall anchor", along: "z", stock: { ...pineBoard, kind: "hardware", length: 1, actual: { thick: 0.25, face: 0.25 }, price: { source: "estimate", usd: 2 } } },
+    ],
+    relations: [
+      { kind: "attached-to-face", part: "cleat", host: "back", face: "back" },
+      { kind: "offset", part: "cleat", host: "back", axis: "y", inches: 3 },
+      { kind: "centered", part: "cleat", host: "back", axis: "x" },
+      ...(halves === 2 ? [
+        { kind: "offset" as const, part: "wallCleat", host: "cleat", axis: "y" as const, inches: 0.75 },
+        { kind: "offset" as const, part: "wallCleat", host: "cleat", axis: "z" as const, inches: -0.5 },
+        { kind: "centered" as const, part: "wallCleat", host: "cleat", axis: "x" as const },
+      ] : []),
+      { kind: "attached-to-face", part: "anchor", host: halves === 2 ? "wallCleat" : "cleat", face: "back" },
+    ],
+    joints: [
+      { a: "cleat", b: "back", kind: "screw" },
+      ...(halves === 2 ? [{ a: "cleat", b: "wallCleat", kind: "hang" as const }, { a: "anchor", b: "wallCleat", kind: "screw" as const }] : [{ a: "anchor", b: "cleat", kind: "hang" as const }]),
+    ],
+    features: [{ phrase: "hangs on a French cleat", partIds: ["cleat"], buyNames: [], stepTitles: [] }],
+  });
+
+  it("needs both halves of a French cleat and lets them nest", () => {
+    const one = gapsOf(cleatPlan(1));
+    assert.ok(one.gaps.some((gap) => /a French cleat has two halves/.test(gap)), one.gaps.join(" | "));
+    const both = gapsOf(cleatPlan(2));
+    assert.deepEqual(both.gaps.filter((gap) => /two halves|embeds .*cleat|cleat .*embeds/i.test(gap)), []);
+  });
+
+  it("centers a seat that rests on several legs with no centering, and keeps a spaced row where it starts", () => {
+    const out = gapsOf(plan({
+      parts: [...legs, seat(10)],
+      relations: [...legRelations, { kind: "on-top-of", part: "seat", host: "l1" }],
+      joints: ["l1", "l2", "l3", "l4"].map((id) => ({ a: "seat", b: id, kind: "screw" as const })),
+    }));
+    assert.ok(out.solved.ok, JSON.stringify(out.solved));
+    if (!out.solved.ok) return;
+    const s = out.solved.poses.find((pose) => pose.id === "seat")!;
+    assert.ok(Math.abs((s.bounds.min.x + s.bounds.max.x) / 2 - 7) < 0.05, String(s.bounds.min.x));
+    assert.ok(Math.abs((s.bounds.min.z + s.bounds.max.z) / 2 - 7) < 0.05, String(s.bounds.min.z));
+    const slats = gapsOf(plan({
+      parts: [
+        { id: "a", name: "Left side", role: "side", along: "z", orient: "on-edge", stock: { ...pineBoard, length: 7.25 } },
+        { id: "b", name: "Right side", role: "side", along: "z", orient: "on-edge", stock: { ...pineBoard, length: 7.25 } },
+        { id: "slat", name: "Slat", role: "slat", along: "x", orient: "flat", stock: { ...pineBoard, length: 11, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+      ],
+      relations: [
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 11.75 },
+        { kind: "between", part: "slat", a: "a", b: "b", axis: "x" },
+        { kind: "on-top-of", part: "slat", host: "a" }, { kind: "on-top-of", part: "slat", host: "b" },
+        { kind: "spaced", part: "slat", axis: "z", count: 4, gap: 0.25, measure: "clear" },
+      ],
+      joints: [{ a: "slat", b: "a", kind: "screw" }, { a: "slat", b: "b", kind: "screw" }],
+    }));
+    assert.deepEqual(slats.gaps.filter((gap) => /do not touch/.test(gap)), []);
+  });
+
+  it("sends back a top that does not cover the legs under it, with a resize or a move", () => {
+    const small = gapsOf(plan({
+      parts: [...legs, seat(11.25)],
+      relations: [...legRelations, ...["l1", "l2", "l3", "l4"].map((id) => ({ kind: "on-top-of" as const, part: "seat", host: id }))],
+      joints: ["l1", "l2", "l3", "l4"].map((id) => ({ a: "seat", b: id, kind: "screw" as const })),
+    }));
+    assert.ok(small.gaps.some((gap) => /Seat does not cover .* along z: the supports span 14\.00 in and Seat is 11\.25 in\. Make Seat at least 14\.00 in along z/.test(gap)), small.gaps.join(" | "));
+    const shifted = gapsOf(plan({
+      parts: [...legs, seat(14)],
+      relations: [...legRelations, { kind: "on-top-of", part: "seat", host: "l1" }, { kind: "offset", part: "seat", host: "l1", axis: "x", inches: 2 }, { kind: "offset", part: "seat", host: "l1", axis: "z", inches: 0 }],
+      joints: ["l1", "l2", "l3", "l4"].map((id) => ({ a: "seat", b: id, kind: "screw" as const })),
+    }));
+    assert.ok(shifted.gaps.some((gap) => /Seat does not cover .* along x: .* Seat must move to the left 2\.00 in along x to center over them: Seat's x comes from its offset from Leg 1; set that offset to 0\.00 \(now 2\.00\)/.test(gap)), shifted.gaps.join(" | "));
+  });
+
+  const frame = (stileMiters: boolean) => {
+    const stick = { ...pineBoard, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } };
+    return plan({
+      name: "Picture frame",
+      parts: [
+        { id: "left", name: "Left stile", role: "stile", along: "y", orient: "on-edge", stock: { ...stick, length: 14 } },
+        { id: "right", name: "Right stile", role: "stile", along: "y", orient: "on-edge", stock: { ...stick, length: 14 } },
+        { id: "top", name: "Top rail", role: "rail", along: "x", orient: "on-edge", stock: { ...stick, length: 16 } },
+        { id: "bottom", name: "Bottom rail", role: "rail", along: "x", orient: "on-edge", stock: { ...stick, length: 16 } },
+      ],
+      relations: [
+        { kind: "offset", part: "right", host: "left", axis: "x", inches: 18 },
+        { kind: "between", part: "top", a: "left", b: "right", axis: "x" },
+        { kind: "between", part: "bottom", a: "left", b: "right", axis: "x" },
+        { kind: "flush-with", part: "top", host: "left", face: "top" },
+        { kind: "flush-with", part: "bottom", host: "left", face: "bottom" },
+        ...(["top", "bottom", ...(stileMiters ? ["left", "right"] : [])] as const).flatMap((id) => (["start", "end"] as const).map((end) => ({ kind: "mitered" as const, part: id, end, degrees: 45 }))),
+      ],
+      joints: [{ a: "top", b: "left", kind: "glue" }, { a: "top", b: "right", kind: "glue" }, { a: "bottom", b: "left", kind: "glue" }, { a: "bottom", b: "right", kind: "glue" }],
+    });
+  };
+
+  it("lays mitered stiles in the rails' plane and runs mitered rails out to the corners", () => {
+    const out = gapsOf(frame(true));
+    if (!out.solved.ok) return;
+    const left = out.solved.poses.find((pose) => pose.id === "left")!;
+    const top = out.solved.poses.find((pose) => pose.id === "top")!;
+    assert.equal(left.size.width, 1.5, "the stile's face runs across x, like the rails'");
+    assert.equal(left.size.depth, 0.75);
+    assert.ok(Math.abs(top.bounds.min.x - left.bounds.min.x) < 0.01 && Math.abs(top.size.width - 19.5) < 0.01, JSON.stringify(top.bounds));
+    assert.equal(out.compiled.project.overall.width, 19.5);
+    const cuts = Object.fromEntries(out.compiled.buy.cutList.map((cut) => [cut.name, cut.lengthIn]));
+    assert.deepEqual(cuts, { "Left stile": 14, "Right stile": 14, "Top rail": 19.5, "Bottom rail": 19.5 });
+    assert.deepEqual(out.gaps, []);
+  });
+
+  it("sends back a mitered rail butted to a square stile", () => {
+    const out = gapsOf(frame(false));
+    assert.ok(out.gaps.some((gap) => /Top rail is mitered and Left stile is cut square where they meet/.test(gap)), out.gaps.join(" | "));
+  });
+});
+

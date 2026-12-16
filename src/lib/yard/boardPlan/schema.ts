@@ -101,6 +101,9 @@ export type BoardPlan = z.infer<typeof boardPlanSchema>;
 
 export type Vec3 = { x: number; y: number; z: number };
 
+/** Which relation set one axis of a part, so a repair can name the relation to edit. */
+export type Placement = { kind: string; host?: string; hostId?: string; inches?: number; face?: string };
+
 export type Pose = {
   id: string;
   name: string;
@@ -118,6 +121,8 @@ export type Pose = {
   top: Vec3;
   miters: { end: "start" | "end"; degrees: number }[];
   taper?: { from: number; to: number };
+  /** The relation that set each axis. Missing means nothing set it. */
+  placedBy?: Partial<Record<"x" | "y" | "z", Placement>>;
 };
 
 export type SolveResult =

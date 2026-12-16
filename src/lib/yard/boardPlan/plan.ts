@@ -49,6 +49,8 @@ const SYSTEM = [
   "spaced {part,axis,count,gap,start,end,measure} copies along one axis. start is where the row starts. clear gap is the space between faces. center gap is center to center.",
   "Also: on-top-of, flush-with, attached-to-face (sits outside the face), centered, offset {axis,inches}, angled, mitered, taper {from,to}. One contact per pair.",
   "Center a seat, lid or top on the whole group of legs or sides it rests on: join it to each of them, and the solver centers it over that group, not over one leg or side.",
+  "Each axis of a part is set by one relation. To move a part, edit the relation that sets that axis (its inches, face or host); never add a second relation on the same axis.",
+  "A mitered frame's pieces meet at the corners, each mitered at both ends. A French cleat is two halves, one on the wall and one on the build, joined with a hang joint.",
   "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. A wall-hung back or board stands upright: orient on-edge, the cleat on its back face. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
   "Listing catalogId must be that species, else estimate. Worked table:",
   JSON.stringify(WORKED_TABLE),
@@ -227,6 +229,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
       : [
         prompt,
         "The last plan failed. Return one corrected JSON plan. Keep what worked and fix each failure below.",
+        "Each failure names the relation that placed the part and the value to give it. Edit that relation in place (change its inches, face or host, or drop it). Never add a second relation on an axis another relation already sets.",
         ...failures.slice(0, 8).map((line) => `- ${line}`),
         ...(lastPlan ? ["The plan that failed:", lastPlan.slice(0, 12000)] : []),
       ].join("\n");
