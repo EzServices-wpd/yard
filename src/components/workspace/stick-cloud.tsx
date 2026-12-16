@@ -13,6 +13,7 @@ import { BENCH_INK, SHOP_GROUND, STEP_GLOW, plyCount, shopLook } from "@/compone
 import { panelRenderLook } from "@/lib/yard/partStock";
 import { isBoughtHardwareName } from "@/lib/yard/boughtHardware";
 import { doorHingeLayout } from "@/lib/yard/hingedLeaf";
+import { boardTurnPivot } from "@/lib/yard/geometry";
 import {
   BarPull,
   CoatHook,
@@ -106,6 +107,13 @@ export function PanelMesh({
   // panel.yaw is Three.js Y-up radians (see tableFitted / panelWorldCorners).
   let groupRot: [number, number, number] = [0, yaw, 0];
   let meshPos: [number, number, number] = [0, 0, 0];
+  if (panel.rotation && Math.abs(panel.rotation.degrees) > 0.05) {
+    const pivot = boardTurnPivot(panel.size, panel.rotation);
+    const rad = (panel.rotation.degrees * Math.PI) / 180;
+    groupPos = [(panel.position.x + pivot.x) * explode, panel.position.y + pivot.y, (panel.position.z + pivot.z) * explode];
+    groupRot = panel.rotation.axis === "x" ? [rad, 0, 0] : panel.rotation.axis === "y" ? [0, rad, 0] : [0, 0, rad];
+    meshPos = [w / 2 - pivot.x, h / 2 - pivot.y, d / 2 - pivot.z];
+  }
 
   if (leaf && open) {
     const left = leaf.hinge === "left";

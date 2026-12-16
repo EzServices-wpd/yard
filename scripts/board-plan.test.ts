@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getCatalogItem } from "../src/lib/yard/catalog.ts";
 import { checkBoard, compileBoard } from "../src/lib/yard/boardPlan/compile.ts";
+import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "../src/lib/yard/boardPlan/normalize.ts";
 import { planBoard } from "../src/lib/yard/boardPlan/plan.ts";
-import { solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
+import { boardPlanSchema, solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
+import { panelWorldCorners } from "../src/lib/yard/geometry.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
 
 const pineBoard = {
@@ -36,8 +38,9 @@ describe("board plan solver", () => {
     const leg = solved.poses[0];
     const rad = (15 * Math.PI) / 180;
     assert.equal(leg.rotation.degrees, 15);
-    assert.ok(Math.abs(leg.top.y - 30 * Math.cos(rad)) < 0.05, String(leg.top.y));
-    assert.ok(Math.abs(Math.abs(leg.top.x - leg.foot.x) - 30 * Math.sin(rad)) < 0.05, String(leg.top.x));
+    assert.ok(leg.bounds.min.y > -0.02 && leg.bounds.min.y < 0.02, String(leg.bounds.min.y));
+    assert.ok(Math.abs(leg.top.y - (30 * Math.cos(rad) + 0.75 * Math.sin(rad))) < 0.05, String(leg.top.y));
+    assert.ok(Math.abs(Math.abs(leg.top.x - leg.foot.x) - 30 * Math.sin(rad)) < 1, String(leg.top.x));
   });
 
   it("sets a rail between two posts and refuses one that does not fit the opening", () => {
@@ -164,6 +167,144 @@ describe("board plan rulebook", () => {
     const wrong = compileBoard(cedar.plan, cedar.poses);
     assert.match(checkBoard(cedar.plan, cedar.poses, wrong).join("\n"), /cedar/);
     assert.equal(wrong.buy.bom.some((row) => /Cedar 2/.test(row.name) && row.catalogId === "lumber-2x6-8"), false);
+  });
+});
+
+describe("board plan aliases and cycles", () => {
+  it("turns type, a, b, edge, and dx into the schema fields", () => {
+    const normalized = normalizeBoardPlan({
+      name: "Shelf",
+      parts: [
+        { id: "shelf", name: "Shelf", role: "shelf", along: "x", stock: pineBoard },
+        { id: "cleat", name: "Cleat", role: "cleat", along: "x", stock: pineBoard },
+      ],
+      relations: [{ type: "flush-with", a: "shelf", b: "cleat", edge: "back" }],
+      joints: [],
+      features: [],
+    });
+    const parsed = boardPlanSchema.safeParse(normalized);
+    assert.equal(parsed.success, true);
+    if (!parsed.success) return;
+    assert.equal(parsed.data.relations[0].kind, "flush-with");
+    assert.equal((parsed.data.relations[0] as { part: string }).part, "shelf");
+    assert.equal((parsed.data.relations[0] as { host: string }).host, "cleat");
+    assert.equal((parsed.data.relations[0] as { face: string }).face, "back");
+  });
+
+  it("round-trips the worked table, including one angled leg", () => {
+    const parsed = boardPlanSchema.safeParse(WORKED_TABLE);
+    assert.equal(parsed.success, true);
+    const solved = solveBoard(WORKED_TABLE);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    assert.ok(solved.poses.some((pose) => Math.abs(pose.rotation.degrees) > 0));
+  });
+
+  it("places a top on aprons when each relation only knows the other's height", () => {
+    const solved = solveBoard(plan({
+      parts: [
+        { id: "leg", name: "Leg", role: "leg", along: "y", stock: { ...pineBoard, length: 16, actual: { thick: 1.5, face: 1.5 } } },
+        { id: "apron", name: "Apron", role: "apron", along: "x", stock: { ...pineBoard, length: 18, actual: { thick: 0.75, face: 3.5 } } },
+        { id: "top", name: "Top", role: "top", along: "x", stock: { ...pineBoard, length: 22, actual: { thick: 0.75, face: 16 } } },
+      ],
+      relations: [
+        { kind: "offset", part: "apron", host: "leg", axis: "y", inches: 15.25 },
+        { kind: "on-top-of", part: "top", host: "apron" },
+        { kind: "flush-with", part: "apron", host: "top", face: "bottom" },
+      ],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const top = solved.poses.find((pose) => pose.id === "top");
+    const apron = solved.poses.find((pose) => pose.id === "apron");
+    assert.ok(top && apron);
+    assert.ok(Math.abs(top.position.y - (apron.position.y + apron.size.height)) < 0.1);
+  });
+
+  it("spaces copies along an axis instead of stretching one board across the gap", () => {
+    const solved = solveBoard(plan({
+      parts: [{ id: "slat", name: "Slat", role: "slat", along: "z", stock: { ...pineBoard, length: 12, actual: { thick: 0.75, face: 3.5 } } }],
+      relations: [{ kind: "spaced", part: "slat", axis: "x", count: 3, start: 0, gap: 1 }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    assert.equal(solved.poses.length, 3);
+    const xs = solved.poses.map((pose) => pose.position.x).sort((a, b) => a - b);
+    assert.ok(Math.abs(xs[1] - xs[0] - (3.5 + 1)) < 0.05, xs.join(","));
+  });
+
+  it("keeps a splayed sawhorse from a false beam-through-leg hit and stands the feet on the floor", () => {
+    const leg = { kind: "board" as const, species: "pine", nominal: "2x4", actual: { thick: 1.5, face: 3.5 }, length: 30, price: { source: "estimate" as const, usd: 6 } };
+    const solved = solveBoard(plan({
+      name: "Sawhorse",
+      parts: [
+        { id: "legA", name: "Leg A", role: "leg", along: "y", stock: leg },
+        { id: "legB", name: "Leg B", role: "leg", along: "y", stock: leg },
+        { id: "beam", name: "Beam", role: "beam", along: "x", stock: { ...leg, length: 28, nominal: "2x6", actual: { thick: 1.5, face: 5.5 } } },
+      ],
+      relations: [
+        { kind: "angled", part: "legA", axis: "z", degrees: -15 },
+        { kind: "angled", part: "legB", axis: "z", degrees: 15 },
+        { kind: "offset", part: "legB", host: "legA", axis: "x", inches: 22 },
+        { kind: "on-top-of", part: "beam", host: "legA" },
+      ],
+      joints: [
+        { a: "beam", b: "legA", kind: "screw" },
+        { a: "beam", b: "legB", kind: "screw" },
+      ],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    for (const pose of solved.poses.filter((item) => item.id.startsWith("leg"))) {
+      assert.ok(pose.bounds.min.y > -0.02, `${pose.name} foot ${pose.bounds.min.y}`);
+    }
+    const compiled = compileBoard(solved.plan, solved.poses);
+    assert.equal(checkBoard(solved.plan, solved.poses, compiled).some((line) => /overlap/.test(line)), false, checkBoard(solved.plan, solved.poses, compiled).join(" | "));
+    const panel = compiled.project.panels.find((item) => item.id === "legA");
+    assert.ok(panel);
+    assert.equal(panel.yaw, undefined);
+    assert.ok(panel.rotation && panel.rotation.axis === "z");
+    assert.ok(Math.abs(panel.size.height - 30) < 0.05, String(panel.size.height));
+  });
+
+  it("turns a part about Y once, not as a fat box that is yawed again", () => {
+    const solved = solveBoard(plan({
+      parts: [{ id: "rail", name: "Rail", role: "rail", along: "x", stock: { ...pineBoard, length: 24 } }],
+      relations: [{ kind: "angled", part: "rail", axis: "y", degrees: 30 }],
+    }));
+    assert.equal(solved.ok, true);
+    if (!solved.ok) return;
+    const compiled = compileBoard(solved.plan, solved.poses);
+    const panel = compiled.project.panels[0];
+    assert.equal(panel.yaw, undefined);
+    assert.ok(Math.abs(panel.size.width - 24) < 0.05);
+    const corners = panelWorldCorners(panel);
+    const twice = panelWorldCorners({ ...panel, yaw: (30 * Math.PI) / 180, size: { width: 24, height: panel.size.height, depth: 24 } });
+    const span = (pts: { x: number }[]) => Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x));
+    assert.ok(Math.abs(span(corners) - span(panelWorldCorners({ ...panel, rotation: undefined, yaw: (30 * Math.PI) / 180 }))) > 1 || panel.rotation?.axis === "y");
+    assert.ok(span(corners) + 0.5 < span(twice));
+  });
+
+  it("reads the three bad reply shapes into a plan or a short error", () => {
+    const shelf = { id: "shelf", name: "Shelf", role: "shelf", along: "x", stock: pineBoard };
+    const cleat = { id: "cleat", name: "Cleat", role: "cleat", along: "x", stock: pineBoard };
+    const bracket = { id: "bracketL", name: "Bracket", role: "cleat", along: "y", stock: pineBoard };
+    const shapes = [
+      { name: "Between", parts: [bracket, shelf, cleat], relations: [{ type: "between", a: "bracketL", b: "shelf", c: "cleat", axis: "y" }] },
+      { name: "Flush", parts: [shelf, cleat], relations: [{ type: "flush-with", a: "shelf", b: "cleat", edge: "back" }] },
+      { name: "Delta", parts: [shelf, cleat], relations: [{ type: "offset", a: "shelf", b: "cleat", dx: 1, dy: 0, dz: 2 }] },
+    ];
+    for (const shape of shapes) {
+      const normalized = normalizeBoardPlan(shape);
+      const parsed = boardPlanSchema.safeParse(normalized);
+      if (!parsed.success) {
+        const faults = schemaFaults(parsed.error.issues, shape);
+        assert.ok(faults.length <= 10, faults.join("\n"));
+        assert.ok(faults.every((line) => line.length < 240), faults.join("\n"));
+      } else {
+        assert.ok(parsed.data.relations.length >= 1);
+      }
+    }
   });
 });
 

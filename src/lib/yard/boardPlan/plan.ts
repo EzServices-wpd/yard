@@ -3,28 +3,47 @@
  * The live prompt path does not import this module.
  * Compile and check never see the sentence; only this loop does, and only to ask the model.
  */
+import { xaiFetch } from "../../ai/xai.server";
 import { buildPlan } from "../report";
 import { generateFromPrompt } from "../promptMain";
 import type { BuildPlan, YardProject } from "../types";
 import { parseModelJson } from "../parseJson";
-import { addUsage, costUsd, judgeBuild, xaiComplete, type Completer, type TokenUsage } from "../aiSpec/plan";
+import { addUsage, costUsd, judgeBuild, MODEL, MODEL_TIMEOUT_MS, type Completer, type Completion, type TokenUsage } from "../aiSpec/plan";
 import { checkBoard, compileBoard } from "./compile";
-import { boardPlanSchema, solveBoard, type Pose } from "./schema";
+import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "./normalize";
+import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type Pose } from "./schema";
 
 export const BOARD_REPAIRS = 2;
 const BUDGET_USD = 15;
 
 const SYSTEM = [
-  "You write one JSON board plan for a woodworking build. You do not place coordinates. A solver places every part from the relations.",
-  "Parts each have id, name, role, along (x, y, or z: the stock length before any tilt), and stock.",
-  "stock: kind board|sheet|dowel|hardware, optional species, optional nominal such as 2x4, actual {thick, face} in inches, length in inches,",
-  "and price either {source:listing, catalogId} for a real catalog row of that species or {source:estimate, usd} with no species painted onto a different row.",
-  "Relations: between, on-top-of, flush-with, attached-to-face, centered, offset, angled {axis, degrees}, mitered {end, degrees}, taper {from, to}.",
-  "Joints, each naming two part ids: screw, glue, pocket, dowel, hinge, hang.",
-  "features lists every phrase the person asked for. Each feature names partIds, buyNames, or stepTitles that carry it. An empty feature is a failure.",
-  "Splayed legs, rockers, sloped roofs, miters, A-frames, and tapers are angled, mitered, or taper relations. Do not invent a template name.",
-  "Reply with one JSON object only. No markdown.",
+  "You write one JSON board plan. You do not invent coordinates. y is up, x is width, z is depth.",
+  "Each part: id, name, role, along (x|y|z, the stock length before tilt), stock {kind: board|sheet|dowel|hardware, species?, nominal?, actual:{thick,face}, length, price:{source:listing,catalogId}|{source:estimate,usd}}.",
+  "Optional part.repeat {count, axis, gap} copies a slat or a leg. Do not list twenty copies.",
+  "Relations use kind, not type. between {kind, part, a, b, axis} means part spans the opening from a to b and its length must equal that opening.",
+  "spaced {kind, part, axis, count, start, gap} or {start, end} places count copies. Use spaced for even gaps. Do not use between for spacing.",
+  "on-top-of {kind, part, host}. flush-with {kind, part, host, face}. attached-to-face {kind, part, host, face}. centered {kind, part, host, axis}. offset {kind, part, host, axis, inches}.",
+  "angled {kind, part, axis, degrees}. mitered {kind, part, end:start|end, degrees}. taper {kind, part, from, to}. face is left|right|front|back|top|bottom.",
+  "Do not write both on-top-of and flush-with for the same pair. One contact is enough.",
+  "Joints: {a, b, kind: screw|glue|pocket|dowel|hinge|hang}. features: {phrase, partIds, buyNames, stepTitles}. An empty feature fails.",
+  "A listing catalogId must be that species. Otherwise use price source estimate.",
+  "Worked example, a small table with one splayed brace:",
+  JSON.stringify(WORKED_TABLE),
 ].join(" ");
+
+async function boardComplete(messages: { role: "system" | "user"; content: string }[]): Promise<Completion> {
+  const call = await xaiFetch("chat/completions", {
+    model: MODEL,
+    messages,
+    max_tokens: 8000,
+    temperature: 0.2,
+    response_format: { type: "json_schema", json_schema: { name: "BoardPlan", strict: true, schema: boardPlanJsonSchema() } },
+  }, "ai", { signal: AbortSignal.timeout(MODEL_TIMEOUT_MS) });
+  if (!call.ok) return { ok: false, error: call.error };
+  if (!call.res.ok) return { ok: false, error: `model error ${call.res.status}`, status: call.res.status };
+  const payload = (await call.res.json()) as { choices?: { message?: { content?: string } }[]; usage?: TokenUsage };
+  return { ok: true, text: payload.choices?.[0]?.message?.content ?? "", usage: payload.usage };
+}
 
 export type BoardRun = {
   served: "engine" | "board";
@@ -62,18 +81,17 @@ function snapshot(poses: Pose[]): BoardRun["snapshot"] {
  */
 export async function planBoard(prompt: string, opts: { complete?: Completer; judge?: Judge; budgetUsd?: number } = {}): Promise<BoardRun> {
   if (process.env.YARD_BOARD_PLAN !== "1") return engineRun(prompt, "YARD_BOARD_PLAN is off");
-  const complete = opts.complete ?? xaiComplete;
+  const complete = opts.complete ?? boardComplete;
   const judge = opts.judge ?? judgeBuild;
   const cap = opts.budgetUsd ?? BUDGET_USD;
   let usage: TokenUsage = {};
   let calls = 0;
-  let previous = "";
   let failures: string[] = [];
   for (let attempt = 0; attempt <= BOARD_REPAIRS; attempt++) {
     if (costUsd(usage) >= cap) return engineRun(prompt, "spend cap", costUsd(usage), calls);
     const content = attempt === 0
       ? prompt
-      : [prompt, "The last plan failed. Return one corrected JSON plan.", previous, failures.map((line) => `- ${line}`).join("\n")].filter(Boolean).join("\n");
+      : [prompt, "The last plan failed. Return one corrected JSON plan.", ...failures.slice(0, 10).map((line) => `- ${line}`)].join("\n");
     const reply = await complete([
       { role: "system", content: SYSTEM },
       { role: "user", content },
@@ -81,12 +99,12 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
     calls += 1;
     if (!reply.ok) return engineRun(prompt, reply.error, costUsd(usage), calls);
     usage = addUsage(usage, reply.usage);
-    previous = reply.text;
     const json = parseModelJson(reply.text);
     if (!json) { failures = ["the reply was not JSON"]; continue; }
-    const parsed = boardPlanSchema.safeParse(json);
+    const normalized = normalizeBoardPlan(json);
+    const parsed = boardPlanSchema.safeParse(normalized);
     if (!parsed.success) {
-      failures = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`);
+      failures = schemaFaults(parsed.error.issues, normalized);
       continue;
     }
     const solved = solveBoard(parsed.data);

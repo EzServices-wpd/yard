@@ -23,9 +23,16 @@ export const partSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   role: z.string().min(1),
-  /** Which local axis the stock length runs along, before any tilt. */
+  /** Which local axis the stock length runs along, before any tilt. y is up, x is width, z is depth. */
   along: z.enum(["x", "y", "z"]),
   stock: stockSchema,
+  /** Copies of this part. count and a gap, or a span, along one axis. */
+  repeat: z.object({
+    count: z.number().int().min(2).max(48),
+    axis: z.enum(["x", "y", "z"]),
+    gap: z.number().nonnegative().optional(),
+    span: z.number().positive().optional(),
+  }).optional(),
 });
 
 const axis = z.enum(["x", "y", "z"]);
@@ -41,6 +48,15 @@ export const relationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("angled"), part: z.string(), axis, degrees: z.number() }),
   z.object({ kind: z.literal("mitered"), part: z.string(), end: z.enum(["start", "end"]), degrees: z.number().positive() }),
   z.object({ kind: z.literal("taper"), part: z.string(), from: z.number().positive(), to: z.number().positive() }),
+  z.object({
+    kind: z.literal("spaced"),
+    part: z.string(),
+    axis,
+    count: z.number().int().min(1).max(48),
+    start: z.number().optional(),
+    end: z.number().optional(),
+    gap: z.number().optional(),
+  }),
 ]);
 
 export const jointSchema = z.object({
@@ -80,6 +96,7 @@ export type Pose = {
   size: { width: number; height: number; depth: number };
   rotation: { axis: "x" | "y" | "z"; degrees: number };
   bounds: { min: Vec3; max: Vec3 };
+  corners: Vec3[];
   /** Center of the foot, or the start end, after the tilt. */
   foot: Vec3;
   /** Center of the far end after the tilt. */
@@ -91,5 +108,9 @@ export type Pose = {
 export type SolveResult =
   | { ok: true; plan: BoardPlan; poses: Pose[] }
   | { ok: false; errors: string[] };
+
+export function boardPlanJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(boardPlanSchema, { target: "draft-7" }) as Record<string, unknown>;
+}
 
 export { solveBoard } from "./solve";

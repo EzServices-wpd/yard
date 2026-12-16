@@ -69,20 +69,16 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   const panels: Panel[] = poses.map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const listing = part.stock.price.source === "listing" ? part.stock.price.catalogId : "lumber-1x4-8";
-    const size = {
-      width: Math.max(0.125, pose.bounds.max.x - pose.bounds.min.x),
-      height: Math.max(0.125, pose.bounds.max.y - pose.bounds.min.y),
-      depth: Math.max(0.125, pose.bounds.max.z - pose.bounds.min.z),
-    };
     const note = cutNote(pose);
+    const turned = Math.abs(pose.rotation.degrees) > 0.1;
     return {
       id: pose.id,
       type: panelType(part.role),
       name: part.name,
-      position: { ...pose.bounds.min },
-      size,
+      position: { ...pose.position },
+      size: { ...pose.size },
       materialId: listing,
-      ...(pose.rotation.axis === "y" && Math.abs(pose.rotation.degrees) > 0.1 ? { yaw: (pose.rotation.degrees * Math.PI) / 180 } : {}),
+      ...(turned ? { rotation: { axis: pose.rotation.axis, degrees: pose.rotation.degrees } } : {}),
       ...(note ? { cutNote: note } : {}),
       blank: {
         lengthIn: blankLength(plan, pose),
@@ -210,8 +206,25 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   return { project, buy };
 }
 
-function overlap(a0: number, a1: number, b0: number, b1: number): number {
-  return Math.min(a1, b1) - Math.max(a0, b0);
+function penetration(a: Pose, b: Pose): number {
+  const axisOf = (pose: Pose, index: number): Vec3 => {
+    const origin = pose.corners[0];
+    const tip = pose.corners[index] ?? origin;
+    return { x: tip.x - origin.x, y: tip.y - origin.y, z: tip.z - origin.z };
+  };
+  const axes = [1, 2, 4].flatMap((index) => [axisOf(a, index), axisOf(b, index)]);
+  let min = Infinity;
+  for (const axis of axes) {
+    const scale = Math.hypot(axis.x, axis.y, axis.z);
+    if (scale < 1e-6) continue;
+    const project = (pose: Pose) => pose.corners.map((corner) => corner.x * axis.x + corner.y * axis.y + corner.z * axis.z);
+    const as = project(a);
+    const bs = project(b);
+    const overlap = Math.min(Math.max(...as), Math.max(...bs)) - Math.max(Math.min(...as), Math.min(...bs));
+    if (overlap <= 0.1 * scale) return 0;
+    min = Math.min(min, overlap / scale);
+  }
+  return Number.isFinite(min) ? min : 0;
 }
 
 function joined(plan: BoardPlan, a: string, b: string): boolean {
@@ -226,24 +239,16 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     for (let j = i + 1; j < poses.length; j++) {
       const a = poses[i];
       const b = poses[j];
-      const ox = overlap(a.bounds.min.x, a.bounds.max.x, b.bounds.min.x, b.bounds.max.x);
-      const oy = overlap(a.bounds.min.y, a.bounds.max.y, b.bounds.min.y, b.bounds.max.y);
-      const oz = overlap(a.bounds.min.z, a.bounds.max.z, b.bounds.min.z, b.bounds.max.z);
-      if (!(ox > 0.1 && oy > 0.1 && oz > 0.1)) continue;
+      const depth = penetration(a, b);
+      if (depth <= 0.1) continue;
       if (!joined(plan, a.id, b.id)) {
         gaps.push(`overlap: ${a.name} passes through ${b.name}`);
         continue;
       }
-      const depths = [
-        { axis: "x" as const, depth: ox, host: (a.bounds.max.x - a.bounds.min.x) >= (b.bounds.max.x - b.bounds.min.x) ? a : b },
-        { axis: "y" as const, depth: oy, host: (a.bounds.max.y - a.bounds.min.y) >= (b.bounds.max.y - b.bounds.min.y) ? a : b },
-        { axis: "z" as const, depth: oz, host: (a.bounds.max.z - a.bounds.min.z) >= (b.bounds.max.z - b.bounds.min.z) ? a : b },
-      ].sort((p, q) => p.depth - q.depth);
-      const embed = depths[0];
-      const hostSize = embed.host.bounds.max[embed.axis] - embed.host.bounds.min[embed.axis];
+      const host = (a.bounds.max.y - a.bounds.min.y) >= (b.bounds.max.y - b.bounds.min.y) ? a : b;
+      const hostSize = Math.min(host.size.width, host.size.height, host.size.depth);
       const limit = Math.min(0.5, hostSize / 2);
-      if (embed.depth >= hostSize - 0.05) gaps.push(`overlap: ${a.name} passes through ${b.name}`);
-      else if (embed.depth > limit + 0.001) gaps.push(`overlap: ${a.name} embeds ${embed.depth.toFixed(2)} in into ${embed.host.name}`);
+      if (depth > limit + 0.001) gaps.push(`overlap: ${a.name} embeds ${depth.toFixed(2)} in into ${host.name}`);
     }
   }
   const parent = new Map(poses.map((pose) => [pose.id, pose.id]));
