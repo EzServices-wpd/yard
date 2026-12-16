@@ -52,7 +52,7 @@ const SYSTEM = [
   "Center a seat, lid or top on the whole group of legs or sides it rests on: join it to each of them, and the solver centers it over that group, not over one leg or side.",
   "Each axis of a part is set by one relation. To move a part, edit the relation that sets that axis (its inches, face or host); never add a second relation on the same axis.",
   "A mitered frame's pieces meet at the corners, each mitered at both ends. A French cleat is two halves, one on the wall and one on the build, joined with a hang joint.",
-  "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. A wall-hung back or board stands upright: orient on-edge, the cleat on its back face. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
+  "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A claimed curve, rounding, arch or scallop is an op {kind shape, profile curve|round|arch|scallop, rise} on each part it shapes. A face wider than one board is sheet goods or edge-glued boards with a glue joint. A wall-hung back or board stands upright: orient on-edge, the cleat on its back face. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
   "Listing catalogId must be that species, else estimate. Worked table:",
   JSON.stringify(WORKED_TABLE),
 ].join(" ");
@@ -114,10 +114,14 @@ export type BoardCompleter = (messages: { role: "system" | "user"; content: stri
 
 /** What the judge reads: parts, stock, joints, features and step titles, not only the price line. */
 export function boardJudgeBrief(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): string {
+  // The cuts each part already has (taper, miter, shaping, rip, cutout), as the cut list says them, so the judge reads what the build is.
+  const cutOf = (id: string) => compiled.buy.cutList.find((cut) => (cut.partIds ?? []).includes(id))?.notes ?? "";
   const parts = poses.slice(0, 30).map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id);
     const stock = part ? [part.stock.species, part.stock.nominal, part.stock.kind, part.orient].filter(Boolean).join(" ") : "";
-    return `${pose.name} ${pose.size.width}x${pose.size.height}x${pose.size.depth} ${stock}`.trim();
+    const ops = (part?.ops ?? []).map((op) => (op.kind === "shape" ? `shape ${op.profile ?? "curve"}` : op.kind));
+    const cut = [cutOf(pose.id), ops.length ? `ops: ${ops.join(", ")}` : ""].filter(Boolean).join(" ");
+    return `${pose.name} ${pose.size.width}x${pose.size.height}x${pose.size.depth} ${stock}${cut ? ` · cuts: ${cut}` : ""}`.trim();
   });
   const joints = plan.joints.slice(0, 24).map((joint) => `${joint.a} ${joint.kind} ${joint.b}`);
   const features = plan.features.slice(0, 12).map((feature) => feature.phrase);
@@ -136,6 +140,21 @@ export function boardJudgeBrief(plan: BoardPlan, poses: Pose[], compiled: Compil
 }
 
 type Judge = (prompt: string, summary: string) => Promise<{ real: boolean; reason: string; usage?: TokenUsage }>;
+
+/**
+ * A small build (the engine's reading of the prompt is at most 30 in across and 8 parts): its first plans get half the
+ * budget, and if none of them answers in that time the rest goes to one fresh plan at low effort, so a picture frame
+ * does not spend the whole budget waiting on long reasoning.
+ */
+export function isSmallBuild(prompt: string): boolean {
+  try {
+    const project = generateFromPrompt(prompt);
+    const big = Math.max(project.overall.width, project.overall.height, project.overall.depth);
+    return big > 0 && big <= 30 && project.panels.length <= 8;
+  } catch {
+    return false;
+  }
+}
 
 function engineRun(prompt: string, reason: string, costUsd = 0, calls = 0): BoardRun {
   const project = generateFromPrompt(prompt);
@@ -167,6 +186,8 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
   const cap = opts.budgetUsd ?? BUDGET_USD;
   const budgetMs = opts.budgetMs ?? boardBudgetMs();
   const timeoutMs = opts.timeoutMs ?? (Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || budgetMs);
+  const small = isSmallBuild(prompt);
+  let fresh = false;
   const started = Date.now();
   let budgetEnd = started + budgetMs;
   const trace: BoardCall[] = [];
@@ -174,7 +195,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
   const left = () => budgetEnd - Date.now();
   const ask = async (messages: { role: "system" | "user"; content: string }[], kind: BoardCall["kind"]): Promise<Completion> => {
     // The budget was already stretched to give a repair its minimum slice, so a short call cap does not take it back.
-    const capMs = Math.min(kind === "repair" ? Math.max(timeoutMs, BOARD_REPAIR_MIN_MS) : timeoutMs, Math.max(0, left()));
+    const capMs = Math.min(kind === "repair" ? Math.max(timeoutMs, BOARD_REPAIR_MIN_MS) : small ? Math.min(timeoutMs, budgetMs / 2) : timeoutMs, Math.max(0, left()));
     if (capMs < 15) return { ok: false, error: "timeout" };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Completion>((resolve) => {
@@ -227,7 +248,9 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
     // The plan came back and failed a check: the repair and the judge after it get at least the minimum slice.
     if (attempt > 0 && replied && left() < BOARD_REPAIR_MIN_MS) budgetEnd = Date.now() + BOARD_REPAIR_MIN_MS;
     if (left() < 15) return finish("timeout", usage, calls);
-    const content = attempt === 0
+    // No first plan answered: ask once more from scratch, at the repair's low effort (a small build's fast path).
+    fresh = attempt > 0 && !lastPlan && !replied;
+    const content = attempt === 0 || fresh
       ? prompt
       : [
         prompt,

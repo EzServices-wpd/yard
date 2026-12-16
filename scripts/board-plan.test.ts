@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { getCatalogItem } from "../src/lib/yard/catalog.ts";
 import { JOINT_ALLOWANCE, checkBoard, checkBoardFixes, compileBoard, unbackedClaims } from "../src/lib/yard/boardPlan/compile.ts";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "../src/lib/yard/boardPlan/normalize.ts";
-import { BOARD_MAX_TOKENS, boardBudgetMs, boardCallCapMs, boardJudgeBrief, boardRepairEffort, boardRepairModel, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
+import { BOARD_MAX_TOKENS, isSmallBuild, boardBudgetMs, boardCallCapMs, boardJudgeBrief, boardRepairEffort, boardRepairModel, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
 import { boardPlanSchema, isWallHung, solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
 import { autoFix } from "../src/lib/yard/boardPlan/autofix.ts";
 import { panelWorldCorners } from "../src/lib/yard/geometry.ts";
@@ -2436,5 +2436,102 @@ describe("board plan round 12: sheets, flat hardware, frame plane, tilted snaps,
     if (!lam.ok) return;
     assert.equal(lam.plan.parts.find((part) => part.id === "post")!.stock.actual.thick, 3);
     assert.equal(lam.plan.parts.find((part) => part.id === "cap")!.stock.actual.thick, 1.5);
+  });
+});
+
+describe("board plan round 13: shaping cuts, mirrored pairs, judge brief cuts, sloped contact, small-build fast path", () => {
+  const est = (usd: number) => ({ source: "estimate" as const, usd });
+  const solveCheck = (input: BoardPlan) => {
+    const solved = solveBoard(input);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) throw new Error("unsolved");
+    const compiled = compileBoard(solved.plan, solved.poses);
+    return { solved, compiled, gaps: checkBoard(solved.plan, solved.poses, compiled) };
+  };
+  const rocker = (id: string, name: string, shaped: boolean) => ({ id, name, role: "rocker", along: "z" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 30, nominal: "1x6", actual: { thick: 0.75, face: 5.5 }, price: est(8) }, ...(shaped ? { ops: [{ kind: "shape" as const, profile: "curve" as const, rise: 2 }] } : {}) });
+  const rockers = (shaped: boolean) => plan({
+    parts: [rocker("l", "Left rocker", shaped), rocker("r", "Right rocker", shaped)],
+    relations: [{ kind: "offset", part: "r", host: "l", axis: "x", inches: 14 }],
+    joints: [],
+    features: [{ phrase: "curved rockers", partIds: ["l", "r"], buyNames: [], stepTitles: [] }],
+  });
+
+  it("sends back a claimed curve with no shaping cut, and writes the cut when the part has one", () => {
+    const bare = solveCheck(rockers(false));
+    assert.ok(bare.gaps.some((line) => /^the plan claims curved rockers and Left rocker, Right rocker have no shaping cut: add an op \{kind: "shape", profile: "curve", rise: inches\}/.test(line)), bare.gaps.join(" | "));
+    const shaped = solveCheck(rockers(true));
+    assert.ok(!shaped.gaps.some((line) => /shaping cut/.test(line)), shaped.gaps.join(" | "));
+    assert.match(shaped.compiled.buy.cutList.find((cut) => cut.name === "Left rocker")!.notes ?? "", /Cut the curve, 2 in deep at its deepest, along the length/);
+    const read = normalizeBoardPlan({ ...rockers(false), parts: [{ ...rocker("l", "Left rocker", false), ops: [{ type: "curved" }] }] }) as BoardPlan;
+    assert.deepEqual(read.parts[0].ops, [{ type: "curved", kind: "shape", profile: "curve" }]);
+    const pegs = solveCheck(plan({ parts: [{ id: "p", name: "Peg", role: "peg", along: "z", stock: { kind: "dowel", species: "oak", nominal: "3/4 dowel", actual: { thick: 0.75, face: 0.75 }, length: 4, price: est(2) } }], features: [{ phrase: "round pegs", partIds: ["p"], buyNames: [], stepTitles: [] }] }));
+    assert.ok(!pegs.gaps.some((line) => /shaping cut/.test(line)), pegs.gaps.join(" | "));
+  });
+
+  const leg = (id: string, name: string, length = 18) => ({ id, name, role: "leg", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: est(3) } });
+  const table = (backRight: number, rightLength = 18) => plan({
+    parts: [leg("fl", "Front left leg"), leg("fr", "Front right leg", rightLength), leg("bl", "Back left leg"), leg("br", "Back right leg", rightLength)],
+    relations: [
+      { kind: "offset", part: "fr", host: "fl", axis: "x", inches: 20 }, { kind: "offset", part: "bl", host: "fl", axis: "z", inches: 14 },
+      { kind: "offset", part: "br", host: "fl", axis: "x", inches: 20 }, { kind: "offset", part: "br", host: "fl", axis: "z", inches: backRight },
+    ],
+  });
+
+  it("checks mirrored legs match in spacing and size", () => {
+    const mirror = (input: BoardPlan) => checkBoard(...((): [BoardPlan, ReturnType<typeof solveCheck>["solved"]["poses"], ReturnType<typeof compileBoard>] => { const out = solveCheck(input); return [out.solved.plan, out.solved.poses, out.compiled]; })()).filter((line) => /mirror/.test(line));
+    assert.deepEqual(mirror(table(14)), []);
+    const off = mirror(table(17.5));
+    assert.equal(off.length, 1, off.join(" | "));
+    assert.match(off[0], /has no mirrored twin across the build's middle: the nearest, .* sits 3\.50 in off the mirror spot/);
+    const sized = mirror(table(14, 16));
+    assert.equal(sized.length, 1, sized.join(" | "));
+    assert.match(sized[0], /are a mirrored pair of legs but differ in size or angle/);
+  });
+
+  it("gives the judge the taper, miter and shaping cuts each part has", () => {
+    const shaped = solveCheck(rockers(true));
+    const brief = boardJudgeBrief(shaped.solved.plan, shaped.solved.poses, shaped.compiled);
+    assert.match(brief, /Left rocker .* · cuts: Cut the curve, 2 in deep at its deepest, along the length\. ops: shape curve/);
+    const tapered = solveCheck(plan({ parts: [leg("a", "Leg")], relations: [{ kind: "taper", part: "a", from: 1.5, to: 1 }] }));
+    assert.match(boardJudgeBrief(tapered.solved.plan, tapered.solved.poses, tapered.compiled), /Leg .* · cuts: Taper from 1\.5 in to 1 in along the length\./);
+  });
+
+  it("brings a sloped roof down until its tilted face rests on the wall", () => {
+    const wall = { id: "wall", name: "Wall", role: "wall", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 24, nominal: "1x8", actual: { thick: 0.75, face: 7.25 }, price: est(8) } };
+    const roof = { id: "roof", name: "Roof", role: "roof", along: "z" as const, orient: "flat" as const, stock: { ...pineBoard, length: 16, nominal: "1x12", actual: { thick: 0.75, face: 11.25 }, price: est(12) } };
+    const out = solveCheck(plan({
+      parts: [wall, roof],
+      relations: [{ kind: "on-top-of", part: "roof", host: "wall" }, { kind: "angled", part: "roof", axis: "x", degrees: 30 }, { kind: "offset", part: "roof", host: "wall", axis: "z", inches: -4 }],
+      joints: [{ a: "roof", b: "wall", kind: "screw" }],
+    }));
+    assert.ok(out.solved.notes?.some((note) => /^Roof: lowered \d+\.\d\d in so its sloped face rests on what holds it up/.test(note)), JSON.stringify(out.solved.notes));
+    assert.ok(!out.gaps.some((line) => /do not touch/.test(line)), out.gaps.join(" | "));
+  });
+
+  it("gives a small build half the budget for its first plans, then one fresh low-effort plan", async () => {
+    assert.equal(isSmallBuild("picture frame with mitered corners"), true);
+    assert.equal(isSmallBuild("kids playhouse for a 5 year old"), false);
+    const post = { id: "post", name: "Post", role: "post", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length: 6, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: est(3) } };
+    const good = plan({ parts: [post] });
+    const seen: { kind?: string; content: string }[] = [];
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    try {
+      const out = await planBoard("picture frame with mitered corners", {
+        budgetMs: 2_000,
+        complete: async (messages, call) => {
+          seen.push({ kind: call?.kind, content: messages[1].content });
+          if (call?.kind === "plan") return new Promise(() => {});
+          return { ok: true, text: JSON.stringify(good) };
+        },
+        judge: async () => ({ real: true, reason: "ok" }),
+      });
+      assert.equal(out.served, "board", out.reason);
+      assert.deepEqual(seen.map((item) => item.kind), ["plan", "repair"]);
+      assert.equal(seen[1].content, "picture frame with mitered corners");
+    } finally {
+      if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+      else process.env.YARD_BOARD_PLAN = previous;
+    }
   });
 });

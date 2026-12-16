@@ -91,6 +91,42 @@ function worldCorners(work: Work): Vec3[] {
   return corners;
 }
 
+/** The gap between two boxes, read across every face and edge direction (0 when they touch or overlap). */
+function boxGap(a: Vec3[], b: Vec3[]): number {
+  const edges = (points: Vec3[]) => [1, 2, 4].map((index) => ({ x: points[index].x - points[0].x, y: points[index].y - points[0].y, z: points[index].z - points[0].z }));
+  let gap = 0;
+  for (const axis of [...edges(a), ...edges(b)]) {
+    const scale = Math.hypot(axis.x, axis.y, axis.z);
+    if (scale < 1e-9) continue;
+    const project = (points: Vec3[]) => points.map((point) => (point.x * axis.x + point.y * axis.y + point.z * axis.z) / scale);
+    const as = project(a);
+    const bs = project(b);
+    const overlap = Math.min(Math.max(...as), Math.max(...bs)) - Math.max(Math.min(...as), Math.min(...bs));
+    if (overlap < 0) gap = Math.max(gap, -overlap);
+  }
+  return gap;
+}
+
+/**
+ * How far a tilted part set on top of a host by its lowest corner comes down before its sloped underside meets the
+ * host: a roof pitched over a wall touches the wall's top edge, not the point of its own bounding box. 0 if it never meets it.
+ */
+function tiltedDrop(work: Work, host: Work): number {
+  const hostCorners = worldCorners(host);
+  const corners = worldCorners(work);
+  const lower = (dy: number) => corners.map((point) => ({ x: point.x, y: point.y - dy, z: point.z }));
+  const span = world(work).max.y - world(work).min.y;
+  if (boxGap(lower(span), hostCorners) > 0.01) return 0;
+  let lo = 0;
+  let hi = span;
+  for (let step = 0; step < 30; step++) {
+    const midDy = (lo + hi) / 2;
+    if (boxGap(lower(midDy), hostCorners) > 0.01) lo = midDy;
+    else hi = midDy;
+  }
+  return Math.round(hi * 1000) / 1000;
+}
+
 function limits(work: Work): Record<Axis, { min: number; max: number }> {
   const pts = worldCorners(work);
   const span = (axis: Axis) => {
@@ -962,6 +998,18 @@ export function solveBoard(input: BoardPlan): SolveResult {
     }
   }
   placeFloating();
+  // A tilted part resting on its hosts comes down until its sloped face meets the first of them; nothing stacked on it is moved, so only a part nothing rests on.
+  for (const work of works.values()) {
+    if (!work.rotations.some((turn) => Math.abs(turn.degrees) > 0.1) || work.placedBy.y?.kind !== "on-top-of") continue;
+    if ([...works.values()].some((other) => other !== work && Object.values(other.placedBy).some((placement) => placement?.hostId === work.id))) continue;
+    const hosts = pending.filter((relation) => relation.kind === "on-top-of" && relation.part === work.id).map((relation) => works.get((relation as { host: string }).host)).filter((host): host is Work => !!host && AXES.every((axis) => host.bound[axis]));
+    const drops = hosts.map((host) => tiltedDrop(work, host)).filter((drop) => drop > 0.01);
+    if (!drops.length) continue;
+    const drop = Math.min(...drops);
+    // poseFrom sets a tilted part's lowest corner at its position, so the new lowest corner is the position.
+    work.position.y = world(work).min.y - drop;
+    notes.push(`${work.name}: lowered ${drop.toFixed(2)} in so its sloped face rests on what holds it up, not its lowest corner`);
+  }
   if (clashes.length) return { ok: false, errors: [clashes[0]], ...(clashFixes.has(clashes[0]) ? { fixes: [clashFixes.get(clashes[0])!] } : {}) };
   if (floating.size) {
     return { ok: false, errors: [...floating].map((id) => {

@@ -53,9 +53,14 @@ function frenchCleats(plan: BoardPlan): Set<string> {
 
 const RIP_NOTE = "Rip at 45° along the length, so the bevel of one half hooks over the other.";
 
-function cutNote(pose: Pose, ripped = false): string {
+function cutNote(pose: Pose, ripped = false, part?: BoardPlan["parts"][number]): string {
   const notes: string[] = [];
   if (ripped) notes.push(RIP_NOTE);
+  for (const op of part?.ops ?? []) {
+    if (op.kind !== "shape") continue;
+    const profile = op.profile ?? "curve";
+    notes.push(profile === "round" ? `Round over the corners and edges${op.rise ? ` to a ${op.rise} in radius` : ""}.` : `Cut the ${profile === "scallop" ? "scalloped edge" : profile === "arch" ? "arch" : "curve"}${op.rise ? `, ${op.rise} in deep at its deepest` : ""}, along the length.`);
+  }
   for (const turn of pose.rotations) {
     if (Math.abs(turn.degrees) > 0.1 && !ripped) notes.push(`Set this piece at ${turn.degrees}° about the ${turn.axis} axis.`);
   }
@@ -290,7 +295,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   const panels: Panel[] = poses.map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const listing = part.stock.price.source === "listing" ? part.stock.price.catalogId : "lumber-1x4-8";
-    const note = cutNote(pose, cleats.has(baseId(pose.id)));
+    const note = cutNote(pose, cleats.has(baseId(pose.id)), part);
     const turns = pose.rotations.filter((turn) => Math.abs(turn.degrees) > 0.1);
     return {
       id: pose.id,
@@ -341,7 +346,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   }).map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const strips = glued.get(part.id);
-    const note = [strips ? `Edge-glue ${strips.strips} boards ${strips.face} in wide into a ${part.stock.actual.face} in panel, then cut to size.` : "", cutNote(pose, cleats.has(baseId(pose.id)))].filter(Boolean).join(" ");
+    const note = [strips ? `Edge-glue ${strips.strips} boards ${strips.face} in wide into a ${part.stock.actual.face} in panel, then cut to size.` : "", cutNote(pose, cleats.has(baseId(pose.id)), part)].filter(Boolean).join(" ");
     return {
       id: `${part.stock.price.source === "listing" ? part.stock.price.catalogId : "estimate"}|${pose.id}`,
       name: pose.name,
@@ -900,6 +905,7 @@ export function unbackedClaims(text: string, plan: BoardPlan, compiled: Compiled
   if (/\b(?:hole|recess|cut-?out)\b/i.test(text) && !opKinds.has("hole") && !opKinds.has("cutout")) out.push("hole or recess");
   if (/\bnotch(?:ed)?\b/i.test(text) && !opKinds.has("notch")) out.push("notch");
   if (/\bdado(?:es|ed)?\b/i.test(text) && !opKinds.has("dado")) out.push("dado");
+  if (/\b(?:curved|arched|scalloped|rounded)\b/i.test(text) && !opKinds.has("shape")) out.push("curved, arched, scalloped or rounded");
   if (/\btaper(?:ed|s)?\b/i.test(text) && !opKinds.has("taper") && !plan.relations.some((relation) => relation.kind === "taper")) out.push("taper");
   if (/\bdrawers?\b/i.test(text) && !named(/drawer/i)) out.push("drawer");
   if (/\b(?:handle|knob|pull)s?\b/i.test(text) && !named(/handle|knob|pull/i) && !compiled.buy.bom.some((line) => /handle|knob|pull/i.test(line.name))) out.push("handle");
@@ -1224,6 +1230,22 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     }
     if (kind !== "taper" && !opSize(plan, op, kind === "hole" ? "hole" : "cutout")) gaps.push(`${feature.phrase} needs a size: a width and a height, or a diameter`);
   }
+  // A shape the plan claims (curved rockers, a rounded top, an arched apron, a scalloped edge) is a shaping cut on the part it names.
+  const SHAPE_WORD = /\b(curv(?:e|ed|es|ing)|round(?:ed)?|arch(?:ed|es)?|scallop(?:ed|s)?)\b/i;
+  for (const feature of plan.features) {
+    const word = feature.phrase.match(SHAPE_WORD)?.[1]?.toLowerCase();
+    if (!word) continue;
+    const profile = word.startsWith("curv") ? "curve" : word.startsWith("round") ? "round" : word.startsWith("arch") ? "arch" : "scallop";
+    // Dowels and rods are round as bought.
+    const shapedStock = (part: BoardPlan["parts"][number]) => part.stock.kind === "board" || part.stock.kind === "sheet";
+    const named = plan.parts.filter((part) => feature.partIds.includes(part.id) && shapedStock(part));
+    const hasShape = (part: BoardPlan["parts"][number]) => (part.ops ?? []).some((op) => op.kind === "shape");
+    if (feature.partIds.length && !named.length) continue;
+    const missing = named.length ? named.filter((part) => !hasShape(part)) : plan.parts.some((part) => shapedStock(part) && hasShape(part)) ? [] : null;
+    if (missing && !missing.length) continue;
+    const who = missing ? missing.map((part) => part.name).join(", ") : "no part";
+    gaps.push(`the plan claims ${feature.phrase} and ${who} ${missing && missing.length === 1 ? "has" : "have"} no shaping cut: add an op {kind: "shape", profile: "${profile}", rise: inches} to ${missing ? "each part it shapes" : "the part it shapes, and map the feature to it"}`);
+  }
   for (const part of plan.parts) {
     if (part.stock.kind === "hardware") continue;
     const spec = parseStock(part.stock.nominal) ?? (part.stock.kind === "dowel" ? parseDowel(part.stock.nominal) : null);
@@ -1402,6 +1424,43 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     if (!editable(mover, plane) && editable(anchor, plane)) [mover, anchor] = [anchor, mover];
     const delta = anchor.bounds.min[plane] - mover.bounds.min[plane];
     gaps.push(`${mover.name} sits ${Math.abs(delta).toFixed(2)} in out of the frame's plane: mitered frame pieces lie in one plane. ${mover.name} must move ${delta > 0 ? WAY[plane][0] : WAY[plane][1]} ${Math.abs(delta).toFixed(2)} in along ${plane} to line up with ${anchor.name}: ${relationHint(mover, plane, delta, byId, anchor)}`);
+  }
+  // Legs, braces, stretchers and rockers come in mirrored pairs: each one has a twin across the build's middle, the
+  // same size, tilted the same amount and spaced the same. Checked left to right, or front to back for a build turned that way.
+  for (const [role, label] of [[/\blegs?\b/, "leg"], [/\bbraces?\b/, "brace"], [/\bstretchers?\b/, "stretcher"], [/\brockers?\b/, "rocker"]] as const) {
+    const group = poses.filter((pose) => {
+      const part = partOf(pose.id);
+      return !!part && part.stock.kind !== "hardware" && role.test(words(part));
+    });
+    if (group.length < 2) continue;
+    const mid = (pose: Pose, axis: "x" | "y" | "z") => (pose.bounds.min[axis] + pose.bounds.max[axis]) / 2;
+    const dims = (pose: Pose) => { const part = partOf(pose.id)!; return [part.stock.length, part.stock.actual.face, part.stock.actual.thick].sort((p, q) => p - q); };
+    const tilt = (pose: Pose, axis: "x" | "y" | "z") => Math.abs(pose.rotations.filter((turn) => turn.axis === axis).reduce((sum, turn) => sum + turn.degrees, 0));
+    const twins = (p: Pose, q: Pose) => dims(p).every((value, index) => Math.abs(value - dims(q)[index]) <= 1 / 16) && (["x", "y", "z"] as const).every((axis) => Math.abs(tilt(p, axis) - tilt(q, axis)) <= 0.5);
+    // A board's thickness of play: a stretcher on a leg's outer face against one on the inner face still reads as a pair.
+    const ROOM = 0.8;
+    const across = (axis: "x" | "z") => {
+      const centre = (Math.min(...group.map((pose) => mid(pose, axis))) + Math.max(...group.map((pose) => mid(pose, axis)))) / 2;
+      const misses: { pose: Pose; near: Pose | null; off: number; size: boolean }[] = [];
+      for (const pose of group) {
+        const want = { x: mid(pose, "x"), y: mid(pose, "y"), z: mid(pose, "z") };
+        want[axis] = 2 * centre - want[axis];
+        const scored = group.map((other) => ({ other, off: Math.max(...(["x", "y", "z"] as const).map((item) => Math.abs(mid(other, item) - want[item]))) })).sort((p, q) => p.off - q.off);
+        const match = scored.find((item) => item.off <= ROOM && twins(pose, item.other));
+        if (match) continue;
+        const near = scored.find((item) => item.other !== pose) ?? null;
+        misses.push({ pose, near: near?.other ?? null, off: near?.off ?? 0, size: !!near && Math.max(Math.abs(mid(near.other, "x") - want.x), Math.abs(mid(near.other, "z") - want.z)) <= ROOM && !twins(pose, near.other) });
+      }
+      return misses;
+    };
+    // Named left and right, the pair mirrors left to right; otherwise either way, for a build turned front to back.
+    const sided = group.some((pose) => /\b(?:left|right)\b/i.test(pose.name));
+    const lr = across("x");
+    if (!lr.length) continue;
+    if (!sided && !across("z").length) continue;
+    const miss = lr[0];
+    if (miss.near && miss.size) gaps.push(`${miss.pose.name} and ${miss.near.name} are a mirrored pair of ${label}s but differ in size or angle: give them the same length, stock and tilt`);
+    else if (miss.near) gaps.push(`${miss.pose.name} has no mirrored twin across the build's middle: the nearest, ${miss.near.name}, sits ${miss.off.toFixed(2)} in off the mirror spot. Mirrored ${label}s match in size, angle and spacing; place it to mirror its twin`);
   }
   // A French cleat's two halves lie parallel, face to face, and overlap in height so the bevels hook.
   const halves = [...frenchCleats(plan)].map((id) => byId.get(id)).filter((pose): pose is Pose => !!pose);

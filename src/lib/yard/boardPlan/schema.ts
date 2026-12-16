@@ -41,7 +41,11 @@ export const partSchema = z.object({
   }).optional(),
   /** A cut the part actually has. A feature that claims one of these must point at an op. */
   ops: z.array(z.object({
-    kind: z.enum(["cutout", "hole", "notch", "dado", "taper"]),
+    kind: z.enum(["cutout", "hole", "notch", "dado", "taper", "shape"]),
+    /** A shaping cut: the curve of a rocker, a rounded corner, an arch, a scalloped edge. */
+    profile: z.enum(["curve", "round", "arch", "scallop"]).optional(),
+    /** How far the curve rises from a straight edge, in inches. */
+    rise: z.number().positive().optional(),
   })).optional(),
 });
 

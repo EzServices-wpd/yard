@@ -52,6 +52,24 @@ function axisWord(value: unknown): unknown {
   return AXIS[value.toLowerCase()] ?? value;
 }
 
+/** Words for a shaping cut, read onto op kind "shape" with its profile. */
+const SHAPE: Record<string, "curve" | "round" | "arch" | "scallop"> = {
+  curve: "curve", curved: "curve", curves: "curve", arc: "curve", arced: "curve", rocker: "curve", bandsaw: "curve",
+  round: "round", rounded: "round", radius: "round", roundover: "round", "round-over": "round", fillet: "round",
+  arch: "arch", arched: "arch", arches: "arch",
+  scallop: "scallop", scalloped: "scallop", scallops: "scallop",
+};
+
+function shapeOp(raw: unknown): unknown {
+  const record = asRecord(raw);
+  if (!record) return raw;
+  const kind = String(record.kind ?? record.type ?? "").toLowerCase();
+  const word = String(record.profile ?? record.shape ?? "").toLowerCase();
+  if (SHAPE[kind]) return { ...record, kind: "shape", profile: SHAPE[word] ?? SHAPE[kind] };
+  if (kind === "shape" || kind === "shaped" || kind === "profile") return { ...record, kind: "shape", ...(SHAPE[word] ? { profile: SHAPE[word] } : {}) };
+  return raw;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
@@ -107,10 +125,10 @@ export function normalizeBoardPlan(input: unknown): unknown {
   }) : root.joints;
   const parts = Array.isArray(root.parts) ? root.parts.map((item) => {
     const record = asRecord(item);
-    if (!record?.repeat) return item;
-    const repeat = asRecord(record.repeat);
+    if (!record) return item;
     const { repeat: _drop, ...rest } = record;
-    return rest;
+    const ops = Array.isArray(rest.ops) ? rest.ops.map(shapeOp) : rest.ops;
+    return ops === undefined ? rest : { ...rest, ops };
   }) : root.parts;
   const extra: Record<string, unknown>[] = [];
   if (Array.isArray(root.parts)) {
