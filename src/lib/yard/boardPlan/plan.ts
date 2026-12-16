@@ -9,28 +9,28 @@ import { generateFromPrompt } from "../promptMain";
 import type { BuildPlan, YardProject } from "../types";
 import { parseModelJson } from "../parseJson";
 import { addUsage, costUsd, judgeBuild, MODEL, type Completer, type Completion, type TokenUsage } from "../aiSpec/plan";
-import { checkBoard, compileBoard } from "./compile";
+import { checkBoard, compileBoard, type CompiledBoard } from "./compile";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "./normalize";
-import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type Pose } from "./schema";
+import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type BoardPlan, type Pose } from "./schema";
 
-export const BOARD_REPAIRS = 2;
+/** One plan call plus one repair. */
+export const BOARD_REPAIRS = 1;
 const BUDGET_USD = 15;
-/** Structured output is slower than a short JSON object. Override with YARD_BOARD_PLAN_TIMEOUT_MS. */
+/** One prompt, every model and judge call included. Override with YARD_BOARD_PLAN_BUDGET_MS. */
+export const BOARD_BUDGET_MS = Number(process.env.YARD_BOARD_PLAN_BUDGET_MS) || 150_000;
+/** Structured output is slower than a short JSON object. Override with YARD_BOARD_PLAN_TIMEOUT_MS. A call still stops when the prompt budget runs out. */
 export const BOARD_MODEL_TIMEOUT_MS = Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || 120_000;
+export const BOARD_MAX_TOKENS = 3000;
 
 const SYSTEM = [
-  "You write one JSON board plan. You do not invent coordinates. y is up, x is width, z is depth.",
-  "Each part: id, name, role, along (x|y|z, the stock length before tilt), stock {kind: board|sheet|dowel|hardware, species?, nominal?, actual:{thick,face}, length, price:{source:listing,catalogId}|{source:estimate,usd}}.",
-  "Optional part.orient is flat, on-edge, or upright. Aprons, rails, box sides and walls stand on-edge so the wide face is vertical. Legs are upright. A flat board lies thin-side up.",
-  "Optional part.repeat {count, axis, gap} copies a slat or a leg. Do not list twenty copies. A part may have two angled relations; they compose in the order written, both about the foot.",
-  "Relations use kind, not type. between {kind, part, a, b, axis} means part spans the opening from a to b and its length must equal that opening.",
-  "spaced {kind, part, axis, count, start, gap} or {start, end} places count copies. Use spaced for even gaps. Do not use between for spacing.",
-  "on-top-of {kind, part, host}. flush-with {kind, part, host, face}. attached-to-face {kind, part, host, face}. centered {kind, part, host, axis}. offset {kind, part, host, axis, inches}.",
-  "angled {kind, part, axis, degrees}. mitered {kind, part, end:start|end, degrees}. taper {kind, part, from, to}. face is left|right|front|back|top|bottom.",
-  "Do not write both on-top-of and flush-with for the same pair. One contact is enough.",
-  "Joints: {a, b, kind: screw|glue|pocket|dowel|hinge|hang}. features: {phrase, partIds, buyNames, stepTitles}. An empty feature fails.",
-  "A listing catalogId must be that species. Otherwise use price source estimate.",
-  "Worked example, a small table with one splayed brace:",
+  "One JSON board plan. No coordinates. y is up, x is width, z is depth.",
+  "Part: id, name, role, along x|y|z, orient flat|on-edge|upright, stock {kind board|sheet|dowel|hardware, species, nominal, actual:{thick,face}, length, price listing or estimate}. Aprons, rails, box sides and walls are on-edge. Legs are upright.",
+  "repeat {count, axis, gap} copies a part. Two angled relations compose in the order written, about the foot.",
+  "between {part,a,b,axis,measure clear|center} fills that opening. clear is the gap between faces. center is center to center: an 18 in center rail between two 1.5 in posts is a 16.5 in clear span. Default clear.",
+  "spaced {part,axis,count,gap,start,end,measure} copies along one axis. start is where the row starts. clear gap is the space between faces. center gap is center to center.",
+  "Also: on-top-of, flush-with, attached-to-face (sits outside the face), centered, offset {axis,inches}, angled, mitered, taper {from,to}. One contact per pair.",
+  "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
+  "Listing catalogId must be that species, else estimate. Worked table:",
   JSON.stringify(WORKED_TABLE),
 ].join(" ");
 
@@ -39,7 +39,7 @@ export async function boardComplete(messages: { role: "system" | "user"; content
     const call = await xaiFetch("chat/completions", {
       model: MODEL,
       messages,
-      max_tokens: 8000,
+      max_tokens: BOARD_MAX_TOKENS,
       temperature: 0.2,
       response_format: { type: "json_schema", json_schema: { name: "BoardPlan", strict: true, schema: boardPlanJsonSchema() } },
     }, "ai", { signal: AbortSignal.timeout(timeoutMs) });
@@ -52,6 +52,13 @@ export async function boardComplete(messages: { role: "system" | "user"; content
   }
 }
 
+export type BoardCall = {
+  kind: "plan" | "repair" | "judge";
+  ms: number;
+  promptTokens?: number;
+  completionTokens?: number;
+};
+
 export type BoardRun = {
   served: "engine" | "board";
   reason: string;
@@ -61,14 +68,41 @@ export type BoardRun = {
   costUsd: number;
   calls: number;
   snapshot: { id: string; name: string; position: Pose["position"]; degrees: number; axis: string; top: Pose["top"] }[] | null;
+  /** Milliseconds and tokens for each model or judge call. */
+  trace: BoardCall[];
+  /** Raw model reply from every attempt, so a failed run can be replayed. */
+  attempts: unknown[];
 };
+
+/** What the judge reads: parts, stock, joints, features and step titles, not only the price line. */
+export function boardJudgeBrief(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): string {
+  const parts = poses.slice(0, 30).map((pose) => {
+    const part = plan.parts.find((item) => item.id === pose.id);
+    const stock = part ? [part.stock.species, part.stock.nominal, part.stock.kind, part.orient].filter(Boolean).join(" ") : "";
+    return `${pose.name} ${pose.size.width}x${pose.size.height}x${pose.size.depth} ${stock}`.trim();
+  });
+  const joints = plan.joints.slice(0, 24).map((joint) => `${joint.a} ${joint.kind} ${joint.b}`);
+  const features = plan.features.slice(0, 12).map((feature) => feature.phrase);
+  const steps = compiled.buy.instructions.slice(0, 16).map((step) => step.title);
+  return [
+    compiled.buy.feasibility.summary,
+    "Parts:",
+    ...parts,
+    "Joints:",
+    ...joints,
+    "Features:",
+    ...features,
+    "Steps:",
+    ...steps,
+  ].join("\n").slice(0, 4000);
+}
 
 type Judge = (prompt: string, summary: string) => Promise<{ real: boolean; reason: string; usage?: TokenUsage }>;
 
 function engineRun(prompt: string, reason: string, costUsd = 0, calls = 0): BoardRun {
   const project = generateFromPrompt(prompt);
   const buy = buildPlan(project);
-  return { served: "engine", reason, project, buy, summary: buy.feasibility?.summary ?? "", costUsd, calls, snapshot: null };
+  return { served: "engine", reason, project, buy, summary: buy.feasibility?.summary ?? "", costUsd, calls, snapshot: null, trace: [], attempts: [] };
 }
 
 function snapshot(poses: Pose[]): BoardRun["snapshot"] {
@@ -83,50 +117,67 @@ function snapshot(poses: Pose[]): BoardRun["snapshot"] {
 }
 
 /**
- * Ask for a board plan, solve it, and check it. Two repairs, then the existing engine.
- * A judge timeout is tried once and then the engine is served.
+ * Ask for a board plan, solve it, and check it. One repair, then the existing engine.
+ * The whole prompt, including the judge, stays inside one time budget.
  */
-export async function planBoard(prompt: string, opts: { complete?: Completer; judge?: Judge; budgetUsd?: number; timeoutMs?: number } = {}): Promise<BoardRun> {
+export async function planBoard(prompt: string, opts: { complete?: Completer; judge?: Judge; budgetUsd?: number; timeoutMs?: number; budgetMs?: number } = {}): Promise<BoardRun> {
   if (process.env.YARD_BOARD_PLAN !== "1") return engineRun(prompt, "YARD_BOARD_PLAN is off");
   const complete = opts.complete ?? ((messages) => boardComplete(messages, opts.timeoutMs));
   const judge = opts.judge ?? judgeBuild;
   const cap = opts.budgetUsd ?? BUDGET_USD;
   const timeoutMs = opts.timeoutMs ?? BOARD_MODEL_TIMEOUT_MS;
-  const ask = async (messages: { role: "system" | "user"; content: string }[]): Promise<Completion> => {
+  const budgetMs = opts.budgetMs ?? BOARD_BUDGET_MS;
+  const started = Date.now();
+  const trace: BoardCall[] = [];
+  const attempts: unknown[] = [];
+  const left = () => budgetMs - (Date.now() - started);
+  const ask = async (messages: { role: "system" | "user"; content: string }[], kind: BoardCall["kind"]): Promise<Completion> => {
+    const capMs = Math.min(timeoutMs, Math.max(0, left()));
+    if (capMs < 15) return { ok: false, error: "timeout" };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Completion>((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, error: "timeout" }), timeoutMs);
+      timer = setTimeout(() => resolve({ ok: false, error: "timeout" }), capMs);
     });
+    const t0 = Date.now();
     try {
-      return await Promise.race([
+      const reply = await Promise.race([
         Promise.resolve(complete(messages)).catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : "model error" })),
         timeout,
       ]);
+      trace.push({
+        kind,
+        ms: Date.now() - t0,
+        ...(reply.ok ? { promptTokens: reply.usage?.prompt_tokens, completionTokens: reply.usage?.completion_tokens } : {}),
+      });
+      return reply;
     } finally {
       if (timer) clearTimeout(timer);
     }
+  };
+  const finish = (reason: string, usage: TokenUsage, calls: number, extra: Partial<BoardRun> = {}): BoardRun => {
+    const run = engineRun(prompt, reason, costUsd(usage), calls);
+    return { ...run, ...extra, trace, attempts, calls };
   };
   let usage: TokenUsage = {};
   let calls = 0;
   let failures: string[] = [];
   for (let attempt = 0; attempt <= BOARD_REPAIRS; attempt++) {
-    if (costUsd(usage) >= cap) return engineRun(prompt, "spend cap", costUsd(usage), calls);
+    if (costUsd(usage) >= cap) return finish("spend cap", usage, calls);
+    if (left() < 15) return finish("timeout", usage, calls);
     const content = attempt === 0
       ? prompt
-      : [prompt, "The last plan failed. Return one corrected JSON plan.", ...failures.slice(0, 10).map((line) => `- ${line}`)].join("\n");
-    let reply = await ask([
+      : [prompt, "The last plan failed. Return one corrected JSON plan.", ...failures.slice(0, 8).map((line) => `- ${line}`)].join("\n");
+    const reply = await ask([
       { role: "system", content: SYSTEM },
       { role: "user", content },
-    ]);
+    ], attempt === 0 ? "plan" : "repair");
     calls += 1;
+    if (reply.ok) attempts.push(reply.text);
     if (!reply.ok) {
-      reply = await ask([
-        { role: "system", content: SYSTEM },
-        { role: "user", content },
-      ]);
-      calls += 1;
+      if (attempt === BOARD_REPAIRS || left() < 15) return finish(reply.error, usage, calls);
+      failures = [reply.error];
+      continue;
     }
-    if (!reply.ok) return engineRun(prompt, reply.error, costUsd(usage), calls);
     usage = addUsage(usage, reply.usage);
     const json = parseModelJson(reply.text);
     if (!json) { failures = ["the reply was not JSON"]; continue; }
@@ -141,16 +192,19 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
     const compiled = compileBoard(solved.plan, solved.poses);
     failures = checkBoard(solved.plan, solved.poses, compiled);
     if (failures.length) continue;
-    let verdict = await judge(prompt, compiled.buy.feasibility.summary);
+    if (left() < 15) return finish("timeout", usage, calls);
+    const judgeStarted = Date.now();
+    let verdict: { real: boolean; reason: string; usage?: TokenUsage };
+    try {
+      verdict = await judge(prompt, boardJudgeBrief(solved.plan, solved.poses, compiled));
+    } catch (err) {
+      verdict = { real: false, reason: err instanceof Error ? err.message : "judge error" };
+    }
+    trace.push({ kind: "judge", ms: Date.now() - judgeStarted, promptTokens: verdict.usage?.prompt_tokens, completionTokens: verdict.usage?.completion_tokens });
     calls += 1;
     usage = addUsage(usage, verdict.usage);
-    if (/timeout|aborted|abort/i.test(verdict.reason)) {
-      verdict = await judge(prompt, compiled.buy.feasibility.summary);
-      calls += 1;
-      usage = addUsage(usage, verdict.usage);
-    }
     if (!verdict.real || /timeout|aborted|abort/i.test(verdict.reason)) {
-      return engineRun(prompt, verdict.reason || "the judge declined", costUsd(usage), calls);
+      return finish(verdict.reason || "the judge declined", usage, calls);
     }
     return {
       served: "board",
@@ -161,7 +215,9 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
       costUsd: costUsd(usage),
       calls,
       snapshot: snapshot(solved.poses),
+      trace,
+      attempts,
     };
   }
-  return engineRun(prompt, failures.join(" | ") || "the plan still failed", costUsd(usage), calls);
+  return finish(failures.join(" | ") || "the plan still failed", usage, calls);
 }

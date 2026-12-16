@@ -64,6 +64,7 @@ function relation(raw: Record<string, unknown>): Record<string, unknown>[] {
   delete base.edge;
   if (face !== undefined) base.face = face;
   if (base.axis !== undefined) base.axis = axisWord(base.axis);
+  if (base.measure === "centre" || base.measure === "centers" || base.measure === "centre-to-centre") base.measure = "center";
   if (kind === "between" && base.part === undefined && base.c !== undefined) {
     base.part = base.a;
     base.a = base.b;

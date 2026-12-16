@@ -35,13 +35,18 @@ export const partSchema = z.object({
     gap: z.number().nonnegative().optional(),
     span: z.number().positive().optional(),
   }).optional(),
+  /** A cut the part actually has. A feature that claims one of these must point at an op. */
+  ops: z.array(z.object({
+    kind: z.enum(["cutout", "hole", "notch", "dado", "taper"]),
+  })).optional(),
 });
 
 const axis = z.enum(["x", "y", "z"]);
 const face = z.enum(["left", "right", "front", "back", "top", "bottom"]);
+const measure = z.enum(["clear", "center"]).optional();
 
 export const relationSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("between"), part: z.string(), a: z.string(), b: z.string(), axis }),
+  z.object({ kind: z.literal("between"), part: z.string(), a: z.string(), b: z.string(), axis, measure }),
   z.object({ kind: z.literal("on-top-of"), part: z.string(), host: z.string() }),
   z.object({ kind: z.literal("flush-with"), part: z.string(), host: z.string(), face }),
   z.object({ kind: z.literal("attached-to-face"), part: z.string(), host: z.string(), face }),
@@ -58,6 +63,7 @@ export const relationSchema = z.discriminatedUnion("kind", [
     start: z.number().optional(),
     end: z.number().optional(),
     gap: z.number().optional(),
+    measure,
   }),
 ]);
 

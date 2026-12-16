@@ -168,6 +168,26 @@ function poseFrom(work: Work): Pose {
   };
 }
 
+function axisSpan(part: BoardPlan["parts"][number], axis: Axis): number {
+  const size = localSize(part.stock, part.along, part.orient);
+  return axis === "x" ? size.width : axis === "y" ? size.height : size.depth;
+}
+
+/** center is the distance between centers. The solver's opening is the clear gap, so convert before placing. */
+function applyMeasure(plan: BoardPlan): BoardPlan {
+  const parts = plan.parts.map((part) => ({ ...part, stock: { ...part.stock, actual: { ...part.stock.actual } } }));
+  for (const rel of plan.relations) {
+    if (rel.kind !== "between" || rel.measure !== "center") continue;
+    const part = parts.find((item) => item.id === rel.part);
+    const a = parts.find((item) => item.id === rel.a);
+    const b = parts.find((item) => item.id === rel.b);
+    if (!part || !a || !b) continue;
+    const clear = part.stock.length - (axisSpan(a, rel.axis) + axisSpan(b, rel.axis)) / 2;
+    part.stock = { ...part.stock, length: Math.round(Math.max(0.1, clear) * 1000) / 1000 };
+  }
+  return { ...plan, parts };
+}
+
 function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
   const parts = [...plan.parts];
   const joints = [...plan.joints];
@@ -178,13 +198,26 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
     const srcPart = parts.find((part) => part.id === rel.part);
     if (!srcPose || !srcPart) continue;
     const extent = rel.axis === "x" ? srcPose.size.width : rel.axis === "y" ? srcPose.size.height : srcPose.size.depth;
+    const origin = rel.start ?? srcPose.position[rel.axis];
     const step = rel.end != null
-      ? (rel.count <= 1 ? 0 : (rel.end - srcPose.position[rel.axis] - extent) / Math.max(1, rel.count - 1))
-      : extent + (rel.gap ?? 0);
+      ? (rel.count <= 1 ? 0 : (rel.measure === "center" ? (rel.end - origin) : (rel.end - origin - extent)) / Math.max(1, rel.count - 1))
+      : rel.measure === "center" ? (rel.gap ?? extent) : extent + (rel.gap ?? 0);
+    if (rel.start != null && Math.abs(srcPose.position[rel.axis] - origin) > 0.001) {
+      const moved = workFrom(srcPart, srcPart.id, srcPart.name);
+      moved.position = { ...srcPose.position, [rel.axis]: origin };
+      moved.bound = { x: true, y: true, z: true };
+      moved.rotations = srcPose.rotations.map((turn) => ({ ...turn }));
+      moved.rotation = moved.rotations[0] ?? { axis: "z", degrees: 0 };
+      moved.miters = srcPose.miters.map((miter) => ({ ...miter }));
+      moved.taper = srcPose.taper ? { ...srcPose.taper } : undefined;
+      const at = next.findIndex((pose) => pose.id === srcPose.id);
+      if (at >= 0) next[at] = poseFrom(moved);
+    }
+    const placed = next.find((pose) => pose.id === srcPart.id) ?? srcPose;
     for (let i = 1; i < rel.count; i++) {
       const id = `${srcPart.id}~${i + 1}`;
       if (parts.some((part) => part.id === id)) continue;
-      const position = { ...srcPose.position, [rel.axis]: srcPose.position[rel.axis] + i * step };
+      const position = { ...placed.position, [rel.axis]: origin + i * step };
       parts.push({ ...srcPart, id, name: `${srcPart.name} ${i + 1}` });
       // A copy is fastened the same way as the part it copies, so it gets every joint written for the source.
       for (const joint of plan.joints) {
@@ -208,7 +241,7 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
 export function solveBoard(input: BoardPlan): SolveResult {
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
-  const plan = parsed.data;
+  const plan = applyMeasure(parsed.data);
   const clashes: string[] = [];
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
   const works = new Map<string, Work>();

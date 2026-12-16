@@ -28,6 +28,32 @@ import { useShopDrawingOn } from "@/components/workspace/shop-drawing";
 export { StickCloud } from "@/components/workspace/stickCloudCraft";
 export { CarcaseJoins } from "@/components/workspace/carcaseJoins";
 
+/** A board-plan taper: `from` across the width at the foot, `to` at the top. The depth stays constant. */
+function taperedBox(w: number, h: number, d: number, from: number, to: number) {
+  const geo = new THREE.BufferGeometry();
+  const y0 = -h / 2;
+  const y1 = h / 2;
+  const z0 = -d / 2;
+  const z1 = d / 2;
+  const foot = Math.min(from, w);
+  const head = Math.min(to, w);
+  const positions = new Float32Array([
+    -foot / 2, y0, z0, foot / 2, y0, z0, foot / 2, y0, z1, -foot / 2, y0, z1,
+    -head / 2, y1, z0, head / 2, y1, z0, head / 2, y1, z1, -head / 2, y1, z1,
+  ]);
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+  ]);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function PanelMesh({
   panel,
   explode,
@@ -256,6 +282,7 @@ export function PanelMesh({
     geo.computeVertexNormals();
     return geo;
   }, [panel.outline, panel.form, panel.strut, poly, w, h, d]);
+  const taperGeo = useMemo(() => (panel.taper ? taperedBox(w, h, d, panel.taper.from, panel.taper.to) : null), [panel.taper, w, h, d]);
   const topRadius = Math.min(w, d) / 2;
   const shadows = !!useShadows;
   // See inside: the staged explode moves these two groups (transform only, explode-driver.tsx).
@@ -301,6 +328,8 @@ export function PanelMesh({
         >
           {outlineGeo ? (
             <primitive object={outlineGeo} attach="geometry" />
+          ) : taperGeo ? (
+            <primitive object={taperGeo} attach="geometry" />
           ) : isRoundTop ? (
             <cylinderGeometry args={[topRadius, topRadius, h, 64]} />
           ) : (

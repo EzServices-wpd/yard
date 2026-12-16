@@ -200,6 +200,8 @@ export type Panel = {
   };
   /** Plain-shop cut note for this piece (angle, legs, heights) — lands on the cut list. */
   cutNote?: string;
+  /** Board-plan taper along the length. Engine panels leave this unset. */
+  taper?: { from: number; to: number };
   /**
    * The drawer this part belongs to (hollowDrawers): every part of one drawer (front, two sides, back, bottom) carries
    * the same id, so the bench slides them out together and a See-inside view can group them.
