@@ -501,3 +501,88 @@ describe("board plan flag", () => {
     else process.env.YARD_BOARD_PLAN = previous;
   });
 });
+
+describe("board plan copies and face contacts", () => {
+  const plank = (length: number, thick: number, face: number) => ({ ...pineBoard, length, actual: { thick, face } });
+  const overlaps = (lines: string[], name: RegExp) => lines.filter((line) => /passes through|embeds|floater/.test(line) && name.test(line));
+
+  it("sets spaced pegs against the front face of a key board, each fastened like the first", () => {
+    const solved = solveBoard(plan({
+      name: "Key holder",
+      parts: [
+        { id: "back", name: "Backboard", role: "back", along: "x", stock: plank(16, 0.75, 5.5) },
+        { id: "peg", name: "Key Peg", role: "peg", along: "z", stock: plank(2.5, 0.5, 0.5) },
+      ],
+      relations: [
+        { kind: "attached-to-face", part: "peg", host: "back", face: "front" },
+        { kind: "centered", part: "peg", host: "back", axis: "y" },
+        { kind: "spaced", part: "peg", axis: "x", count: 5, start: 1.5, gap: 2.75 },
+      ],
+      joints: [{ a: "back", b: "peg", kind: "screw" }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const back = solved.poses.find((pose) => pose.id === "back")!;
+    const pegs = solved.poses.filter((pose) => pose.id === "peg" || pose.id.startsWith("peg~"));
+    assert.equal(pegs.length, 5);
+    for (const peg of pegs) assert.ok(peg.bounds.min.z >= back.bounds.max.z - 0.05, `${peg.name} starts at z ${peg.bounds.min.z}, board ends at ${back.bounds.max.z}`);
+    const lines = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses));
+    assert.deepEqual(overlaps(lines, /Peg|Backboard/), []);
+  });
+
+  it("sets a seat rail and an arm against the leg faces they name, not inside the legs", () => {
+    const leg = plank(21, 0.75, 3.5);
+    const solved = solveBoard(plan({
+      name: "Chair side",
+      parts: [
+        { id: "frontLeg", name: "Front Leg", role: "leg", along: "y", stock: leg },
+        { id: "backLeg", name: "Back Leg", role: "leg", along: "y", stock: plank(36, 0.75, 3.5) },
+        { id: "rail", name: "Seat Rail", role: "rail", along: "z", orient: "on-edge", stock: plank(20, 0.75, 3.5) },
+        { id: "arm", name: "Arm", role: "arm", along: "z", stock: plank(28, 0.75, 5.5) },
+      ],
+      relations: [
+        { kind: "offset", part: "backLeg", host: "frontLeg", axis: "z", inches: 23.5 },
+        { kind: "offset", part: "rail", host: "frontLeg", axis: "y", inches: 13 },
+        { kind: "between", part: "rail", a: "frontLeg", b: "backLeg", axis: "z" },
+        { kind: "attached-to-face", part: "rail", host: "frontLeg", face: "right" },
+        { kind: "on-top-of", part: "arm", host: "frontLeg" },
+        { kind: "attached-to-face", part: "arm", host: "backLeg", face: "left" },
+        { kind: "offset", part: "arm", host: "frontLeg", axis: "z", inches: -2 },
+      ],
+      joints: [
+        { a: "rail", b: "frontLeg", kind: "screw" },
+        { a: "rail", b: "backLeg", kind: "screw" },
+        { a: "arm", b: "frontLeg", kind: "screw" },
+        { a: "arm", b: "backLeg", kind: "screw" },
+      ],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const get = (id: string) => solved.poses.find((pose) => pose.id === id)!;
+    assert.ok(Math.abs(get("rail").bounds.min.x - get("frontLeg").bounds.max.x) < 0.05, `rail x ${get("rail").bounds.min.x}`);
+    assert.ok(Math.abs(get("arm").bounds.max.x - get("backLeg").bounds.min.x) < 0.05, `arm x ${get("arm").bounds.max.x}`);
+    const lines = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses));
+    assert.deepEqual(overlaps(lines, /Seat Rail|Arm|Leg/), []);
+  });
+
+  it("gives every spaced back slat the joint written for the first one", () => {
+    const solved = solveBoard(plan({
+      name: "Chair back",
+      parts: [
+        { id: "cleat", name: "Back Cleat", role: "rail", along: "x", orient: "on-edge", stock: plank(20, 0.75, 2.5) },
+        { id: "slat", name: "Back Slat", role: "slat", along: "y", stock: plank(30, 0.75, 2.5) },
+      ],
+      relations: [
+        { kind: "offset", part: "slat", host: "cleat", axis: "y", inches: -10 },
+        { kind: "attached-to-face", part: "slat", host: "cleat", face: "front" },
+        { kind: "spaced", part: "slat", axis: "x", count: 5, gap: 1.5 },
+      ],
+      joints: [{ a: "slat", b: "cleat", kind: "screw" }],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    for (let i = 2; i <= 5; i++) assert.ok(solved.plan.joints.some((joint) => joint.a === `slat~${i}` && joint.b === "cleat"), `slat~${i} has no joint`);
+    const lines = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses));
+    assert.deepEqual(overlaps(lines, /Back Slat|Back Cleat/), []);
+  });
+});

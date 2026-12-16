@@ -170,6 +170,7 @@ function poseFrom(work: Work): Pose {
 
 function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
   const parts = [...plan.parts];
+  const joints = [...plan.joints];
   const next = [...poses];
   for (const rel of plan.relations) {
     if (rel.kind !== "spaced") continue;
@@ -185,6 +186,11 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
       if (parts.some((part) => part.id === id)) continue;
       const position = { ...srcPose.position, [rel.axis]: srcPose.position[rel.axis] + i * step };
       parts.push({ ...srcPart, id, name: `${srcPart.name} ${i + 1}` });
+      // A copy is fastened the same way as the part it copies, so it gets every joint written for the source.
+      for (const joint of plan.joints) {
+        if (joint.a === srcPart.id) joints.push({ ...joint, a: id });
+        else if (joint.b === srcPart.id) joints.push({ ...joint, b: id });
+      }
       const work = workFrom(srcPart, id, `${srcPart.name} ${i + 1}`);
       work.position = position;
       work.bound = { x: true, y: true, z: true };
@@ -195,7 +201,7 @@ function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: 
       next.push(poseFrom(work));
     }
   }
-  return { plan: { ...plan, parts }, poses: next };
+  return { plan: { ...plan, parts, joints }, poses: next };
 }
 
 /** Place every part from its relations. A contradiction is an exact error, not a nudge. */
@@ -350,12 +356,16 @@ export function solveBoard(input: BoardPlan): SolveResult {
           const side = relation.face;
           const axis: Axis = side === "left" || side === "right" ? "x" : side === "front" || side === "back" ? "z" : "y";
           const high = side === "right" || side === "front" || side === "top";
-          const rel = (high ? partBox.max[axis] : partBox.min[axis]) - work.position[axis];
+          // flush-with lines the part's edge up with the host's face, inside it. attached-to-face sets the part
+          // against that face from outside: its opposite edge touches the face, so it does not sink into the host.
+          const partHigh = relation.kind === "attached-to-face" ? !high : high;
+          const edge = partHigh ? partBox.max[axis] : partBox.min[axis];
+          const rel = edge - work.position[axis];
           const target = high ? box.max[axis] : box.min[axis];
           if (readyAxis(host, axis)) {
             error = bind(work, axis, target - rel, relation.kind, clashes);
             inheritAxes(work, host, axis);
-          } else error = bind(host, axis, (high ? partBox.max[axis] : partBox.min[axis]) - ((high ? box.max[axis] : box.min[axis]) - host.position[axis]), relation.kind, clashes);
+          } else error = bind(host, axis, edge - (target - host.position[axis]), relation.kind, clashes);
         }
         applied = true;
       } else if (relation.kind === "between") {
