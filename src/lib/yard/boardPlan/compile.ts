@@ -4,7 +4,7 @@ import { boardPickOf, boardPriceUsd, pickNearestPricedLength, type BoardPick } f
 import { spanFindings } from "../spanCheck";
 import { orderStepsBySupport } from "../supportOrder";
 import type { AssemblyStep, BomLine, BuildPlan, CutLine, Panel, PanelType, YardProject } from "../types";
-import type { BoardPlan, Pose, Vec3 } from "./schema";
+import type { BoardPlan, PlanFix, Pose, Vec3 } from "./schema";
 
 /**
  * Turns a solved plan into a Yard project, a cut list, and a Buy list.
@@ -41,10 +41,22 @@ function speciesOnItem(id: string): string[] {
   return SPECIES.filter((species) => text.includes(species));
 }
 
-function cutNote(pose: Pose): string {
+/** The halves of a French cleat: cut parts named cleat in a plan that says French cleat or joins two cleats. */
+function frenchCleats(plan: BoardPlan): Set<string> {
+  const words = (part: BoardPlan["parts"][number]) => `${part.name} ${part.role}`;
+  const halves = plan.parts.filter((part) => part.stock.kind !== "hardware" && /cleat/i.test(words(part)));
+  const says = plan.parts.some((part) => /french/i.test(words(part))) || plan.features.some((feature) => /french cleat/i.test(feature.phrase));
+  const paired = halves.some((half) => halves.some((other) => other.id !== half.id && plan.joints.some((joint) => (joint.a === half.id && joint.b === other.id) || (joint.b === half.id && joint.a === other.id))));
+  return new Set(says || paired ? halves.map((part) => part.id) : []);
+}
+
+const RIP_NOTE = "Rip at 45° along the length, so the bevel of one half hooks over the other.";
+
+function cutNote(pose: Pose, ripped = false): string {
   const notes: string[] = [];
+  if (ripped) notes.push(RIP_NOTE);
   for (const turn of pose.rotations) {
-    if (Math.abs(turn.degrees) > 0.1) notes.push(`Set this piece at ${turn.degrees}° about the ${turn.axis} axis.`);
+    if (Math.abs(turn.degrees) > 0.1 && !ripped) notes.push(`Set this piece at ${turn.degrees}° about the ${turn.axis} axis.`);
   }
   for (const miter of pose.miters) notes.push(`Miter the ${miter.end} ${miter.degrees}° off square.`);
   if (pose.taper) notes.push(`Taper from ${pose.taper.from} in to ${pose.taper.to} in along the length.`);
@@ -81,6 +93,9 @@ function glueUp(part: BoardPlan["parts"][number]): { face: number; strips: numbe
   const face = spec?.face != null && spec.face <= widest + 0.15 ? spec.face : Math.min(5.5, widest);
   return { face, strips: Math.ceil(part.stock.actual.face / face - 0.02) };
 }
+
+/** Ends of a bought board are rarely square or clean: a cut is taken from a board at least this much longer. */
+const TRIM_INCHES = 1;
 
 function plyInches(thick: number): 0.25 | 0.5 | 0.75 | null {
   if (thick >= 0.71 && thick <= 0.78) return 0.75;
@@ -146,6 +161,17 @@ function parseStock(nominal: string | undefined): StockSpec | null {
     return { thick: n, face: n, min: n - 0.06, max: n + 0.06 };
   }
   return null;
+}
+
+/** A dowel or rod named by its diameter: 1/2 dowel, 3/4 in dowel, 0.5 rod, 1-1/4 dowel. */
+function parseDowel(nominal: string | undefined): StockSpec | null {
+  const key = normNominal(nominal);
+  const mixed = key.match(/(\d+)-(\d+)\/(\d+)/);
+  const frac = key.match(/(\d+)\/(\d+)/);
+  const dec = key.match(/(\d*\.\d+|\d+)/);
+  const d = mixed ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]) : frac ? Number(frac[1]) / Number(frac[2]) : dec ? Number(dec[1]) : NaN;
+  if (!Number.isFinite(d) || d <= 0 || d > 4) return null;
+  return { thick: d, face: d, min: d - 0.06, max: d + 0.06 };
 }
 
 function thicknessFits(actual: number, spec: StockSpec): boolean {
@@ -221,11 +247,13 @@ function stockLabel(plan: BoardPlan, pose: Pose): string {
 
 export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   const framed = frameMembers(plan, poses);
+  const cleats = frenchCleats(plan);
+  const baseId = (id: string) => id.split("~")[0];
   const glued = new Map(plan.parts.map((part) => [part.id, glueUp(part)] as const).filter((entry): entry is readonly [string, { face: number; strips: number }] => !!entry[1]));
   const panels: Panel[] = poses.map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const listing = part.stock.price.source === "listing" ? part.stock.price.catalogId : "lumber-1x4-8";
-    const note = cutNote(pose);
+    const note = cutNote(pose, cleats.has(baseId(pose.id)));
     const turns = pose.rotations.filter((turn) => Math.abs(turn.degrees) > 0.1);
     return {
       id: pose.id,
@@ -276,7 +304,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   }).map((pose) => {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const strips = glued.get(part.id);
-    const note = [strips ? `Edge-glue ${strips.strips} boards ${strips.face} in wide into a ${part.stock.actual.face} in panel, then cut to size.` : "", cutNote(pose)].filter(Boolean).join(" ");
+    const note = [strips ? `Edge-glue ${strips.strips} boards ${strips.face} in wide into a ${part.stock.actual.face} in panel, then cut to size.` : "", cutNote(pose, cleats.has(baseId(pose.id)))].filter(Boolean).join(" ");
     return {
       id: `${part.stock.price.source === "listing" ? part.stock.price.catalogId : "estimate"}|${pose.id}`,
       name: pose.name,
@@ -356,7 +384,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       : null;
     const board = row.listing
       ? (getCatalogItem(row.listing)?.dims.length ?? 96)
-      : (section?.length ?? stockLengths.find((length) => length + 0.01 >= longest) ?? 144);
+      : (section?.length ?? stockLengths.find((length) => length >= longest + TRIM_INCHES) ?? 144);
     const qty = Math.max(1, nestBoardCount(cuts, board));
     const item = row.listing ? getCatalogItem(row.listing) : section ? getCatalogItem(section.id) : undefined;
     const feet = Math.round(board / 12);
@@ -376,17 +404,28 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       notes: [row.listing || section ? "" : "Estimated price", row.poses.map((pose) => pose.name).join(", "), strips ? `edge-glued, ${strips.strips} boards per panel` : ""].filter(Boolean).join(" · "),
     });
   }
+  // The same bought item is one row with a count: Hinge and Hinge 2, or Left hinge and Right hinge, are two hinges.
+  const hardwareRows = new Map<string, { name: string; qty: number; cost: number | undefined; listing: string | null }>();
   for (const pose of poses) {
     const part = plan.parts.find((item) => item.id === pose.id);
     if (!part || part.stock.kind !== "hardware") continue;
-    const name = part.stock.price.source === "estimate" ? `${part.name} — Estimated price` : (getCatalogItem(part.stock.price.catalogId)?.name ?? part.name);
+    const base = part.name.replace(/\s+(?:#?\d+|\(\d+\))$/, "").replace(/^(?:left|right|front|back|top|bottom|upper|lower|first|second|third)\s+/i, "");
+    const label = base.charAt(0).toUpperCase() + base.slice(1);
+    const listing = part.stock.price.source === "listing" ? part.stock.price.catalogId : null;
+    const name = listing ? (getCatalogItem(listing)?.name ?? label) : `${label} — Estimated price`;
     const cost = part.stock.price.source === "estimate" ? part.stock.price.usd : getCatalogItem(part.stock.price.catalogId)?.unitCostUsd;
+    const key = `${listing ?? label.toLowerCase()}|${cost ?? ""}`;
+    const row = hardwareRows.get(key) ?? { name, qty: 0, cost, listing };
+    row.qty += 1;
+    hardwareRows.set(key, row);
+  }
+  for (const row of hardwareRows.values()) {
     bom.push({
-      name,
-      quantity: 1,
+      name: row.name,
+      quantity: row.qty,
       unit: "each",
-      estimatedCost: cost,
-      ...(part.stock.price.source === "listing" ? { catalogId: part.stock.price.catalogId } : { notes: "Estimated price" }),
+      estimatedCost: row.cost != null ? Math.round(row.cost * row.qty * 100) / 100 : undefined,
+      ...(row.listing ? { catalogId: row.listing } : { notes: "Estimated price" }),
     });
   }
   const screwJoints = plan.joints.filter((joint) => joint.kind === "screw" || joint.kind === "pocket");
@@ -442,7 +481,14 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const part = plan.parts.find((item) => item.id === id)!;
     return { step: 0, title: `Glue up ${part.name}`, description: `Edge-glue ${strips.strips} boards ${strips.face} in wide side by side with wood glue, clamp until dry, then cut ${part.name} to ${part.stock.length} × ${part.stock.actual.face} in.`, partsUsed: [id] };
   });
-  const ordered = [...glueSteps, ...orderStepsBySupport(project, steps)].map((step, index) => ({ ...step, step: index + 1 }));
+  const ripIds = plan.parts.filter((part) => cleats.has(part.id)).map((part) => part.id);
+  const ripSteps: AssemblyStep[] = ripIds.length ? [{
+    step: 0,
+    title: "Rip the French cleat",
+    description: `Rip ${ripIds.map((id) => plan.parts.find((part) => part.id === id)!.name).join(" and ")} at 45° along the length (table saw blade tilted 45°). Screw the wall half to the wall with its bevel facing up and toward the wall, and the build half to the back with its bevel facing down, so the two hook together.`,
+    partsUsed: ripIds,
+  }] : [];
+  const ordered = [...ripSteps, ...glueSteps, ...orderStepsBySupport(project, steps)].map((step, index) => ({ ...step, step: index + 1 }));
   const finishWords = [...ordered.map((step) => `${step.title} ${step.description}`), ...plan.features.flatMap((feature) => [feature.phrase, ...feature.stepTitles])].join(" ");
   if (/\b(?:finish|stain|varnish|polyurethane|linseed|danish oil|paint)\b/i.test(finishWords)) {
     bom.push({ name: "Finish — Estimated price", quantity: 1, unit: "can", notes: "Estimated price" });
@@ -596,7 +642,7 @@ function moverOf(plan: BoardPlan, a: Pose, b: Pose): { mover: Pose; anchor: Pose
 const midOf = (pose: Pose, axis: "x" | "y" | "z") => (pose.bounds.min[axis] + pose.bounds.max[axis]) / 2;
 
 /** The axis two overlapping parts share least, and how far the mover goes along it, away from the anchor, to clear it. */
-function clearMove(mover: Pose, anchor: Pose): { axis: "x" | "y" | "z"; depth: number; dir: string } | null {
+function clearMove(mover: Pose, anchor: Pose, away?: Vec3): { axis: "x" | "y" | "z"; depth: number; dir: string } | null {
   let best: { axis: "x" | "y" | "z"; depth: number; dir: string } | null = null;
   for (const axis of ["x", "y", "z"] as const) {
     const overlap = Math.min(mover.bounds.max[axis], anchor.bounds.max[axis]) - Math.max(mover.bounds.min[axis], anchor.bounds.min[axis]);
@@ -606,7 +652,9 @@ function clearMove(mover: Pose, anchor: Pose): { axis: "x" | "y" | "z"; depth: n
     const down = mover.bounds.max[axis] - anchor.bounds.min[axis];
     const depth = Math.min(up, down);
     if (best && depth >= best.depth) continue;
-    best = { axis, depth, dir: up <= down ? WAY[axis][0] : WAY[axis][1] };
+    // Two parts in the same place: out the side away from the rest of the build (a wall cleat goes behind its mate, not into the build).
+    const tie = Math.abs(up - down) < 0.01 && away;
+    best = { axis, depth, dir: tie ? (midOf(mover, axis) <= away[axis] ? WAY[axis][1] : WAY[axis][0]) : up <= down ? WAY[axis][0] : WAY[axis][1] };
   }
   return best;
 }
@@ -631,6 +679,19 @@ function relationHint(mover: Pose, axis: "x" | "y" | "z", delta: number, byId: M
   const n = (inches: number) => (Math.round(inches * 100) / 100).toFixed(2);
   const host = placement?.hostId ? byId.get(placement.hostId) : undefined;
   const target = mover.position[axis] + delta;
+  const round = (inches: number) => Math.round(inches * 1000) / 1000;
+  // Copies come from a row, not a relation of their own; they are not edited here.
+  const real = (id: string | undefined): id is string => !!id && !id.includes("~");
+  if (fixSink && real(mover.id)) {
+    const from = !placement || placement.kind === "origin" ? anchor : placement.kind === "inherit" || placement.kind === "centered" ? host : undefined;
+    if (from && real(from.id) && from.id !== mover.id) {
+      fixSink.push({ kind: "offset", part: mover.id, host: from.id, axis, inches: round(target - from.position[axis]), ...(placement?.kind === "centered" ? { replace: { kind: "centered", part: mover.id, host: from.id, axis } } : {}) });
+    } else if (placement?.kind === "offset" && real(placement.hostId)) {
+      fixSink.push({ kind: "offset", part: mover.id, host: placement.hostId, axis, inches: round((placement.inches ?? 0) + delta) });
+    } else if (placement?.kind === "offset-of" && real(placement.hostId)) {
+      fixSink.push({ kind: "offset", part: placement.hostId, host: mover.id, axis, inches: round((placement.inches ?? 0) - delta) });
+    }
+  }
   const offsetFrom = (from: Pose | undefined) => from ? `an offset from ${from.name} of ${n(target - from.position[axis])} in along ${axis}` : `an offset along ${axis}`;
   const way = delta >= 0 ? WAY[axis][0] : WAY[axis][1];
   if (!placement || placement.kind === "origin") return `nothing sets ${mover.name}'s ${axis}; give it one relation: ${offsetFrom(anchor)}`;
@@ -646,6 +707,20 @@ function relationHint(mover: Pose, axis: "x" | "y" | "z", delta: number, byId: M
     default:
       if (placement.kind.endsWith("-of")) return `${mover.name}'s ${axis} comes from ${placement.host}'s ${placement.kind.slice(0, -3)} its ${placement.face} face; change that relation so ${mover.name} ends ${n(Math.abs(delta))} in ${way}`;
       return `${mover.name}'s ${axis} comes from its ${placement.kind} ${placement.host}'s ${placement.face} face; change that face or host, or replace it with ${offsetFrom(host)}`;
+  }
+}
+
+/** Exact edits the failures of one check name, collected while checkBoard runs. */
+let fixSink: PlanFix[] | null = null;
+
+/** checkBoard, plus the exact edit behind each failure that names one, so the code can make it. */
+export function checkBoardFixes(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): { gaps: string[]; fixes: PlanFix[] } {
+  const fixes: PlanFix[] = [];
+  fixSink = fixes;
+  try {
+    return { gaps: checkBoard(plan, poses, compiled), fixes };
+  } finally {
+    fixSink = null;
   }
 }
 
@@ -685,6 +760,9 @@ export function unbackedClaims(text: string, plan: BoardPlan, compiled: Compiled
 export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): string[] {
   const gaps: string[] = [];
   const byId = new Map(poses.map((pose) => [pose.id, pose]));
+  const body = poses.filter((pose) => plan.parts.find((part) => part.id === pose.id.split("~")[0])?.stock.kind !== "hardware");
+  const center: Vec3 = { x: 0, y: 0, z: 0 };
+  for (const axis of ["x", "y", "z"] as const) center[axis] = body.length ? body.reduce((sum, pose) => sum + midOf(pose, axis), 0) / body.length : 0;
   for (let i = 0; i < poses.length; i++) {
     for (let j = i + 1; j < poses.length; j++) {
       const a = poses[i];
@@ -700,16 +778,17 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       if (!joint) {
         const hit = overlapAxis(a, b);
         const { mover, anchor } = moverOf(plan, a, b);
-        const out = clearMove(mover, anchor) ?? { axis: hit.axis, depth: hit.depth, dir: hit.dir };
+        const out = clearMove(mover, anchor, center) ?? { axis: hit.axis, depth: hit.depth, dir: hit.dir };
         gaps.push(`overlap: ${tag(a)} passes through ${tag(b)} by ${hit.depth.toFixed(2)} in along ${hit.axis}. ${tag(mover)} must move ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} to clear ${tag(anchor)}: ${relationHint(mover, out.axis, signed(out.axis, out.dir, out.depth), byId, anchor)}, or add a joint if they really meet`);
         continue;
       }
       // The two halves of a French cleat interlock along their bevel, so they may nest by up to a cleat's thickness.
       const cleats = !!partA && !!partB && /cleat/i.test(`${partA.name} ${partA.role}`) && /cleat/i.test(`${partB.name} ${partB.role}`);
-      const allowance = cleats ? Math.max(crossOf(a), crossOf(b)) : (JOINT_ALLOWANCE[joint.kind] ?? 0.25);
+      const tiltedHalf = [a, b].some((pose) => pose.rotations.some((turn) => Math.abs(turn.degrees) > 0.1));
+      const allowance = cleats && tiltedHalf ? Math.max(crossOf(a), crossOf(b)) : (JOINT_ALLOWANCE[joint.kind] ?? 0.25);
       if (depth <= allowance + 0.05) continue;
       const { mover: other, anchor: host } = moverOf(plan, a, b);
-      const out = clearMove(other, host);
+      const out = clearMove(other, host, center);
       const fix = out ? `. ${tag(other)} must move ${out.dir} ${out.depth.toFixed(2)} in along ${out.axis} to sit against ${tag(host)}: ${relationHint(other, out.axis, signed(out.axis, out.dir, out.depth), byId, host)}` : "";
       gaps.push(`overlap: ${tag(other)} embeds ${depth.toFixed(2)} in into ${tag(host)}, deeper than the ${allowance.toFixed(2)} in ${joint.kind} allowance${fix}`);
     }
@@ -912,7 +991,17 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const z0 = Math.min(...carriers.map((item) => item.bounds.min.z)) - 1;
     const z1 = Math.max(...carriers.map((item) => item.bounds.max.z)) + 1;
     if (pose.bounds.min.x < x0 || pose.bounds.max.x > x1 || pose.bounds.min.z < z0 || pose.bounds.max.z > z1) {
-      gaps.push(`${pose.name} sits outside the parts that support it`);
+      // The axis it pokes out furthest on, and the move that centers it over the parts that carry it.
+      const out = (["x", "z"] as const).map((axis) => {
+        const lo = axis === "x" ? x0 : z0;
+        const hi = axis === "x" ? x1 : z1;
+        return { axis, past: Math.max(lo - pose.bounds.min[axis], pose.bounds.max[axis] - hi), room: hi - lo - 2, size: pose.bounds.max[axis] - pose.bounds.min[axis], shift: (lo + hi) / 2 - midOf(pose, axis) };
+      }).sort((p, q) => q.past - p.past)[0];
+      const nearest = [...carriers].sort((p, q) => Math.abs(midOf(p, out.axis) - midOf(pose, out.axis)) - Math.abs(midOf(q, out.axis) - midOf(pose, out.axis)))[0];
+      const fix = out.size <= out.room + 2.01
+        ? `${pose.name} must move ${out.shift > 0 ? WAY[out.axis][0] : WAY[out.axis][1]} ${Math.abs(out.shift).toFixed(2)} in along ${out.axis} to sit over them: ${relationHint(pose, out.axis, out.shift, byId, nearest)}`
+        : `Make ${pose.name} at most ${(out.room + 2).toFixed(2)} in along ${out.axis}; it is ${out.size.toFixed(2)} in`;
+      gaps.push(`${pose.name} sits outside the parts that support it: it reaches ${out.past.toFixed(2)} in past them along ${out.axis}. ${fix}`);
     }
   }
   const tilted = poses.filter((pose) => {
@@ -946,7 +1035,7 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
   }
   for (const part of plan.parts) {
     if (part.stock.kind === "hardware") continue;
-    const spec = parseStock(part.stock.nominal);
+    const spec = parseStock(part.stock.nominal) ?? (part.stock.kind === "dowel" ? parseDowel(part.stock.nominal) : null);
     if (!spec && part.stock.kind !== "sheet") {
       gaps.push(`${part.name} needs a stock size, such as 1x4 or 1.5x3.5`);
       continue;
@@ -986,6 +1075,73 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const hinged = plan.joints.some((joint) => joint.kind === "hinge" && (joint.a === part.id || joint.b === part.id));
     const bought = compiled.buy.bom.some((line) => /hinge/i.test(line.name));
     if (!hinged && !bought) gaps.push(`${part.name} has no hinge`);
+  }
+  const partOf = (id: string) => plan.parts.find((part) => part.id === id) ?? plan.parts.find((part) => part.id === id.split("~")[0]);
+  const isHardware = (id: string) => partOf(id)?.stock.kind === "hardware";
+  const untilted = (pose: Pose) => !pose.rotations.some((turn) => Math.abs(turn.degrees) > 0.1);
+  const linked = (id: string) => plan.joints.flatMap((joint) => (joint.a === id ? [joint.b] : joint.b === id ? [joint.a] : []));
+  // Bought hardware sits on the parts it fastens: a hinge drawn in the air is in the wrong place. Wall anchors go into the wall, and packs of screws have no place.
+  for (const pose of poses) {
+    const part = partOf(pose.id);
+    if (!part || part.stock.kind !== "hardware" || /\b(?:screws|nails|bolts|anchors?|plugs?|glue|finish|stain|paint|kit|pack)\b/.test(words(part))) continue;
+    const partners = linked(part.id).map((id) => byId.get(id)).filter((other): other is Pose => !!other && !isHardware(other.id));
+    const pool = partners.length ? partners : poses.filter((other) => other.id !== pose.id && !isHardware(other.id));
+    if (!pool.length) continue;
+    const near = pool.map((other) => ({ other, gap: orientedGap(pose, other) })).sort((p, q) => p.gap - q.gap)[0];
+    if (near.gap <= 1 / 16) continue;
+    const meet = meetMove(pose, near.other);
+    const fix = meet ? `. ${pose.name} must move ${meet.dir} ${meet.gap.toFixed(2)} in along ${meet.axis} to meet ${near.other.name}: ${relationHint(pose, meet.axis, signed(meet.axis, meet.dir, meet.gap), byId, near.other)}` : "";
+    gaps.push(partners.length
+      ? `${pose.name} is joined to ${near.other.name} but does not touch it: ${near.gap.toFixed(2)} in away${fix}`
+      : `${pose.name} touches no part of the build: it is ${near.gap.toFixed(2)} in from ${near.other.name}${fix}`);
+  }
+  // Nothing goes below the floor.
+  const lowest = [...poses].sort((p, q) => p.bounds.min.y - q.bounds.min.y)[0];
+  if (lowest && lowest.bounds.min.y < -0.05) gaps.push(`${lowest.name} sits ${(-lowest.bounds.min.y).toFixed(2)} in below the floor`);
+  // A box's side ends flush with the front and back it is joined to (and a front or back with the sides); running past them is a misplaced or overlong part.
+  const sideWord = /\b(?:side|end)\b/;
+  const faceWord = /\b(?:front|back)\b/;
+  const longAxis = (pose: Pose): "x" | "y" | "z" => (pose.size.width >= pose.size.height && pose.size.width >= pose.size.depth ? "x" : pose.size.height >= pose.size.depth ? "y" : "z");
+  const thinAxis = (pose: Pose): "x" | "y" | "z" => (pose.size.width <= pose.size.height && pose.size.width <= pose.size.depth ? "x" : pose.size.height <= pose.size.depth ? "y" : "z");
+  const role = (id: string): "side" | "face" | null => {
+    const part = partOf(id);
+    if (!part || part.stock.kind === "hardware") return null;
+    const text = words(part);
+    return sideWord.test(text) && !faceWord.test(text) ? "side" : faceWord.test(text) && !sideWord.test(text) ? "face" : null;
+  };
+  for (const pose of poses) {
+    const mine = role(pose.id);
+    if (!mine || !untilted(pose)) continue;
+    const part = partOf(pose.id)!;
+    const axis = longAxis(pose);
+    const others = (["x", "y", "z"] as const).filter((item) => item !== axis);
+    const ends = linked(part.id).map((id) => byId.get(id)).filter((other): other is Pose => !!other && untilted(other) && role(other.id) === (mine === "side" ? "face" : "side") && thinAxis(other) === axis
+      // Side by side across the side's thickness (butted or touching), and sharing its height.
+      && others.every((item) => {
+        const shared = Math.min(other.bounds.max[item], pose.bounds.max[item]) - Math.max(other.bounds.min[item], pose.bounds.min[item]);
+        return shared > 0.5 || (item === thinAxis(pose) && shared >= -0.1);
+      }));
+    const lo = ends.filter((other) => midOf(other, axis) < midOf(pose, axis));
+    const hi = ends.filter((other) => midOf(other, axis) > midOf(pose, axis));
+    if (!lo.length || !hi.length) continue;
+    const s0 = Math.min(...lo.map((other) => other.bounds.min[axis]));
+    const s1 = Math.max(...hi.map((other) => other.bounds.max[axis]));
+    const past0 = s0 - pose.bounds.min[axis];
+    const past1 = pose.bounds.max[axis] - s1;
+    const worst = Math.max(past0, past1);
+    if (worst <= 0.125) continue;
+    const endName = (past0 >= past1 ? lo : hi)[0].name;
+    const pair = `${lo[0].name} and ${hi[0].name}`;
+    const size = pose.bounds.max[axis] - pose.bounds.min[axis];
+    const need = s1 - s0;
+    const spanned = plan.relations.some((relation) => relation.kind === "between" && relation.part === part.id && relation.axis === axis);
+    if (size > need + 0.25) {
+      if (fixSink && !spanned && !pose.id.includes("~") && Math.abs(part.stock.length - size) < 0.01) fixSink.push({ kind: "length", part: part.id, length: Math.round(need * 1000) / 1000 });
+      gaps.push(`${pose.name} runs ${worst.toFixed(2)} in past ${endName} along ${axis}: the box is ${need.toFixed(2)} in there and ${pose.name} is ${size.toFixed(2)} in. Cut ${pose.name} to ${need.toFixed(2)} in so it ends flush with ${pair}`);
+    } else {
+      const delta = (s0 + s1) / 2 - midOf(pose, axis);
+      gaps.push(`${pose.name} runs ${worst.toFixed(2)} in past ${endName} along ${axis}. ${pose.name} must move ${delta > 0 ? WAY[axis][0] : WAY[axis][1]} ${Math.abs(delta).toFixed(2)} in along ${axis} to center on ${pair}: ${relationHint(pose, axis, delta, byId, lo[0])}`);
+    }
   }
   const shown = compiled.buy.feasibility?.summary?.match(/~\$([\d,.]+)/);
   if (shown) {

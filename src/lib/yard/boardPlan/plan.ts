@@ -10,6 +10,7 @@ import type { BuildPlan, YardProject } from "../types";
 import { parseModelJson } from "../parseJson";
 import { addUsage, costUsd, judgeBuild, MODEL, type Completer, type Completion, type TokenUsage } from "../aiSpec/plan";
 import { checkBoard, compileBoard, unbackedClaims, type CompiledBoard } from "./compile";
+import { autoFix } from "./autofix";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "./normalize";
 import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type BoardPlan, type Pose } from "./schema";
 
@@ -104,6 +105,8 @@ export type BoardRun = {
   notes?: string[];
   /** Sibling plan calls still running when this run returned; their cost is not in costUsd. */
   inFlight?: number;
+  /** Code-made fix passes on the served plan (0 or missing: it passed as the model wrote it). */
+  autoFixed?: number;
 };
 
 /** A completer may look at which call it is and how long it has. */
@@ -204,7 +207,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
   let lastPlan = "";
   // Plan calls still running when a sibling plan was served; their cost is not in costUsd.
   let inFlight = 0;
-  type Checked = { stage: number; failures: string[]; text: string; solved?: Extract<ReturnType<typeof solveBoard>, { ok: true }>; compiled?: CompiledBoard };
+  type Checked = { stage: number; failures: string[]; text: string; solved?: Extract<ReturnType<typeof solveBoard>, { ok: true }>; compiled?: CompiledBoard; autoFixed?: number };
   /** How far a reply got: 0 not JSON, 1 schema, 2 solver, 3 rulebook, 4 passed. */
   const check = (text: string): Checked => {
     const json = parseModelJson(text);
@@ -212,11 +215,11 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
     const normalized = normalizeBoardPlan(json);
     const parsed = boardPlanSchema.safeParse(normalized);
     if (!parsed.success) return { stage: 1, failures: schemaFaults(parsed.error.issues, normalized), text };
-    const solved = solveBoard(parsed.data);
-    if (!solved.ok) return { stage: 2, failures: solved.errors, text };
-    const compiled = compileBoard(solved.plan, solved.poses);
-    const gaps = checkBoard(solved.plan, solved.poses, compiled);
-    return gaps.length ? { stage: 3, failures: gaps, text } : { stage: 4, failures: [], text, solved, compiled };
+    // Fixes a failure names exactly are made in code first; the model only sees what is left.
+    const fixed = autoFix(parsed.data);
+    const out = fixed.steps ? JSON.stringify(fixed.plan) : text;
+    if (fixed.stage === 4) return { stage: 4, failures: [], text: out, solved: fixed.solved, compiled: fixed.compiled, autoFixed: fixed.steps };
+    return { stage: fixed.stage, failures: fixed.failures, text: out, autoFixed: fixed.steps };
   };
   const further = (a: Checked, b: Checked | null) => !b || a.stage > b.stage || (a.stage === b.stage && a.failures.length < b.failures.length);
   for (let attempt = 0; attempt <= BOARD_REPAIRS; attempt++) {
@@ -300,6 +303,7 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
       attempts,
       ...(solved.notes?.length ? { notes: solved.notes } : {}),
       ...(inFlight ? { inFlight } : {}),
+      ...(passed.autoFixed ? { autoFixed: passed.autoFixed } : {}),
     };
   }
   return finish(failures.join(" | ") || "the plan still failed", usage, calls);

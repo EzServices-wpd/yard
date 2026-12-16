@@ -1,4 +1,4 @@
-import { boardPlanSchema, type BoardPlan, type Placement, type Pose, type SolveResult, type Vec3 } from "./schema";
+import { boardPlanSchema, type BoardPlan, type Placement, PlanFix, RelationMatch, type Pose, type SolveResult, type Vec3 } from "./schema";
 
 type Axis = "x" | "y" | "z";
 type Size = { width: number; height: number; depth: number };
@@ -199,9 +199,40 @@ function clashAdvice(work: Work, axis: Axis, next?: Placement, prev?: Placement)
   return `. Two relations set ${work.name}'s ${axis}: ${describePlacement(next)} and ${describePlacement(prev)}. Drop or change ${describePlacement(drop)}; ${describePlacement(keep)} already sets ${axis}. Never put two relations on one axis`;
 }
 
+/** The relation in the plan that set one axis of a part, so a fix can find it. */
+function matchOf(id: string, axis: Axis, placement: Placement): RelationMatch | undefined {
+  const host = placement.hostId;
+  if (!host || id.includes("~") || host.includes("~")) return placement.kind === "between" && !id.includes("~") ? { kind: "between", part: id, axis } : undefined;
+  switch (placement.kind) {
+    case "offset": return { kind: "offset", part: id, host, axis };
+    case "offset-of": return { kind: "offset", part: host, host: id, axis };
+    case "centered": return { kind: "centered", part: id, host, axis };
+    case "centered-of": return { kind: "centered", part: host, host: id, axis };
+    case "on-top-of": return { kind: "on-top-of", part: id, host };
+    case "under": return { kind: "on-top-of", part: host, host: id };
+    case "flush-with": case "attached-to-face": return { kind: placement.kind, part: id, host, face: placement.face };
+    case "flush-with-of": case "attached-to-face-of": return { kind: placement.kind.slice(0, -3) as RelationMatch["kind"], part: host, host: id, face: placement.face };
+    default: return undefined;
+  }
+}
+
+/** The relation a clash message says to drop, as a fix the code can make. Keyed by the clash message. */
+const clashFixes = new Map<string, PlanFix>();
+
+function clashFix(work: Work, axis: Axis, next?: Placement, prev?: Placement): PlanFix | undefined {
+  if (!next || !prev || prev.kind === "inherit" || prev.kind === "origin") return undefined;
+  const rank = (placement: Placement) => PLACEMENT_RANK[placement.kind] ?? 1;
+  const drop = rank(next) < rank(prev) ? next : rank(prev) < rank(next) ? prev : next;
+  const match = matchOf(work.id, axis, drop);
+  return match ? { kind: "drop", match } : undefined;
+}
+
 function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[], placement?: Placement): string | null {
   if (work.bound[axis] && Math.abs(work.position[axis] - value) > TOLERANCE) {
-    clashes.push(`unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and ${work.boundWhy[axis]} wants ${axis} at ${work.position[axis].toFixed(2)}${clashAdvice(work, axis, placement, work.placedBy[axis])}`);
+    const message = `unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and ${work.boundWhy[axis]} wants ${axis} at ${work.position[axis].toFixed(2)}${clashAdvice(work, axis, placement, work.placedBy[axis])}`;
+    const fix = clashFix(work, axis, placement, work.placedBy[axis]);
+    if (fix) clashFixes.set(message, fix);
+    clashes.push(message);
     return null;
   }
   work.position[axis] = value;
@@ -450,11 +481,42 @@ function alignFrames(plan: BoardPlan, notes: string[]): BoardPlan {
 }
 
 /** Place every part from its relations. A contradiction is an exact error, not a nudge. */
+/** A French cleat is a board ripped with a 45° bevel along its length, not a board tilted 45°: the tilt is dropped. */
+function ripCleats(plan: BoardPlan, notes: string[]): BoardPlan {
+  const ripped = new Set<string>();
+  const relations = plan.relations.filter((relation) => {
+    if (relation.kind !== "angled") return true;
+    const part = plan.parts.find((item) => item.id === relation.part);
+    if (!part || part.stock.kind === "hardware" || !/cleat/i.test(`${part.name} ${part.role}`)) return true;
+    const turn = Math.abs(relation.degrees) % 180;
+    const bevel = (turn >= 30 && turn <= 60) || (turn >= 120 && turn <= 150);
+    if (!bevel || relation.axis !== lengthAxis(part.stock, part.along, part.orient)) return true;
+    ripped.add(part.id);
+    return false;
+  });
+  if (!ripped.size) return plan;
+  for (const part of plan.parts) if (ripped.has(part.id)) notes.push(`${part.name}: ripped at 45° along its length, not tilted`);
+  return { ...plan, relations };
+}
+
+/** Wall-hung builds keep their height; everything else stands with its lowest point on the floor. */
+function isWallHung(plan: BoardPlan): boolean {
+  return plan.joints.some((joint) => joint.kind === "hang")
+    || plan.parts.some((part) => /cleat|keyhole|wall[-\s]?(?:mount|plane|hung)/i.test(`${part.name} ${part.role}`))
+    || plan.features.some((feature) => /wall[-\s]?(?:mount|hung)|on the wall|french cleat|keyhole/i.test(feature.phrase));
+}
+
+function liftPose(pose: Pose, dy: number): Pose {
+  const up = (point: Vec3): Vec3 => ({ x: point.x, y: point.y + dy, z: point.z });
+  return { ...pose, position: up(pose.position), bounds: { min: up(pose.bounds.min), max: up(pose.bounds.max) }, corners: pose.corners.map(up), foot: up(pose.foot), top: up(pose.top) };
+}
+
 export function solveBoard(input: BoardPlan): SolveResult {
+  clashFixes.clear();
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
   const notes: string[] = [];
-  const plan = fitFixedSpans(alignFrames(applyMeasure(parsed.data), notes), notes);
+  const plan = fitFixedSpans(alignFrames(ripCleats(applyMeasure(parsed.data), notes), notes), notes);
   const clashes: string[] = [];
   const resized = new Map<string, number>();
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
@@ -778,7 +840,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
       work.placedBy[axis] = { kind: "origin" };
     }
   }
-  if (clashes.length) return { ok: false, errors: [clashes[0]] };
+  if (clashes.length) return { ok: false, errors: [clashes[0]], ...(clashFixes.has(clashes[0]) ? { fixes: [clashFixes.get(clashes[0])!] } : {}) };
   // A soft centering that never found its group copies its host, as it would have without it.
   pending.forEach((relation, index) => {
     if (done.has(index) || !soft.has(relation) || relation.kind !== "centered") return;
@@ -812,9 +874,13 @@ export function solveBoard(input: BoardPlan): SolveResult {
     }
   }
 
-  if (clashes.length) return { ok: false, errors: [clashes[0]] };
+  if (clashes.length) return { ok: false, errors: [clashes[0]], ...(clashFixes.has(clashes[0]) ? { fixes: [clashFixes.get(clashes[0])!] } : {}) };
   const poses = plan.parts.map((part) => poseFrom(works.get(part.id)!));
   const fitted = resized.size ? { ...plan, parts: plan.parts.map((part) => (resized.has(part.id) ? { ...part, stock: { ...part.stock, length: resized.get(part.id)! } } : part)) } : plan;
   const copied = shiftCopies(fitted, poses);
-  return { ok: true, plan: copied.plan, poses: copied.poses, ...(notes.length ? { notes } : {}) };
+  // The lowest point sits on the floor; a wall-hung build is only lifted out of the floor.
+  const low = Math.min(...copied.poses.map((pose) => pose.bounds.min.y));
+  const lift = !Number.isFinite(low) ? 0 : isWallHung(plan) ? Math.max(0, -low) : -low;
+  const placed = Math.abs(lift) > 0.005 ? copied.poses.map((pose) => liftPose(pose, lift)) : copied.poses;
+  return { ok: true, plan: copied.plan, poses: placed, ...(notes.length ? { notes } : {}) };
 }

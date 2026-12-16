@@ -104,6 +104,18 @@ export type Vec3 = { x: number; y: number; z: number };
 /** Which relation set one axis of a part, so a repair can name the relation to edit. */
 export type Placement = { kind: string; host?: string; hostId?: string; inches?: number; face?: string };
 
+/** A relation a fix points at: its kind, the part it places and what it places it from. */
+export type RelationMatch = { kind: Relation["kind"]; part: string; host?: string; axis?: "x" | "y" | "z"; face?: string };
+
+/**
+ * An edit a failure names exactly, so it can be made in code before any model repair.
+ * offset: set (or add) the offset of part from host on axis, removing replace first. drop: remove a relation. length: cut a part to a length.
+ */
+export type PlanFix =
+  | { kind: "offset"; part: string; host: string; axis: "x" | "y" | "z"; inches: number; replace?: RelationMatch }
+  | { kind: "drop"; match: RelationMatch }
+  | { kind: "length"; part: string; length: number };
+
 export type Pose = {
   id: string;
   name: string;
@@ -128,7 +140,7 @@ export type Pose = {
 export type SolveResult =
   /** notes: spans the solver trimmed or read as center to center, so the plan can say so. */
   | { ok: true; plan: BoardPlan; poses: Pose[]; notes?: string[] }
-  | { ok: false; errors: string[] };
+  | { ok: false; errors: string[]; fixes?: PlanFix[] };
 
 export function boardPlanJsonSchema(): Record<string, unknown> {
   return z.toJSONSchema(boardPlanSchema, { target: "draft-7" }) as Record<string, unknown>;
