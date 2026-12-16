@@ -17,10 +17,27 @@ import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type BoardPlan, type 
 export const BOARD_REPAIRS = 1;
 const BUDGET_USD = 15;
 /** One prompt, every model and judge call included. Override with YARD_BOARD_PLAN_BUDGET_MS. */
-export const BOARD_BUDGET_MS = Number(process.env.YARD_BOARD_PLAN_BUDGET_MS) || 150_000;
-/** Structured output is slower than a short JSON object. Override with YARD_BOARD_PLAN_TIMEOUT_MS. A call still stops when the prompt budget runs out. */
-export const BOARD_MODEL_TIMEOUT_MS = Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || 120_000;
-export const BOARD_MAX_TOKENS = 3000;
+export const boardBudgetMs = (): number => Number(process.env.YARD_BOARD_PLAN_BUDGET_MS) || 150_000;
+/** One model call. Override with YARD_BOARD_PLAN_TIMEOUT_MS; by default a call may use the whole prompt budget. A call still stops when the budget runs out. */
+export const boardCallCapMs = (): number => Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || boardBudgetMs();
+export const BOARD_BUDGET_MS = boardBudgetMs();
+export const BOARD_MODEL_TIMEOUT_MS = boardCallCapMs();
+/** A repair always gets at least this long, even when the plan call used most of the budget. */
+export const BOARD_REPAIR_MIN_MS = 60_000;
+/** Reasoning tokens count against the cap, and a plan with an ops list and joints is long. */
+export const BOARD_MAX_TOKENS = 6000;
+/** Repair model. YARD_BOARD_PLAN_REPAIR_MODEL; the plan model by default. */
+export const boardRepairModel = (): string => process.env.YARD_BOARD_PLAN_REPAIR_MODEL || MODEL;
+/**
+ * Repair reasoning effort. A repair already has the failure list, so it needs little thought: grok-4.5 at low effort
+ * answered in 8 to 16 s where the default took 140 s or timed out. YARD_BOARD_PLAN_REPAIR_EFFORT=default turns it off.
+ */
+export const boardRepairEffort = (): string | undefined => {
+  const value = process.env.YARD_BOARD_PLAN_REPAIR_EFFORT ?? "low";
+  return value === "default" || value === "" ? undefined : value;
+};
+/** Optional effort for the plan call itself. Unset leaves the model default. */
+export const boardPlanEffort = (): string | undefined => process.env.YARD_BOARD_PLAN_EFFORT || undefined;
 
 const SYSTEM = [
   "One JSON board plan. No coordinates. y is up, x is width, z is depth.",
@@ -34,19 +51,23 @@ const SYSTEM = [
   JSON.stringify(WORKED_TABLE),
 ].join(" ");
 
-export async function boardComplete(messages: { role: "system" | "user"; content: string }[], timeoutMs = BOARD_MODEL_TIMEOUT_MS): Promise<Completion> {
+export async function boardComplete(messages: { role: "system" | "user"; content: string }[], timeoutMs = boardCallCapMs(), options: { model?: string; effort?: string } = {}): Promise<Completion> {
   try {
     const call = await xaiFetch("chat/completions", {
-      model: MODEL,
+      model: options.model ?? MODEL,
       messages,
       max_tokens: BOARD_MAX_TOKENS,
       temperature: 0.2,
+      ...(options.effort ? { reasoning_effort: options.effort } : {}),
       response_format: { type: "json_schema", json_schema: { name: "BoardPlan", strict: true, schema: boardPlanJsonSchema() } },
     }, "ai", { signal: AbortSignal.timeout(timeoutMs) });
     if (!call.ok) return { ok: false, error: call.error };
     if (!call.res.ok) return { ok: false, error: `model error ${call.res.status}`, status: call.res.status };
-    const payload = (await call.res.json()) as { choices?: { message?: { content?: string } }[]; usage?: TokenUsage };
-    return { ok: true, text: payload.choices?.[0]?.message?.content ?? "", usage: payload.usage };
+    const payload = (await call.res.json()) as { choices?: { message?: { content?: string } }[]; usage?: TokenUsage & { completion_tokens_details?: { reasoning_tokens?: number }; cost_in_usd_ticks?: number } };
+    // Reasoning tokens are billed as output but reported beside completion_tokens, so fold them in for the spend cap.
+    const reasoning = payload.usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+    const usage = payload.usage ? { ...payload.usage, completion_tokens: (payload.usage.completion_tokens ?? 0) + reasoning, reasoning_tokens: reasoning } : undefined;
+    return { ok: true, text: payload.choices?.[0]?.message?.content ?? "", usage };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "model error" };
   }
@@ -57,6 +78,8 @@ export type BoardCall = {
   ms: number;
   promptTokens?: number;
   completionTokens?: number;
+  /** Part of completionTokens that was reasoning. */
+  reasoningTokens?: number;
 };
 
 export type BoardRun = {
@@ -72,7 +95,12 @@ export type BoardRun = {
   trace: BoardCall[];
   /** Raw model reply from every attempt, so a failed run can be replayed. */
   attempts: unknown[];
+  /** Spans the solver trimmed or re-read to fit an opening. */
+  notes?: string[];
 };
+
+/** A completer may look at which call it is and how long it has. */
+export type BoardCompleter = (messages: { role: "system" | "user"; content: string }[], call?: { kind: BoardCall["kind"]; timeoutMs: number }) => Promise<Completion>;
 
 /** What the judge reads: parts, stock, joints, features and step titles, not only the price line. */
 export function boardJudgeBrief(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): string {
@@ -120,19 +148,21 @@ function snapshot(poses: Pose[]): BoardRun["snapshot"] {
  * Ask for a board plan, solve it, and check it. One repair, then the existing engine.
  * The whole prompt, including the judge, stays inside one time budget.
  */
-export async function planBoard(prompt: string, opts: { complete?: Completer; judge?: Judge; budgetUsd?: number; timeoutMs?: number; budgetMs?: number } = {}): Promise<BoardRun> {
+export async function planBoard(prompt: string, opts: { complete?: BoardCompleter; judge?: Judge; budgetUsd?: number; timeoutMs?: number; budgetMs?: number } = {}): Promise<BoardRun> {
   if (process.env.YARD_BOARD_PLAN !== "1") return engineRun(prompt, "YARD_BOARD_PLAN is off");
-  const complete = opts.complete ?? ((messages) => boardComplete(messages, opts.timeoutMs));
+  const complete: BoardCompleter = opts.complete ?? ((messages, call) => boardComplete(messages, call?.timeoutMs ?? opts.timeoutMs, call?.kind === "repair" ? { model: boardRepairModel(), effort: boardRepairEffort() } : { effort: boardPlanEffort() }));
   const judge = opts.judge ?? judgeBuild;
   const cap = opts.budgetUsd ?? BUDGET_USD;
-  const timeoutMs = opts.timeoutMs ?? BOARD_MODEL_TIMEOUT_MS;
-  const budgetMs = opts.budgetMs ?? BOARD_BUDGET_MS;
+  const budgetMs = opts.budgetMs ?? boardBudgetMs();
+  const timeoutMs = opts.timeoutMs ?? (Number(process.env.YARD_BOARD_PLAN_TIMEOUT_MS) || budgetMs);
   const started = Date.now();
+  let budgetEnd = started + budgetMs;
   const trace: BoardCall[] = [];
   const attempts: unknown[] = [];
-  const left = () => budgetMs - (Date.now() - started);
+  const left = () => budgetEnd - Date.now();
   const ask = async (messages: { role: "system" | "user"; content: string }[], kind: BoardCall["kind"]): Promise<Completion> => {
-    const capMs = Math.min(timeoutMs, Math.max(0, left()));
+    // The budget was already stretched to give a repair its minimum slice, so a short call cap does not take it back.
+    const capMs = Math.min(kind === "repair" ? Math.max(timeoutMs, BOARD_REPAIR_MIN_MS) : timeoutMs, Math.max(0, left()));
     if (capMs < 15) return { ok: false, error: "timeout" };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Completion>((resolve) => {
@@ -141,13 +171,13 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
     const t0 = Date.now();
     try {
       const reply = await Promise.race([
-        Promise.resolve(complete(messages)).catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : "model error" })),
+        Promise.resolve(complete(messages, { kind, timeoutMs: capMs })).catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : "model error" })),
         timeout,
       ]);
       trace.push({
         kind,
         ms: Date.now() - t0,
-        ...(reply.ok ? { promptTokens: reply.usage?.prompt_tokens, completionTokens: reply.usage?.completion_tokens } : {}),
+        ...(reply.ok ? { promptTokens: reply.usage?.prompt_tokens, completionTokens: reply.usage?.completion_tokens, reasoningTokens: (reply.usage as { reasoning_tokens?: number } | undefined)?.reasoning_tokens } : {}),
       });
       return reply;
     } finally {
@@ -161,8 +191,11 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
   let usage: TokenUsage = {};
   let calls = 0;
   let failures: string[] = [];
+  let replied = false;
   for (let attempt = 0; attempt <= BOARD_REPAIRS; attempt++) {
     if (costUsd(usage) >= cap) return finish("spend cap", usage, calls);
+    // The plan came back and failed a check: the repair and the judge after it get at least the minimum slice.
+    if (attempt > 0 && replied && left() < BOARD_REPAIR_MIN_MS) budgetEnd = Date.now() + BOARD_REPAIR_MIN_MS;
     if (left() < 15) return finish("timeout", usage, calls);
     const content = attempt === 0
       ? prompt
@@ -172,6 +205,7 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
       { role: "user", content },
     ], attempt === 0 ? "plan" : "repair");
     calls += 1;
+    replied = reply.ok;
     if (reply.ok) attempts.push(reply.text);
     if (!reply.ok) {
       if (attempt === BOARD_REPAIRS || left() < 15) return finish(reply.error, usage, calls);
@@ -217,6 +251,7 @@ export async function planBoard(prompt: string, opts: { complete?: Completer; ju
       snapshot: snapshot(solved.poses),
       trace,
       attempts,
+      ...(solved.notes?.length ? { notes: solved.notes } : {}),
     };
   }
   return finish(failures.join(" | ") || "the plan still failed", usage, calls);

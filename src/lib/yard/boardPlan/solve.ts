@@ -107,6 +107,10 @@ function world(work: Work): { min: Vec3; max: Vec3 } {
 }
 
 const TOLERANCE = 0.1;
+/** A between part this close to the opening, in inches, is read as meant to fit. */
+const BETWEEN_FIT_IN = 0.25;
+/** A between part off by no more than this share of its stated length is cut to the opening. Over it, the plan is wrong. */
+const BETWEEN_RESIZE_SHARE = 0.03;
 
 function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[]): string | null {
   if (work.bound[axis] && Math.abs(work.position[axis] - value) > TOLERANCE) {
@@ -188,6 +192,39 @@ function applyMeasure(plan: BoardPlan): BoardPlan {
   return { ...plan, parts };
 }
 
+/** Which axis the stock length runs along when the part is not tilted, found by growing the length. */
+function lengthAxis(stock: BoardPlan["parts"][number]["stock"], along: Axis, orient?: "flat" | "on-edge" | "upright"): Axis {
+  const a = localSize(stock, along, orient);
+  const b = localSize({ ...stock, length: stock.length + 1 }, along, orient);
+  return b.width !== a.width ? "x" : b.height !== a.height ? "y" : "z";
+}
+
+/**
+ * Read the gap a between part has to fill. With no measure written, try the part's length as the clear gap first,
+ * then as a center to center distance; accept whichever lands within 0.25 in. Failing that, a part off by at most
+ * 3% that is not fixed stock is cut to the opening. Anything else is a wrong plan and keeps its two numbers.
+ */
+export function reconcileBetween(input: { extent: number; opening: number; centerExtent: number; explicit: boolean; fixed: boolean }): { fit: "exact" | "clear" | "center" | "resize" | "fail"; length: number; note?: string } {
+  const { extent, opening, centerExtent, explicit, fixed } = input;
+  const eps = 1e-6;
+  const clearGap = Math.abs(opening - extent);
+  if (clearGap <= TOLERANCE + eps) return { fit: "exact", length: extent };
+  const centerGap = explicit || centerExtent <= 0 ? Infinity : Math.abs(opening - centerExtent);
+  if (clearGap <= BETWEEN_FIT_IN + eps && clearGap <= centerGap) {
+    if (fixed) return { fit: "fail", length: extent };
+    return { fit: "clear", length: opening, note: `trimmed from ${extent.toFixed(2)} to ${opening.toFixed(2)} in to fill the opening` };
+  }
+  if (centerGap <= BETWEEN_FIT_IN + eps) {
+    if (fixed) return { fit: "fail", length: extent };
+    return { fit: "center", length: opening, note: `${extent.toFixed(2)} in was read as center to center; cut to ${opening.toFixed(2)} in clear` };
+  }
+  const share = clearGap / Math.max(extent, 0.001);
+  if (share <= BETWEEN_RESIZE_SHARE + eps && !fixed) {
+    return { fit: "resize", length: opening, note: `${extent.toFixed(2)} in did not fit the ${opening.toFixed(2)} in opening (${(share * 100).toFixed(1)}% off); cut to ${opening.toFixed(2)} in` };
+  }
+  return { fit: "fail", length: extent };
+}
+
 function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
   const parts = [...plan.parts];
   const joints = [...plan.joints];
@@ -243,6 +280,8 @@ export function solveBoard(input: BoardPlan): SolveResult {
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
   const plan = applyMeasure(parsed.data);
   const clashes: string[] = [];
+  const notes: string[] = [];
+  const resized = new Map<string, number>();
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
   const works = new Map<string, Work>();
   for (const part of plan.parts) {
@@ -413,8 +452,31 @@ export function solveBoard(input: BoardPlan): SolveResult {
         const partBox = world(work);
         const extent = partBox.max[relation.axis] - partBox.min[relation.axis];
         const relMin = partBox.min[relation.axis] - work.position[relation.axis];
-        if (opening < -0.05 || Math.abs(opening - extent) > 0.1) {
+        const spanOf = (box: { min: Vec3; max: Vec3 }) => box.max[relation.axis] - box.min[relation.axis];
+        const spec = byId.get(work.id)!;
+        const canResize = work.rotations.length === 0 && lengthAxis(spec.stock, work.along, spec.orient) === relation.axis;
+        const fit = reconcileBetween({
+          extent,
+          opening,
+          centerExtent: extent - (spanOf(boxA) + spanOf(boxB)) / 2,
+          explicit: relation.measure === "clear" || relation.measure === "center",
+          fixed: spec.stock.kind === "hardware" || !canResize,
+        });
+        if (opening < -0.05 || fit.fit === "fail") {
           return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${relation.axis} and the opening between ${a.name} and ${b.name} is ${opening.toFixed(2)} in`] };
+        }
+        if (fit.fit !== "exact") {
+          const length = Math.round((spec.stock.length + (fit.length - extent)) * 1000) / 1000;
+          resized.set(work.id, length);
+          work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
+          notes.push(`${work.name}: ${fit.note}`);
+          const fitted = world(work);
+          error = bind(work, relation.axis, left.max[relation.axis] - (fitted.min[relation.axis] - work.position[relation.axis]), "between", clashes);
+          if (error) return { ok: false, errors: [error] };
+          applied = true;
+          done.add(index);
+          moved = true;
+          continue;
         }
         error = bind(work, relation.axis, left.max[relation.axis] - relMin, "between", clashes);
         applied = true;
@@ -458,6 +520,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
 
   if (clashes.length) return { ok: false, errors: [clashes[0]] };
   const poses = plan.parts.map((part) => poseFrom(works.get(part.id)!));
-  const copied = shiftCopies(plan, poses);
-  return { ok: true, plan: copied.plan, poses: copied.poses };
+  const fitted = resized.size ? { ...plan, parts: plan.parts.map((part) => (resized.has(part.id) ? { ...part, stock: { ...part.stock, length: resized.get(part.id)! } } : part)) } : plan;
+  const copied = shiftCopies(fitted, poses);
+  return { ok: true, plan: copied.plan, poses: copied.poses, ...(notes.length ? { notes } : {}) };
 }

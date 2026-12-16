@@ -117,7 +117,8 @@ export type Pose = {
 };
 
 export type SolveResult =
-  | { ok: true; plan: BoardPlan; poses: Pose[] }
+  /** notes: spans the solver trimmed or read as center to center, so the plan can say so. */
+  | { ok: true; plan: BoardPlan; poses: Pose[]; notes?: string[] }
   | { ok: false; errors: string[] };
 
 export function boardPlanJsonSchema(): Record<string, unknown> {

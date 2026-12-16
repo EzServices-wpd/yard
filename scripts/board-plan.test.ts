@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { getCatalogItem } from "../src/lib/yard/catalog.ts";
 import { checkBoard, compileBoard } from "../src/lib/yard/boardPlan/compile.ts";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "../src/lib/yard/boardPlan/normalize.ts";
-import { boardJudgeBrief, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
+import { BOARD_MAX_TOKENS, boardBudgetMs, boardCallCapMs, boardJudgeBrief, boardRepairEffort, boardRepairModel, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
 import { boardPlanSchema, solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
 import { panelWorldCorners } from "../src/lib/yard/geometry.ts";
 import { generateFromPrompt } from "../src/lib/yard/promptMain.ts";
@@ -884,5 +884,149 @@ describe("board plan copies and face contacts", () => {
     for (let i = 2; i <= 5; i++) assert.ok(solved.plan.joints.some((joint) => joint.a === `slat~${i}` && joint.b === "cleat"), `slat~${i} has no joint`);
     const lines = checkBoard(solved.plan, solved.poses, compileBoard(solved.plan, solved.poses));
     assert.deepEqual(overlaps(lines, /Back Slat|Back Cleat/), []);
+  });
+});
+
+describe("board plan round 5: budget, repair slice and between spans", () => {
+  const withEnv = async (vars: Record<string, string | undefined>, fn: () => Promise<void> | void) => {
+    const saved: Record<string, string | undefined> = {};
+    for (const key of Object.keys(vars)) saved[key] = process.env[key];
+    for (const [key, value] of Object.entries(vars)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    try { await fn(); } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  };
+
+  it("reads the budget, the call cap and the repair model from the environment", async () => {
+    await withEnv({ YARD_BOARD_PLAN_BUDGET_MS: undefined, YARD_BOARD_PLAN_TIMEOUT_MS: undefined, YARD_BOARD_PLAN_REPAIR_MODEL: undefined, YARD_BOARD_PLAN_REPAIR_EFFORT: undefined }, () => {
+      assert.equal(boardBudgetMs(), 150_000);
+      assert.equal(boardCallCapMs(), 150_000);
+      assert.equal(boardRepairModel(), "grok-4.5");
+      assert.equal(boardRepairEffort(), "low");
+    });
+    await withEnv({ YARD_BOARD_PLAN_BUDGET_MS: "300000", YARD_BOARD_PLAN_TIMEOUT_MS: "90000", YARD_BOARD_PLAN_REPAIR_MODEL: "grok-4.3", YARD_BOARD_PLAN_REPAIR_EFFORT: "default" }, () => {
+      assert.equal(boardBudgetMs(), 300_000);
+      assert.equal(boardCallCapMs(), 90_000);
+      assert.equal(boardRepairModel(), "grok-4.3");
+      assert.equal(boardRepairEffort(), undefined);
+    });
+    assert.equal(BOARD_MAX_TOKENS, 6000);
+  });
+
+  it("stops a model call at the budget that the environment sets", async () => {
+    await withEnv({ YARD_BOARD_PLAN: "1", YARD_BOARD_PLAN_BUDGET_MS: "60", YARD_BOARD_PLAN_TIMEOUT_MS: undefined }, async () => {
+      const started = Date.now();
+      const out = await planBoard("blanket chest", { complete: () => new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: "slow" }), 600)) });
+      assert.equal(out.served, "engine");
+      assert.match(out.reason, /timeout/);
+      assert.ok(out.trace[0].ms < 400, String(out.trace[0].ms));
+      assert.ok(Date.now() - started < 2_000);
+    });
+  });
+
+  it("gives a repair its minimum slice when the plan call used the budget", async () => {
+    await withEnv({ YARD_BOARD_PLAN: "1", YARD_BOARD_PLAN_BUDGET_MS: undefined }, async () => {
+      const slices: { kind?: string; timeoutMs?: number }[] = [];
+      const out = await planBoard("stool", {
+        budgetMs: 200,
+        complete: async (_messages, call) => {
+          slices.push({ kind: call?.kind, timeoutMs: call?.timeoutMs });
+          if (call?.kind === "plan") await new Promise((resolve) => setTimeout(resolve, 150));
+          return { ok: true, text: "not json" };
+        },
+      });
+      assert.equal(out.served, "engine");
+      assert.deepEqual(slices.map((item) => item.kind), ["plan", "repair"]);
+      assert.ok((slices[1].timeoutMs ?? 0) >= 59_000, String(slices[1].timeoutMs));
+    });
+  });
+
+  it("does not stretch the budget when the plan call itself timed out", async () => {
+    await withEnv({ YARD_BOARD_PLAN: "1" }, async () => {
+      const kinds: string[] = [];
+      const out = await planBoard("stool", {
+        budgetMs: 80,
+        complete: async (_messages, call) => {
+          kinds.push(call?.kind ?? "?");
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return { ok: true, text: "{}" };
+        },
+      });
+      assert.equal(out.served, "engine");
+      assert.deepEqual(kinds, ["plan"]);
+    });
+  });
+
+  const post = { ...pineBoard, length: 16, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 4 } };
+  const railBetween = (railLength: number, gap: number, measure?: "clear" | "center", kind: "board" | "hardware" = "board") => plan({
+    parts: [
+      { id: "a", name: "Post A", role: "post", along: "y", stock: post },
+      { id: "b", name: "Post B", role: "post", along: "y", stock: post },
+      { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: { ...pineBoard, kind, length: railLength, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+    ],
+    relations: [
+      { kind: "offset", part: "b", host: "a", axis: "x", inches: gap },
+      { kind: "between", part: "rail", a: "a", b: "b", axis: "x", ...(measure ? { measure } : {}) },
+    ],
+  });
+  const railOf = (solved: ReturnType<typeof solveBoard>) => {
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) throw new Error("unsolved");
+    const pose = solved.poses.find((item) => item.id === "rail")!;
+    const part = solved.plan.parts.find((item) => item.id === "rail")!;
+    return { pose, part, notes: solved.notes ?? [] };
+  };
+
+  it("reads an unmeasured between as clear first", () => {
+    const rail = railOf(solveBoard(railBetween(16.5, 18)));
+    assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01);
+    assert.equal(rail.notes.length, 0);
+  });
+
+  it("reads an unmeasured between as center to center when that is the one that fits", () => {
+    const rail = railOf(solveBoard(railBetween(18, 18)));
+    assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01, String(rail.pose.size.width));
+    assert.ok(Math.abs(rail.part.stock.length - 16.5) < 0.01, String(rail.part.stock.length));
+    assert.match(rail.notes.join(" "), /center to center/);
+  });
+
+  it("accepts a rail within a quarter inch of the opening and cuts it to the opening", () => {
+    const rail = railOf(solveBoard(railBetween(16.7, 18)));
+    assert.ok(Math.abs(rail.pose.size.width - 16.5) < 0.01);
+    assert.match(rail.notes.join(" "), /trimmed from 16.70 to 16.50/);
+    const short = railOf(solveBoard(railBetween(16.25, 18)));
+    assert.ok(Math.abs(short.part.stock.length - 16.5) < 0.01);
+  });
+
+  it("cuts a rail that is off by no more than 3 percent to the opening and says so", () => {
+    // opening 29.5 in, rail 30.2 in: 0.7 in off, 2.3 percent, and no center reading fits either
+    const rail = railOf(solveBoard(railBetween(30.2, 31)));
+    assert.ok(Math.abs(rail.pose.size.width - 29.5) < 0.01, String(rail.pose.size.width));
+    assert.ok(Math.abs(rail.part.stock.length - 29.5) < 0.01);
+    assert.match(rail.notes.join(" "), /2\.3% off\); cut to 29\.50/);
+  });
+
+  it("still fails a rail that is more than 3 percent off, with both numbers", () => {
+    const miss = solveBoard(railBetween(33, 31));
+    assert.equal(miss.ok, false);
+    if (!miss.ok) assert.match(miss.errors.join(" "), /Rail is 33\.00 in along x and the opening between Post A and Post B is 29\.50 in/);
+    const wide = solveBoard(railBetween(12, 18));
+    assert.equal(wide.ok, false);
+  });
+
+  it("never resizes fixed hardware", () => {
+    assert.equal(solveBoard(railBetween(16.7, 18, undefined, "hardware")).ok, false);
+    assert.equal(solveBoard(railBetween(30.2, 31, undefined, "hardware")).ok, false);
+  });
+
+  it("keeps an explicit clear measure strict about the center reading", () => {
+    const solved = solveBoard(railBetween(18, 18, "clear"));
+    assert.equal(solved.ok, false);
   });
 });
