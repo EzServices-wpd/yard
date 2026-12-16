@@ -9,7 +9,7 @@ import { generateFromPrompt } from "../promptMain";
 import type { BuildPlan, YardProject } from "../types";
 import { parseModelJson } from "../parseJson";
 import { addUsage, costUsd, judgeBuild, MODEL, type Completer, type Completion, type TokenUsage } from "../aiSpec/plan";
-import { checkBoard, compileBoard, type CompiledBoard } from "./compile";
+import { checkBoard, compileBoard, unbackedClaims, type CompiledBoard } from "./compile";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "./normalize";
 import { boardPlanJsonSchema, boardPlanSchema, solveBoard, type BoardPlan, type Pose } from "./schema";
 
@@ -43,10 +43,10 @@ const SYSTEM = [
   "One JSON board plan. No coordinates. y is up, x is width, z is depth.",
   "Part: id, name, role, along x|y|z, orient flat|on-edge|upright, stock {kind board|sheet|dowel|hardware, species, nominal, actual:{thick,face}, length, price listing or estimate}. Aprons, rails, box sides and walls are on-edge. Legs are upright.",
   "repeat {count, axis, gap} copies a part. Two angled relations compose in the order written, about the foot.",
-  "between {part,a,b,axis,measure} sets a rail, stretcher, apron, slat or shelf in the opening between two parts. The solver cuts it to that opening, so give its length only as an approximate hint. Place the hosts (legs, sides, walls) from the overall size. fixed:true on a part keeps its stated length. measure clear (default) or center says how the hint was measured.",
+  "between {part,a,b,axis,measure} sets a rail, stretcher, apron, slat or shelf in the opening between two parts. The solver cuts it to that opening, so give its length only as an approximate hint. Place the hosts (legs, sides, walls) from the overall size. fixed:true needs fixedWhy and is only for a bought part you cannot cut (hardware); leave it off boards and sheet, they are cut to fit. A part's length must run across the opening it spans. measure clear (default) or center says how the hint was measured.",
   "spaced {part,axis,count,gap,start,end,measure} copies along one axis. start is where the row starts. clear gap is the space between faces. center gap is center to center.",
   "Also: on-top-of, flush-with, attached-to-face (sits outside the face), centered, offset {axis,inches}, angled, mitered, taper {from,to}. One contact per pair.",
-  "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
+  "Joints {a,b,kind screw|glue|pocket|dowel|hinge|hang}. features {phrase,partIds}. A claimed cutout, hole, notch, dado or taper is an op on a part. A face wider than one board is sheet goods or edge-glued boards with a glue joint. A wall-hung back or board stands upright: orient on-edge, the cleat on its back face. Wall-hung needs a French cleat, cleat strip, keyhole hanger, wall anchors or lag screws, joined and in the Buy.",
   "Listing catalogId must be that species, else estimate. Worked table:",
   JSON.stringify(WORKED_TABLE),
 ].join(" ");
@@ -240,9 +240,12 @@ export async function planBoard(prompt: string, opts: { complete?: BoardComplete
     if (!verdict.real || /timeout|aborted|abort/i.test(verdict.reason)) {
       return finish(verdict.reason || "the judge declined", usage, calls);
     }
+    // A sentence that claims something the plan does not have is dropped, not served.
+    const unbacked = unbackedClaims(verdict.reason, solved.plan, compiled);
+    const reason = unbacked.length ? `${solved.plan.name}: ${compiled.buy.feasibility.summary}. Left out of the summary because the plan has no such part or cut: ${unbacked.join(", ")}` : verdict.reason;
     return {
       served: "board",
-      reason: verdict.reason,
+      reason,
       project: compiled.project,
       buy: compiled.buy,
       summary: compiled.buy.feasibility.summary,

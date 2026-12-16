@@ -376,6 +376,25 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       ...(glue ? { catalogId: glue.id, searchQuery: glue.searchQuery, estimatedCost: glue.unitCostUsd } : { notes: "Estimated price" }),
     });
   }
+  // A hinge joint between cut parts buys the hinges, the same way glue is bought. Bought hinge parts already have rows.
+  const hingeHardware = plan.parts.filter((part) => part.stock.kind === "hardware" && /hinge/i.test(`${part.name} ${part.role}`));
+  const swings = new Set<string>();
+  for (const joint of plan.joints) {
+    if (joint.kind !== "hinge") continue;
+    const a = plan.parts.find((part) => part.id === joint.a);
+    const b = plan.parts.find((part) => part.id === joint.b);
+    if (!a || !b || a.stock.kind === "hardware" || b.stock.kind === "hardware") continue;
+    const moving = [a, b].find((part) => /\b(?:lid|door|stand|brace|flap|leaf|gate|hatch|prop)\b/i.test(`${part.name} ${part.role}`)) ?? a;
+    if (hingeHardware.some((hinge) => plan.joints.some((item) => (item.a === hinge.id && item.b === moving.id) || (item.b === hinge.id && item.a === moving.id)))) continue;
+    swings.add(moving.id);
+  }
+  for (const id of swings) {
+    const part = plan.parts.find((item) => item.id === id)!;
+    const pose = poses.find((item) => item.id === id);
+    const longest = pose ? Math.max(pose.size.width, pose.size.height, pose.size.depth) : 24;
+    const count = /stand|brace|prop/i.test(`${part.name} ${part.role}`) && longest <= 10 ? 1 : longest <= 36 ? 2 : longest <= 72 ? 3 : 4;
+    bom.push({ name: `Hinge for ${part.name} — Estimated price`, quantity: count, unit: "each", estimatedCost: count * 6, notes: "Estimated price" });
+  }
   const steps: AssemblyStep[] = plan.joints.map((joint, index) => {
     const a = plan.parts.find((part) => part.id === joint.a);
     const b = plan.parts.find((part) => part.id === joint.b);
@@ -533,6 +552,25 @@ function joined(plan: BoardPlan, a: string, b: string): boolean {
   return plan.joints.some((joint) => (joint.a === a && joint.b === b) || (joint.a === b && joint.b === a));
 }
 
+/**
+ * Words in a sentence about the build that the plan does not back: a hinge with no hinge in the Buy, an entrance,
+ * hole, recess, notch, dado or taper with no such cut on any part, a drawer or handle with no part. The caller drops them.
+ */
+export function unbackedClaims(text: string, plan: BoardPlan, compiled: CompiledBoard): string[] {
+  const out: string[] = [];
+  const opKinds = new Set(plan.parts.flatMap((part) => (part.ops ?? []).map((op) => op.kind)));
+  const named = (pattern: RegExp) => plan.parts.some((part) => pattern.test(`${part.name} ${part.role}`));
+  if (/\bhing(?:e|ed)\b/i.test(text) && !compiled.buy.bom.some((line) => /hinge/i.test(line.name))) out.push("hinged");
+  if (/\b(?:entrance|doorway)\b/i.test(text) && !opKinds.has("cutout") && !opKinds.has("hole")) out.push("entrance");
+  if (/\b(?:hole|recess|cut-?out)\b/i.test(text) && !opKinds.has("hole") && !opKinds.has("cutout")) out.push("hole or recess");
+  if (/\bnotch(?:ed)?\b/i.test(text) && !opKinds.has("notch")) out.push("notch");
+  if (/\bdado(?:es|ed)?\b/i.test(text) && !opKinds.has("dado")) out.push("dado");
+  if (/\btaper(?:ed|s)?\b/i.test(text) && !opKinds.has("taper") && !plan.relations.some((relation) => relation.kind === "taper")) out.push("taper");
+  if (/\bdrawers?\b/i.test(text) && !named(/drawer/i)) out.push("drawer");
+  if (/\b(?:handle|knob|pull)s?\b/i.test(text) && !named(/handle|knob|pull/i) && !compiled.buy.bom.some((line) => /handle|knob|pull/i.test(line.name))) out.push("handle");
+  return out;
+}
+
 /** Every part is jointed, nothing passes through, every feature is mapped, and the Buy is the stock record. */
 export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoard): string[] {
   const gaps: string[] = [];
@@ -629,6 +667,25 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const joinedGear = gear.some((part) => plan.joints.some((joint) => joint.a === part.id || joint.b === part.id));
     const bought = compiled.buy.bom.some((line) => wallMade.test(`${line.name} ${line.notes ?? ""}`));
     if (!joinedGear || !bought) gaps.push("this build hangs on the wall and needs wall hardware joined to the build and listed in the Buy");
+    // The back or board that carries the cleat stands against the wall. A shelf or top joined to a cleat is meant to be flat.
+    const cleats = new Set([...gear.filter((part) => /cleat/i.test(words(part))).map((part) => part.id), ...plan.joints.filter((joint) => joint.kind === "hang").map((joint) => joint.b)]);
+    for (const part of plan.parts) {
+      if (part.stock.kind === "hardware" || cleats.has(part.id)) continue;
+      const text = words(part);
+      if (!/back|panel|board|plaque|backer|rack|holder|mount/.test(text) || /shelf|ledge|top|seat|tray|platform|lid|desk|table|counter|bracket|cleat/.test(text)) continue;
+      if (!plan.joints.some((joint) => (joint.a === part.id && cleats.has(joint.b)) || (joint.b === part.id && cleats.has(joint.a)))) continue;
+      const pose = byId.get(part.id);
+      if (!pose || pose.rotations.length) continue;
+      const dims = [pose.size.width, pose.size.height, pose.size.depth].sort((x, y) => x - y);
+      if (pose.size.height <= dims[0] + 1e-6 && dims[1] >= dims[0] * 2) {
+        gaps.push(`${part.name} hangs on the wall but lies flat, with its ${dims[0].toFixed(2)} in thickness vertical. Stand it against the wall: set orient on-edge (or upright) so the wide face is vertical and the cleat is on its back`);
+      }
+    }
+  }
+  for (const feature of plan.features) {
+    if (!/\bhing(?:e|ed)\b/i.test(feature.phrase)) continue;
+    const swing = plan.joints.some((joint) => joint.kind === "hinge") || plan.parts.some((part) => part.stock.kind === "hardware" && /hinge/i.test(words(part)));
+    if (!swing) gaps.push(`the plan claims ${feature.phrase} and has no hinge joint`);
   }
   for (const joint of plan.joints) {
     if (hardware(joint.a) || hardware(joint.b)) continue;

@@ -267,6 +267,11 @@ export function deriveBetween(input: { extent: number; opening: number; centerEx
   return { fit: "derived", length: opening, note: `cut to the ${opening.toFixed(2)} in opening, not the stated ${extent.toFixed(2)} in` };
 }
 
+/** Only hardware, or a bought part the plan explains, keeps its stated length. Boards, sheet and dowel are cut to fit. */
+export function isFixedStock(part: BoardPlan["parts"][number]): boolean {
+  return part.stock.kind === "hardware" || (part.fixed === true && !!part.fixedWhy?.trim());
+}
+
 /**
  * A fixed part between two hosts that the plan placed with an offset: move that host so the opening is the part's
  * length. Any other offset from the same host with the same stated distance moves with it, so a box stays square.
@@ -281,7 +286,9 @@ function fitFixedSpans(plan: BoardPlan, notes: string[]): BoardPlan {
     const a = plan.parts.find((part) => part.id === between.a);
     const b = plan.parts.find((part) => part.id === between.b);
     if (!spec || !a || !b || tilted.has(a.id) || tilted.has(b.id) || tilted.has(spec.id)) continue;
-    if (!(spec.stock.kind === "hardware" || spec.fixed === true)) continue;
+    if (!isFixedStock(spec)) continue;
+    // A part whose length does not run across this opening is not spanning it; there is nothing to fit.
+    if (lengthAxis(spec.stock, spec.along, spec.orient) !== between.axis) continue;
     const length = axisSpan(spec, between.axis);
     const move = relations.find((relation) => relation.kind === "offset" && relation.axis === between.axis && ((relation.part === a.id && relation.host === b.id) || (relation.part === b.id && relation.host === a.id)));
     if (!move || move.kind !== "offset") continue;
@@ -297,6 +304,23 @@ function fitFixedSpans(plan: BoardPlan, notes: string[]): BoardPlan {
     notes.push(`${mover.name} moved from ${Math.abs(was).toFixed(2)} to ${Math.abs(next).toFixed(2)} in from ${anchor.name} so the fixed ${spec.name} (${length.toFixed(2)} in) fits between them`);
   }
   return { ...plan, relations };
+}
+
+/**
+ * Why a between part has no room: the hosts are closer than their own width. Name the offset that put them there and
+ * give the value that leaves room for the part.
+ */
+function closerThanWidth(plan: BoardPlan, partName: string, stated: number, a: Work, b: Work, spanA: number, spanB: number, axis: Axis, opening: number): string {
+  const move = plan.relations.find((relation) => relation.kind === "offset" && relation.axis === axis
+    && ((relation.part === a.id && relation.host === b.id) || (relation.part === b.id && relation.host === a.id)));
+  const need = (inches: number, anchorSpan: number) => (Math.sign(inches) || 1) * (stated + anchorSpan);
+  if (move && move.kind === "offset") {
+    const mover = move.part === a.id ? a : b;
+    const anchor = move.part === a.id ? b : a;
+    const anchorSpan = move.inches >= 0 ? (anchor === a ? spanA : spanB) : (mover === a ? spanA : spanB);
+    return `the hosts overlap: ${mover.name} is offset ${move.inches.toFixed(2)} in along ${axis} from ${anchor.name}, but they are ${spanA.toFixed(2)} and ${spanB.toFixed(2)} in wide. Set that offset to ${need(move.inches, anchorSpan).toFixed(2)} in so there is room for the ${stated.toFixed(2)} in ${partName}`;
+  }
+  return `the hosts are closer than their width (${opening.toFixed(2)} in clear). Place ${a.name} and ${b.name} at least ${(stated + Math.max(spanA, spanB)).toFixed(2)} in apart along ${axis} so there is room for the ${stated.toFixed(2)} in ${partName}`;
 }
 
 function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
@@ -538,22 +562,57 @@ export function solveBoard(input: BoardPlan): SolveResult {
             })();
         const spanOf = (host: Work) => { const box = world(host); return box.max[axis] - box.min[axis]; };
         const spec = byId.get(work.id)!;
-        const canResize = work.rotations.length === 0 && lengthAxis(spec.stock, work.along, spec.orient) === axis;
-        const fit = deriveBetween({
-          extent,
-          opening: found.opening,
-          centerExtent: extent - (spanOf(a) + spanOf(b)) / 2,
-          explicit: relation.measure === "clear" || relation.measure === "center",
-          fixed: spec.stock.kind === "hardware" || spec.fixed === true || !canResize,
-        });
+        const extentFor = (length: number) => {
+          const box = world({ ...work, size: localSize({ ...spec.stock, length }, work.along, spec.orient) });
+          return box.max[axis] - box.min[axis];
+        };
+        // How much the span across the opening changes per inch of length: 1 for a rail, less for a tilted brace, 0 for a part laid the other way.
+        const slope = extentFor(spec.stock.length + 1) - extentFor(spec.stock.length);
+        const fixed = isFixedStock(spec);
+        if (spec.fixed === true && !fixed) notes.push(`${work.name}: fixed was ignored, it is cut stock; the opening sets its length`);
+        const hosts = `the opening between ${a.name} and ${b.name}`;
+        if (Math.abs(slope) < 0.1) {
+          if (Math.abs(found.opening - extent) <= TOLERANCE + 1e-6) { /* its width or thickness happens to fill it */ }
+          else return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${axis} and ${hosts} is ${found.opening.toFixed(2)} in; its length does not run across that opening, so changing it cannot fill it. Set along and orient so the length runs along ${axis}`] };
+        }
+        const fit = Math.abs(slope) < 0.1
+          ? { fit: "exact" as const, length: extent }
+          : deriveBetween({
+              extent,
+              opening: found.opening,
+              centerExtent: extent - (spanOf(a) + spanOf(b)) / 2,
+              explicit: relation.measure === "clear" || relation.measure === "center",
+              fixed,
+            });
         if (fit.fit === "fail") {
-          return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${axis} and the opening between ${a.name} and ${b.name} is ${found.opening.toFixed(2)} in${fit.why ? `; ${fit.why}` : ""}`] };
+          const why = found.opening < 0.1
+            ? closerThanWidth(plan, work.name, extent, a, b, spanOf(a), spanOf(b), axis, found.opening)
+            : fixed
+              ? `${work.name} is fixed stock at ${extent.toFixed(2)} in; space the hosts so the opening is ${extent.toFixed(2)} in`
+              : fit.why;
+          return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${axis} and ${hosts} is ${found.opening.toFixed(2)} in${why ? `; ${why}` : ""}`] };
         }
         if (fit.fit === "derived") {
-          const length = Math.round((spec.stock.length + (fit.length - extent)) * 1000) / 1000;
+          // A tilted part covers less of the opening per inch, and its height changes with its length, so settle the length in a few passes.
+          let length = spec.stock.length;
+          let opening = found.opening;
+          let leftEdge = found.leftEdge;
+          for (let pass = 0; pass < 4; pass++) {
+            const next = Math.max(0.25, length + (opening - extentFor(length)) / slope);
+            const moved = Math.abs(next - length);
+            length = next;
+            work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
+            if (!sliceReady || moved < 0.02) break;
+            const again = world(work);
+            const re = openingOver(a, b, axis, slice, again.min[slice], again.max[slice]);
+            opening = re.opening;
+            leftEdge = re.leftEdge;
+          }
+          length = Math.round(length * 1000) / 1000;
+          found.leftEdge = leftEdge;
           resized.set(work.id, length);
           work.size = localSize({ ...spec.stock, length }, work.along, spec.orient);
-          notes.push(`${work.name}: ${fit.note}`);
+          notes.push(`${work.name}: ${fit.note}${work.rotations.length ? "; length set along its tilt to bridge the opening at its height" : ""}`);
         }
         const fitted = world(work);
         error = bind(work, axis, found.leftEdge - (fitted.min[axis] - work.position[axis]), "between", clashes);

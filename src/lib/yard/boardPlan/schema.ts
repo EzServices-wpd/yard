@@ -27,6 +27,8 @@ export const partSchema = z.object({
   along: z.enum(["x", "y", "z"]),
   /** true keeps the stated length when the part sits between two others; otherwise the solver cuts it to the opening. */
   fixed: z.boolean().optional(),
+  /** Why the length cannot be cut: a bought part. Without it, fixed is ignored on cut stock. */
+  fixedWhy: z.string().optional(),
   /** flat: thin side up. on-edge: the wide face is vertical. upright: the length stands up. */
   orient: z.enum(["flat", "on-edge", "upright"]).optional(),
   stock: stockSchema,

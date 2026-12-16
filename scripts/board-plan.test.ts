@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getCatalogItem } from "../src/lib/yard/catalog.ts";
-import { JOINT_ALLOWANCE, checkBoard, compileBoard } from "../src/lib/yard/boardPlan/compile.ts";
+import { JOINT_ALLOWANCE, checkBoard, compileBoard, unbackedClaims } from "../src/lib/yard/boardPlan/compile.ts";
 import { normalizeBoardPlan, schemaFaults, WORKED_TABLE } from "../src/lib/yard/boardPlan/normalize.ts";
 import { BOARD_MAX_TOKENS, boardBudgetMs, boardCallCapMs, boardJudgeBrief, boardRepairEffort, boardRepairModel, planBoard } from "../src/lib/yard/boardPlan/plan.ts";
 import { boardPlanSchema, solveBoard, type BoardPlan } from "../src/lib/yard/boardPlan/schema.ts";
@@ -971,7 +971,7 @@ describe("board plan round 6: spans derived from the opening", () => {
       { id: "a", name: "Post A", role: "post", along: "y", stock: post },
       { id: "b", name: "Post B", role: "post", along: "y", stock: post },
       { id: "c", name: "Post C", role: "post", along: "y", stock: post },
-      { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", ...(extra.fixed ? { fixed: true } : {}), stock: { ...pineBoard, kind: extra.kind ?? "board", length: railLength, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+      { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", ...(extra.fixed ? { fixed: true, fixedWhy: "bought part" } : {}), stock: { ...pineBoard, kind: extra.kind ?? "board", length: railLength, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
     ],
     relations: [
       { kind: "offset", part: "b", host: "a", axis: "x", inches: gap },
@@ -1030,7 +1030,7 @@ describe("board plan round 6: spans derived from the opening", () => {
       parts: [
         { id: "a", name: "Post A", role: "post", along: "y", stock: post },
         { id: "b", name: "Post B", role: "post", along: "y", stock: post },
-        { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", fixed: true, stock: { ...pineBoard, length: 24, actual: { thick: 0.75, face: 1.5 } } },
+        { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", fixed: true, fixedWhy: "bought", stock: { ...pineBoard, length: 24, actual: { thick: 0.75, face: 1.5 } } },
       ],
       relations: [
         { kind: "angled", part: "a", axis: "z", degrees: 10 },
@@ -1424,5 +1424,215 @@ describe("board plan round 6 rulebook", () => {
     assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
     if (!solved.ok) return;
     assert.ok(compileBoard(solved.plan, solved.poses).buy.bom.some((row) => row.catalogId === "glue" || /wood glue/i.test(row.name)));
+  });
+});
+
+describe("board plan round 7: root fixes from the dev6 live run", () => {
+  const post = { ...pineBoard, length: 16, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: { source: "estimate" as const, usd: 4 } };
+  const hosts = (gap: number): BoardPlan["parts"] => [
+    { id: "a", name: "Post A", role: "post", along: "y", stock: post },
+    { id: "b", name: "Post B", role: "post", along: "y", stock: post },
+  ];
+
+  it("does not move hosts for a fixed part whose length does not run across the opening (frame rails cannot collapse)", () => {
+    const rail = { ...pineBoard, length: 10, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } };
+    const solved = solveBoard(plan({
+      parts: [
+        { id: "top", name: "Top rail", role: "rail", along: "x", orient: "flat", stock: { ...rail, length: 12 } },
+        { id: "bottom", name: "Bottom rail", role: "rail", along: "x", orient: "flat", stock: { ...rail, length: 12 } },
+        { id: "left", name: "Left rail", role: "rail", along: "y", orient: "flat", fixed: true, fixedWhy: "bought rail", stock: rail },
+      ],
+      relations: [
+        { kind: "offset", part: "bottom", host: "top", axis: "y", inches: -10 },
+        { kind: "between", part: "left", a: "top", b: "bottom", axis: "y" },
+      ],
+    }));
+    assert.equal(solved.ok, false);
+    if (!solved.ok) assert.match(solved.errors.join(" "), /Left rail .* its length does not run across that opening/);
+  });
+
+  it("bridges the opening with a tilted part along its own tilt instead of calling it fixed", () => {
+    const brace = { ...pineBoard, length: 14, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } };
+    const solved = solveBoard(plan({
+      parts: [
+        ...hosts(20),
+        { id: "brace", name: "Brace", role: "brace", along: "x", orient: "flat", stock: brace },
+      ],
+      relations: [
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 20 },
+        { kind: "angled", part: "brace", axis: "z", degrees: 30 },
+        { kind: "offset", part: "brace", host: "a", axis: "y", inches: 6 },
+        { kind: "between", part: "brace", a: "a", b: "b", axis: "x" },
+      ],
+    }));
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return;
+    const left = solved.poses.find((pose) => pose.id === "a")!;
+    const right = solved.poses.find((pose) => pose.id === "b")!;
+    const tilted = solved.poses.find((pose) => pose.id === "brace")!;
+    assert.ok(Math.abs(tilted.bounds.min.x - left.bounds.max.x) < 0.1, String(tilted.bounds.min.x));
+    assert.ok(Math.abs(tilted.bounds.max.x - right.bounds.min.x) < 0.1, String(tilted.bounds.max.x));
+    const part = solved.plan.parts.find((item) => item.id === "brace")!;
+    assert.ok(part.stock.length > 14 && part.stock.length < 28, String(part.stock.length));
+    assert.match((solved.notes ?? []).join(" "), /along its tilt/);
+  });
+
+  it("says a fixed tilted part is fixed stock and what spacing it needs", () => {
+    const hinge = { ...pineBoard, kind: "hardware" as const, length: 14, nominal: undefined, actual: { thick: 0.25, face: 1.5 }, price: { source: "estimate" as const, usd: 3 } };
+    const solved = solveBoard(plan({
+      parts: [...hosts(20), { id: "bar", name: "Bar", role: "bar", along: "x", orient: "flat", stock: hinge }],
+      relations: [
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 20 },
+        { kind: "angled", part: "bar", axis: "z", degrees: 30 },
+        { kind: "offset", part: "bar", host: "a", axis: "y", inches: 6 },
+        { kind: "between", part: "bar", a: "a", b: "b", axis: "x" },
+      ],
+    }));
+    assert.equal(solved.ok, false);
+    if (!solved.ok) assert.match(solved.errors.join(" "), /Bar is .* in along x and the opening between Post A and Post B is .* in; Bar is fixed stock at .* in; space the hosts/);
+  });
+
+  it("ignores fixed on cut stock with a note, and honors it for a bought part that says why", () => {
+    const rail = { ...pineBoard, length: 24, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } };
+    const make = (extra: Record<string, unknown>, stock = rail) => plan({
+      parts: [...hosts(31.5), { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", ...extra, stock }],
+      relations: [
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 31.5 },
+        { kind: "between", part: "rail", a: "a", b: "b", axis: "x" },
+      ],
+    } as never);
+    const ignored = solveBoard(make({ fixed: true }));
+    assert.equal(ignored.ok, true, ignored.ok ? "" : ignored.errors.join(" | "));
+    if (ignored.ok) {
+      assert.ok(Math.abs(ignored.poses.find((pose) => pose.id === "rail")!.size.width - 30) < 0.01);
+      assert.match((ignored.notes ?? []).join(" "), /Rail: fixed was ignored, it is cut stock/);
+    }
+    const honored = solveBoard(make({ fixed: true, fixedWhy: "a bought 24 in slide" }));
+    assert.equal(honored.ok, true);
+    if (honored.ok) assert.ok(Math.abs(honored.poses.find((pose) => pose.id === "rail")!.size.width - 24) < 0.01);
+    const hardware = solveBoard(make({}, { ...rail, kind: "hardware" as const }));
+    assert.equal(hardware.ok, true);
+    if (hardware.ok) assert.ok(Math.abs(hardware.poses.find((pose) => pose.id === "rail")!.size.width - 24) < 0.01);
+  });
+
+  it("names the offset that puts hosts closer than their width and what to set it to", () => {
+    const rail = { ...pineBoard, length: 10, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } };
+    const solved = solveBoard(plan({
+      parts: [...hosts(1), { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: rail }],
+      relations: [
+        { kind: "offset", part: "b", host: "a", axis: "x", inches: 1 },
+        { kind: "between", part: "rail", a: "a", b: "b", axis: "x" },
+      ],
+    }));
+    assert.equal(solved.ok, false);
+    if (!solved.ok) assert.match(solved.errors.join(" "), /Post B is offset 1\.00 in along x from Post A, but they are 1\.50 and 1\.50 in wide\. Set that offset to 11\.50 in so there is room for the 10\.00 in Rail/);
+  });
+
+  const wallPlan = (orient: "flat" | "on-edge") => plan({
+    name: "Key board",
+    parts: [
+      { id: "panel", name: "Back panel", role: "back", along: "x", orient, stock: { ...pineBoard, length: 18, nominal: "1x6", actual: { thick: 0.75, face: 5.5 } } },
+      { id: "cleat", name: "French cleat", role: "cleat", along: "x", orient: "on-edge", stock: { ...pineBoard, length: 16, nominal: "1x2", actual: { thick: 0.75, face: 1.5 } } },
+      { id: "anchor", name: "Wall anchor", role: "anchor", along: "z", stock: { ...pineBoard, kind: "hardware" as const, length: 1.5, nominal: undefined, actual: { thick: 0.25, face: 0.25 }, price: { source: "estimate" as const, usd: 4 } } },
+    ],
+    relations: [
+      { kind: "attached-to-face", part: "cleat", host: "panel", face: "back" },
+      { kind: "centered", part: "cleat", host: "panel", axis: "x" },
+      { kind: "attached-to-face", part: "anchor", host: "cleat", face: "back" },
+    ],
+    joints: [{ a: "cleat", b: "panel", kind: "screw" }, { a: "anchor", b: "cleat", kind: "hang" }],
+    features: [{ phrase: "French cleat and wall anchors for hanging", partIds: ["cleat", "anchor"], buyNames: [], stepTitles: [] }],
+  });
+  const gapsOf = (input: BoardPlan) => {
+    const solved = solveBoard(input);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) return { gaps: [] as string[], compiled: undefined as never, solved };
+    const compiled = compileBoard(solved.plan, solved.poses);
+    return { gaps: checkBoard(solved.plan, solved.poses, compiled), compiled, solved };
+  };
+
+  it("sends back a wall-hung back panel that lies flat and accepts one that stands", () => {
+    assert.match(gapsOf(wallPlan("flat")).gaps.join(" | "), /Back panel hangs on the wall but lies flat/);
+    assert.doesNotMatch(gapsOf(wallPlan("on-edge")).gaps.join(" | "), /lies flat/);
+  });
+
+  it("buys hinges for a hinge joint, with a count that follows the swinging part", () => {
+    const hingePlan = (lid: number, name = "Lid") => plan({
+      parts: [
+        { id: "base", name: "Base", role: "base", along: "x", stock: { ...pineBoard, length: lid, nominal: "1x8", actual: { thick: 0.75, face: 7.25 } } },
+        { id: "lid", name: name, role: name.toLowerCase(), along: "x", stock: { ...pineBoard, length: lid, nominal: "1x8", actual: { thick: 0.75, face: 7.25 } } },
+      ],
+      relations: [{ kind: "on-top-of", part: "lid", host: "base" }],
+      joints: [{ a: "lid", b: "base", kind: "hinge" }],
+    });
+    const rows = (input: BoardPlan) => gapsOf(input).compiled.buy.bom.filter((line) => /hinge/i.test(line.name));
+    assert.equal(rows(hingePlan(12))[0]?.quantity, 2);
+    assert.equal(rows(hingePlan(40))[0]?.quantity, 3);
+    assert.equal(rows(hingePlan(8, "Stand brace"))[0]?.quantity, 1);
+    assert.match(rows(hingePlan(12))[0].name, /Hinge for Lid/);
+    assert.doesNotMatch(gapsOf(hingePlan(12)).gaps.join(" | "), /no hinge/);
+  });
+
+  it("does not buy a second set of hinges when a hinge part is already joined", () => {
+    const withPart = plan({
+      parts: [
+        { id: "base", name: "Base", role: "base", along: "x", stock: { ...pineBoard, length: 12, nominal: "1x8", actual: { thick: 0.75, face: 7.25 } } },
+        { id: "lid", name: "Lid", role: "lid", along: "x", stock: { ...pineBoard, length: 12, nominal: "1x8", actual: { thick: 0.75, face: 7.25 } } },
+        { id: "hinge", name: "Hinge", role: "hinge", along: "x", stock: { ...pineBoard, kind: "hardware" as const, length: 3, nominal: undefined, actual: { thick: 0.125, face: 2 }, price: { source: "estimate" as const, usd: 6 } } },
+      ],
+      relations: [{ kind: "on-top-of", part: "lid", host: "base" }, { kind: "attached-to-face", part: "hinge", host: "lid", face: "top" }],
+      joints: [{ a: "lid", b: "base", kind: "hinge" }, { a: "hinge", b: "lid", kind: "screw" }],
+    });
+    const rows = gapsOf(withPart).compiled.buy.bom.filter((line) => /hinge/i.test(line.name));
+    assert.equal(rows.length, 1);
+    assert.doesNotMatch(rows[0].name, /Hinge for/);
+  });
+
+  it("drops a claimed feature the plan does not have from the served sentence", () => {
+    const bare = gapsOf(wallPlan("on-edge"));
+    assert.deepEqual(unbackedClaims("A board with a hinged stand brace and a bird entrance.", bare.solved.ok ? bare.solved.plan : wallPlan("on-edge"), bare.compiled), ["hinged", "entrance", "hole or recess"].filter((item) => item !== "hole or recess"));
+    assert.deepEqual(unbackedClaims("Back panel with a French cleat.", wallPlan("on-edge"), bare.compiled), []);
+  });
+
+  it("serves the model's sentence without the unbacked claim", async () => {
+    const holder = plan({
+      name: "Napkin holder",
+      parts: [
+        { id: "base", name: "Base", role: "base", along: "x", orient: "flat", stock: { ...pineBoard, length: 7, nominal: "1x6", actual: { thick: 0.75, face: 5.5 } } },
+        { id: "sideL", name: "Left side", role: "side", along: "z", orient: "on-edge", stock: { ...pineBoard, length: 5.5, nominal: "1x4", actual: { thick: 0.75, face: 3.5 } } },
+        { id: "sideR", name: "Right side", role: "side", along: "z", orient: "on-edge", stock: { ...pineBoard, length: 5.5, nominal: "1x4", actual: { thick: 0.75, face: 3.5 } } },
+      ],
+      relations: [
+        { kind: "on-top-of", part: "sideL", host: "base" }, { kind: "flush-with", part: "sideL", host: "base", face: "left" },
+        { kind: "on-top-of", part: "sideR", host: "base" }, { kind: "flush-with", part: "sideR", host: "base", face: "right" },
+      ],
+      joints: [{ a: "sideL", b: "base", kind: "glue" }, { a: "sideR", b: "base", kind: "glue" }],
+      features: [{ phrase: "holds napkins", partIds: ["base", "sideL", "sideR"], buyNames: [], stepTitles: [] }],
+    });
+    const mine = gapsOf(holder);
+    assert.deepEqual(mine.gaps, []);
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    const out = await planBoard("napkin holder", {
+      budgetMs: 5_000,
+      complete: async () => ({ ok: true, text: JSON.stringify(holder) }),
+      judge: async () => ({ real: true, reason: "A napkin holder with a hinged drop leaf." }),
+    });
+    if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+    else process.env.YARD_BOARD_PLAN = previous;
+    assert.equal(out.served, "board", out.reason);
+    assert.match(out.reason, /Left out of the summary because the plan has no such part or cut: hinged/);
+    assert.doesNotMatch(out.reason, /drop leaf/);
+  });
+
+  it("tells the model to use fixed rarely and to stand wall-hung backs upright", async () => {
+    let system = "";
+    const previous = process.env.YARD_BOARD_PLAN;
+    process.env.YARD_BOARD_PLAN = "1";
+    await planBoard("stool", { budgetMs: 2_000, complete: async (messages) => { system = messages[0].content; return { ok: false, error: "stop" }; } });
+    if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
+    else process.env.YARD_BOARD_PLAN = previous;
+    assert.match(system, /fixed:true needs fixedWhy/);
+    assert.match(system, /wall-hung back or board stands upright/);
   });
 });
