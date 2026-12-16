@@ -1,6 +1,6 @@
-import { getCatalogItem } from "../catalog";
+import { FORGE_CATALOG, getCatalogItem } from "../catalog";
 import { nestBoardCount, nestSheetCount } from "../aiSpec/compile";
-import { boardPriceUsd } from "../pricedStock";
+import { boardPickOf, boardPriceUsd, pickNearestPricedLength, type BoardPick } from "../pricedStock";
 import { spanFindings } from "../spanCheck";
 import { orderStepsBySupport } from "../supportOrder";
 import type { AssemblyStep, BomLine, BuildPlan, CutLine, Panel, PanelType, YardProject } from "../types";
@@ -72,6 +72,67 @@ function sheetStock(thick: number, label: string): { id?: string; price?: number
   return { name: `${thick} in plywood 4×4`, price: full?.unitCostUsd != null ? Math.round(full.unitCostUsd * 0.5 * 100) / 100 : undefined };
 }
 
+const SECTION: Record<string, [number, number]> = {
+  "1x2": [0.75, 1.5], "1x3": [0.75, 2.5], "1x4": [0.75, 3.5], "1x6": [0.75, 5.5], "1x8": [0.75, 7.25], "1x10": [0.75, 9.25], "1x12": [0.75, 11.25],
+  "2x2": [1.5, 1.5], "2x4": [1.5, 3.5], "2x6": [1.5, 5.5], "2x8": [1.5, 7.25], "2x10": [1.5, 9.25], "2x12": [1.5, 11.25], "4x4": [3.5, 3.5],
+};
+
+function normNominal(nominal: string | undefined): string {
+  return (nominal ?? "").toLowerCase().replace(/\s+/g, "").replace(/×/g, "x");
+}
+
+/** A stock spec as thickness and face. Null when the words do not give both. */
+function parseStock(nominal: string | undefined): { thick: number; face: number } | null {
+  const key = normNominal(nominal);
+  if (!key) return null;
+  const known = SECTION[key];
+  if (known) return { thick: known[0], face: known[1] };
+  const pair = key.match(/^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/);
+  if (pair) {
+    const a = Number(pair[1]);
+    const b = Number(pair[2]);
+    return { thick: Math.min(a, b), face: Math.max(a, b) };
+  }
+  const one = key.match(/^(\d+(?:\.\d+)?)(?:in|inch|")$/);
+  if (one) {
+    const n = Number(one[1]);
+    return { thick: n, face: n };
+  }
+  return null;
+}
+
+/** Widest single board the catalog sells near this thickness. */
+function widestBoard(thick: number): number {
+  const faces = FORGE_CATALOG.map(boardPickOf).filter((board): board is BoardPick => !!board && Math.abs(board.thick - thick) < 0.2).map((board) => board.width);
+  return faces.length ? Math.max(...faces) : 11.25;
+}
+
+function sectionPrice(thick: number, face: number): { id: string; price: number; length: number } | null {
+  const boards = FORGE_CATALOG.map(boardPickOf).filter((board): board is BoardPick => !!board && Math.abs(board.thick - thick) < 0.08 && Math.abs(board.width - face) < 0.15);
+  if (!boards.length) return null;
+  const want: BoardPick = { id: "want", length: 96, width: face, thick, price: null };
+  const picked = pickNearestPricedLength(want, boards) ?? boards.find((board) => board.price != null && board.price > 0);
+  if (!picked?.price) return null;
+  return { id: picked.id, price: picked.price, length: picked.length };
+}
+
+function opSize(plan: BoardPlan, part: BoardPlan["parts"][number], kind: string): { width: number; height: number } | null {
+  const features = plan.features.filter((feature) => feature.partIds.length === 0 || feature.partIds.includes(part.id));
+  for (const feature of features) {
+    if (!claimMatches(feature.phrase, kind)) continue;
+    const pair = feature.phrase.match(/(\d+(?:\.\d+)?)\s*(?:in(?:ch|ches)?|")?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)/i);
+    if (pair) return { width: Number(pair[1]), height: Number(pair[2]) };
+  }
+  return null;
+}
+
+function claimMatches(phrase: string, kind: string): boolean {
+  const text = phrase.toLowerCase();
+  if (kind === "cutout" || kind === "hole") return /entrance|cut-?out|hole|recess/.test(text);
+  if (kind === "taper") return /taper/.test(text);
+  return text.includes(kind);
+}
+
 function stockLabel(plan: BoardPlan, pose: Pose): string {
   const part = plan.parts.find((item) => item.id === pose.id);
   if (!part) return pose.name;
@@ -95,9 +156,15 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       materialId: listing,
       ...(turns.length ? { rotation: turns[0], rotations: turns } : {}),
       ...(pose.taper ? { taper: pose.taper } : {}),
-      ...(part.ops?.some((op) => op.kind === "cutout" || op.kind === "hole" || op.kind === "notch" || op.kind === "dado")
-        ? { cutouts: part.ops.filter((op) => op.kind !== "taper").map((op, index) => ({ id: `${pose.id}-${op.kind}-${index}`, x: 0, y: 0, width: Math.min(pose.size.width, 4), height: Math.min(pose.size.height, 4), label: op.kind })) }
-        : {}),
+      ...(() => {
+        const cutouts = (part.ops ?? []).flatMap((op, index) => {
+          if (op.kind === "taper") return [];
+          const size = opSize(plan, part, op.kind);
+          if (!size) return [];
+          return [{ id: `${pose.id}-${op.kind}-${index}`, x: 0, y: 0, width: size.width, height: size.height, label: op.kind }];
+        });
+        return cutouts.length ? { cutouts } : {};
+      })(),
       ...(note ? { cutNote: note } : {}),
       blank: {
         lengthIn: blankLength(plan, pose),
@@ -106,13 +173,17 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       },
     };
   });
-  const max = (axis: keyof Vec3) => Math.max(0, ...panels.map((panel) => panel.position[axis] + panel.size[axis === "x" ? "width" : axis === "y" ? "height" : "depth"]));
+  const spanOf = (axis: keyof Vec3) => {
+    const lo = Math.min(...poses.map((pose) => pose.bounds.min[axis]));
+    const hi = Math.max(...poses.map((pose) => pose.bounds.max[axis]));
+    return Math.max(1, Math.round((hi - lo) * 1000) / 1000);
+  };
   const project: YardProject = {
     id: `board-${plan.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
     name: plan.name,
     prompt: "",
     kind: "custom",
-    overall: { width: Math.max(1, max("x")), height: Math.max(1, max("y")), depth: Math.max(1, max("z")) },
+    overall: { width: spanOf("x"), height: spanOf("y"), depth: spanOf("z") },
     instances: [],
     panels,
     primaryMaterialId: panels[0]?.materialId ?? "lumber-1x4-8",
@@ -196,26 +267,29 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const cuts = row.poses.map((pose) => blankLength(plan, pose));
     const stockLengths = [72, 96, 120, 144];
     const longest = Math.max(...cuts);
+    const spec = parseStock(part.stock.nominal);
+    const section = !row.listing && spec && Math.abs(spec.face - part.stock.actual.face) < 0.2 && Math.abs(spec.thick - part.stock.actual.thick) < 0.2
+      ? sectionPrice(part.stock.actual.thick, part.stock.actual.face)
+      : null;
     const board = row.listing
       ? (getCatalogItem(row.listing)?.dims.length ?? 96)
-      : (stockLengths.find((length) => length + 0.01 >= longest) ?? 144);
+      : (section?.length ?? stockLengths.find((length) => length + 0.01 >= longest) ?? 144);
     const qty = Math.max(1, nestBoardCount(cuts, board));
-    const item = row.listing ? getCatalogItem(row.listing) : undefined;
+    const item = row.listing ? getCatalogItem(row.listing) : section ? getCatalogItem(section.id) : undefined;
     const feet = Math.round(board / 12);
     const nominal = part.stock.nominal ?? "board";
     const titled = [part.stock.species, `${nominal} × ${feet} ft`].filter(Boolean).join(" ");
     const catalogName = item?.name ?? titled;
-    const name = row.listing
-      ? (part.stock.species && !catalogName.toLowerCase().includes(part.stock.species.toLowerCase()) ? `${part.stock.species} ${catalogName}` : catalogName)
-      : `${titled} — Estimated price`;
-    const cost = row.listing ? boardPriceUsd(item) : row.usd;
+    const withSpecies = part.stock.species && !catalogName.toLowerCase().includes(part.stock.species.toLowerCase()) ? `${part.stock.species} ${catalogName}` : catalogName;
+    const name = row.listing || section ? withSpecies : `${titled} — Estimated price`;
+    const cost = row.listing ? boardPriceUsd(item) : section ? section.price : row.usd;
     bom.push({
       name,
       quantity: qty,
       unit: qty === 1 ? "board" : "boards",
-      ...(row.listing ? { catalogId: row.listing, searchQuery: item?.searchQuery } : {}),
+      ...(row.listing ? { catalogId: row.listing, searchQuery: item?.searchQuery } : section ? { catalogId: section.id, searchQuery: item?.searchQuery } : {}),
       estimatedCost: cost != null ? Math.round(cost * qty * 100) / 100 : undefined,
-      notes: [row.listing ? "" : "Estimated price", row.poses.map((pose) => pose.name).join(", ")].filter(Boolean).join(" · "),
+      notes: [row.listing || section ? "" : "Estimated price", row.poses.map((pose) => pose.name).join(", ")].filter(Boolean).join(" · "),
     });
   }
   for (const pose of poses) {
@@ -236,6 +310,15 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const qty = screwJoints.length * 2;
     bom.push({ name: "#8 wood screws — Estimated price", quantity: qty, unit: "each", estimatedCost: Math.round(qty * 0.1 * 100) / 100, notes: "Estimated price" });
   }
+  if (plan.joints.some((joint) => joint.kind === "glue")) {
+    const glue = getCatalogItem("glue");
+    bom.push({
+      name: glue?.name ?? "Wood glue",
+      quantity: 1,
+      unit: "bottle",
+      ...(glue ? { catalogId: glue.id, searchQuery: glue.searchQuery, estimatedCost: glue.unitCostUsd } : { notes: "Estimated price" }),
+    });
+  }
   const steps: AssemblyStep[] = plan.joints.map((joint, index) => {
     const a = plan.parts.find((part) => part.id === joint.a);
     const b = plan.parts.find((part) => part.id === joint.b);
@@ -251,6 +334,10 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     };
   });
   const ordered = orderStepsBySupport(project, steps).map((step, index) => ({ ...step, step: index + 1 }));
+  const finishWords = [...ordered.map((step) => `${step.title} ${step.description}`), ...plan.features.flatMap((feature) => [feature.phrase, ...feature.stepTitles])].join(" ");
+  if (/\b(?:finish|stain|varnish|polyurethane|linseed|danish oil|paint)\b/i.test(finishWords)) {
+    bom.push({ name: "Finish — Estimated price", quantity: 1, unit: "can", notes: "Estimated price" });
+  }
   const cost = Math.round(bom.reduce((sum, line) => sum + (line.estimatedCost ?? 0), 0) * 100) / 100;
   const buy: BuildPlan = {
     feasibility: { status: "ok", summary: `${cuts.length} pieces · ~$${cost >= 100 ? cost.toFixed(0) : cost.toFixed(2)}`, issues: [] },
@@ -263,12 +350,29 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   return { project, buy };
 }
 
+function axisOf(pose: Pose, index: number): Vec3 {
+  const origin = pose.corners[0];
+  const tip = pose.corners[index] ?? origin;
+  return { x: tip.x - origin.x, y: tip.y - origin.y, z: tip.z - origin.z };
+}
+
+/** Positive when the oriented boxes are apart, in inches. Zero when they meet or overlap. */
+function orientedGap(a: Pose, b: Pose): number {
+  const axes = [1, 2, 4].flatMap((index) => [axisOf(a, index), axisOf(b, index)]);
+  let separating = 0;
+  for (const axis of axes) {
+    const scale = Math.hypot(axis.x, axis.y, axis.z);
+    if (scale < 1e-6) continue;
+    const project = (pose: Pose) => pose.corners.map((corner) => (corner.x * axis.x + corner.y * axis.y + corner.z * axis.z) / scale);
+    const as = project(a);
+    const bs = project(b);
+    const overlap = Math.min(Math.max(...as), Math.max(...bs)) - Math.max(Math.min(...as), Math.min(...bs));
+    if (overlap < 0) separating = Math.max(separating, -overlap);
+  }
+  return separating;
+}
+
 function penetration(a: Pose, b: Pose): number {
-  const axisOf = (pose: Pose, index: number): Vec3 => {
-    const origin = pose.corners[0];
-    const tip = pose.corners[index] ?? origin;
-    return { x: tip.x - origin.x, y: tip.y - origin.y, z: tip.z - origin.z };
-  };
   const axes = [1, 2, 4].flatMap((index) => [axisOf(a, index), axisOf(b, index)]);
   let min = Infinity;
   for (const axis of axes) {
@@ -282,6 +386,39 @@ function penetration(a: Pose, b: Pose): number {
     min = Math.min(min, overlap / scale);
   }
   return Number.isFinite(min) ? min : 0;
+}
+
+function crossOf(pose: Pose): number {
+  return Math.min(pose.size.width, pose.size.height, pose.size.depth);
+}
+
+function endPoint(pose: Pose, end: "start" | "end"): Vec3 {
+  return end === "start" ? pose.foot : pose.top;
+}
+
+function dist(a: Vec3, b: Vec3): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+function centroid(corners: Vec3[]): Vec3 {
+  const n = corners.length || 1;
+  return corners.reduce((sum, corner) => ({ x: sum.x + corner.x / n, y: sum.y + corner.y / n, z: sum.z + corner.z / n }), { x: 0, y: 0, z: 0 });
+}
+
+/** The miters meet at a corner, rather than the two bodies overlapping along their length. */
+function miterCornerOnly(a: Pose, b: Pose): boolean {
+  if (!a.miters.length || !b.miters.length) return false;
+  const apart = dist(centroid(a.corners), centroid(b.corners));
+  const long = Math.max(a.size.width, a.size.height, a.size.depth, b.size.width, b.size.height, b.size.depth);
+  if (apart < long * 0.35) return false;
+  const limit = Math.max(crossOf(a), crossOf(b)) + 0.5;
+  const ae = a.miters.map((miter) => endPoint(a, miter.end));
+  const be = b.miters.map((miter) => endPoint(b, miter.end));
+  return ae.some((point) => be.some((other) => dist(point, other) <= limit));
+}
+
+function miterWedge(a: Pose, b: Pose): number {
+  return Math.max(crossOf(a), crossOf(b));
 }
 
 function joined(plan: BoardPlan, a: string, b: string): boolean {
@@ -298,8 +435,7 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       const b = poses[j];
       const depth = penetration(a, b);
       if (depth <= 0.1) continue;
-      const miterShare = joined(plan, a.id, b.id) && (a.miters.length > 0 || b.miters.length > 0);
-      if (miterShare) continue;
+      if (miterCornerOnly(a, b) && joined(plan, a.id, b.id) && depth <= miterWedge(a, b) + 0.05) continue;
       const tag = (pose: Pose) => poses.some((other) => other.id !== pose.id && other.name === pose.name) ? `${pose.name} (${pose.id})` : pose.name;
       if (!joined(plan, a.id, b.id)) {
         gaps.push(`overlap: ${tag(a)} passes through ${tag(b)}`);
@@ -361,33 +497,41 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     if (base + 0.5 < height * 0.5) gaps.push("the frame will tip unless it is held");
   }
   const words = (part: BoardPlan["parts"][number]) => `${part.role} ${part.name}`.toLowerCase();
-  const mayStand = /leg|post|foot|base|rocker|runner|wall|cleat|side|box|rail|apron|stretcher|beam/;
+  const hardware = (id: string) => plan.parts.find((part) => part.id === id)?.stock.kind === "hardware";
+  const wallDisplay = plan.joints.some((joint) => joint.kind === "hang")
+    || plan.features.some((feature) => /wall[-\s]?mount|wall[-\s]?hung|hang(?:ing)? (?:it )?on the wall/i.test(feature.phrase));
+  const stands = /leg|post|foot|base|rocker|runner|floor|stretcher|beam|rail|apron|side|cleat|box/;
   for (const pose of poses) {
     const part = plan.parts.find((item) => item.id === pose.id);
-    if (!part || pose.bounds.min.y > 0.1 || mayStand.test(words(part))) continue;
-    if (/bracket|shelf|lid|peg|hook|top|door/.test(words(part))) gaps.push(`${part.name} rests on the floor`);
+    if (!part || part.stock.kind === "hardware" || pose.bounds.min.y > 0.1 || stands.test(words(part))) continue;
+    if (wallDisplay) continue;
+    const wood = poses.filter((other) => plan.parts.find((item) => item.id === other.id)?.stock.kind !== "hardware");
+    if (wood.length === 1 && /top|counter|panel|slab|board|holder/.test(words(part))) continue;
+    const under = poses.some((other) => {
+      if (other.id === pose.id) return false;
+      const owner = plan.parts.find((item) => item.id === other.id);
+      if (!owner || owner.stock.kind === "hardware") return false;
+      return other.bounds.max.y <= pose.bounds.min.y + 0.2 && other.bounds.max.y >= pose.bounds.min.y - 1.5 && orientedGap(pose, other) <= 1;
+    });
+    if (under) continue;
+    if (/shelf|bracket|lid|door|top|counter|peg|hook/.test(words(part))) gaps.push(`${part.name} rests on the floor`);
   }
   const wallMade = /french cleat|keyhole|cleat strip|wall anchor|lag screw|\bcleat\b/i;
-  const wallTrigger = plan.parts.some((part) => /\bwall\b/.test(words(part)))
-    || plan.joints.some((joint) => joint.kind === "hang")
-    || plan.features.some((feature) => /wall[-\s]?mount|wall[-\s]?hung|\bhang\b|french cleat/i.test(feature.phrase));
+  const wallTrigger = plan.joints.some((joint) => joint.kind === "hang")
+    || plan.parts.some((part) => /wall[-\s]?plane|wall[-\s]?mount/.test(words(part)))
+    || plan.features.some((feature) => /wall[-\s]?mount|wall[-\s]?hung|french cleat|keyhole|hang(?:ing)? (?:it )?on the wall/i.test(feature.phrase));
   if (wallTrigger) {
     const gear = plan.parts.filter((part) => wallMade.test(`${part.name} ${part.role}`));
     const joinedGear = gear.some((part) => plan.joints.some((joint) => joint.a === part.id || joint.b === part.id));
     const bought = compiled.buy.bom.some((line) => wallMade.test(`${line.name} ${line.notes ?? ""}`));
     if (!joinedGear || !bought) gaps.push("this build hangs on the wall and needs wall hardware joined to the build and listed in the Buy");
   }
-  const gapOn = (a: Pose, b: Pose, axis: "x" | "y" | "z") => {
-    if (a.bounds.max[axis] < b.bounds.min[axis]) return b.bounds.min[axis] - a.bounds.max[axis];
-    if (b.bounds.max[axis] < a.bounds.min[axis]) return a.bounds.min[axis] - b.bounds.max[axis];
-    return 0;
-  };
   for (const joint of plan.joints) {
+    if (hardware(joint.a) || hardware(joint.b)) continue;
     const a = byId.get(joint.a);
     const b = byId.get(joint.b);
     if (!a || !b) continue;
-    const apart = (["x", "y", "z"] as const).some((axis) => gapOn(a, b, axis) > 0.25);
-    if (apart) gaps.push(`${a.name} and ${b.name} are joined but they do not touch`);
+    if (orientedGap(a, b) > 1 / 32) gaps.push(`${a.name} and ${b.name} are joined but they do not touch`);
   }
   for (const pose of poses) {
     const part = plan.parts.find((item) => item.id === pose.id);
@@ -417,23 +561,36 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     if (tops > feet + 0.5) gaps.push("splayed legs lean inward; the feet should span wider than the tops");
   }
   for (const feature of plan.features) {
-    const claimed = feature.phrase.match(/entrance|cut-?out|hole|notch|dado|taper/i)?.[0]?.toLowerCase().replace("-", "");
+    const claimed = feature.phrase.match(/entrance|cut-?out|hole|recess|notch|dado|taper/i)?.[0]?.toLowerCase().replace("-", "");
     if (!claimed) continue;
-    const ops = plan.parts.flatMap((part) => part.ops ?? []);
-    const taper = plan.relations.some((relation) => relation.kind === "taper") || ops.some((op) => op.kind === "taper");
-    const cut = ops.some((op) => op.kind === "cutout" || op.kind === "hole");
-    const ok = claimed === "taper" ? taper : claimed === "notch" || claimed === "dado" ? ops.some((op) => op.kind === claimed) : cut;
-    if (!ok) gaps.push(`the plan claims ${feature.phrase} and no part has that cut`);
+    const kind = /entrance|cutout|recess/.test(claimed) ? "cutout" : claimed === "hole" ? "hole" : claimed;
+    const hosts = plan.parts.filter((part) => {
+      const text = words(part);
+      const named = feature.partIds.length === 0 || feature.partIds.includes(part.id);
+      if (!named) return false;
+      if (/entrance/.test(feature.phrase)) return /front|wall|side|door|face/.test(text);
+      if (/candle|recess/.test(feature.phrase)) return /top|plate|seat|slab/.test(text);
+      return true;
+    });
+    const op = hosts.find((part) => (part.ops ?? []).some((item) => item.kind === kind || (kind === "cutout" && item.kind === "hole")) || (kind === "taper" && plan.relations.some((relation) => relation.kind === "taper" && relation.part === part.id)));
+    if (!op) {
+      gaps.push(`the plan claims ${feature.phrase} and no part has that cut`);
+      continue;
+    }
+    if (kind !== "taper" && !opSize(plan, op, kind === "hole" ? "hole" : "cutout")) gaps.push(`${feature.phrase} needs a width and a height`);
   }
-  const dressed: Record<string, number> = {
-    "1x2": 1.5, "1x3": 2.5, "1x4": 3.5, "1x6": 5.5, "1x8": 7.25, "1x10": 9.25, "1x12": 11.25,
-    "2x2": 1.5, "2x4": 3.5, "2x6": 5.5, "2x8": 7.25, "2x10": 9.25, "2x12": 11.25, "4x4": 3.5,
-  };
   for (const part of plan.parts) {
-    if (part.stock.kind !== "board") continue;
-    const nominal = (part.stock.nominal ?? "").toLowerCase().replace(/\s+/g, "").replace("×", "x");
-    const limit = dressed[nominal];
-    if (!limit || part.stock.actual.face <= limit + 0.15) continue;
+    if (part.stock.kind === "sheet" || part.stock.kind === "hardware") continue;
+    const spec = parseStock(part.stock.nominal);
+    if (!spec) {
+      gaps.push(`${part.name} needs a stock size, such as 1x4 or 1.5x3.5`);
+      continue;
+    }
+    const limit = Math.min(spec.face, widestBoard(spec.thick));
+    if (part.stock.actual.face <= limit + 0.15) continue;
+    const mates = plan.parts.filter((other) => other.id !== part.id && other.stock.kind === "board" && plan.joints.some((joint) => joint.kind === "glue" && ((joint.a === part.id && joint.b === other.id) || (joint.b === part.id && joint.a === other.id))));
+    const glued = mates.length > 0 && mates.every((other) => other.stock.actual.face <= widestBoard(other.stock.actual.thick) + 0.15);
+    if (glued) continue;
     gaps.push(`${part.name} is wider than one ${part.stock.nominal}; it needs an edge-glued panel or sheet goods`);
   }
   for (const joint of plan.joints) {
