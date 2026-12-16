@@ -22,7 +22,7 @@ type Work = {
 
 const AXES: Axis[] = ["x", "y", "z"];
 
-function localSize(stock: BoardPlan["parts"][number]["stock"], along: Axis, orient?: "flat" | "on-edge" | "upright"): Size {
+export function localSize(stock: BoardPlan["parts"][number]["stock"], along: Axis, orient?: "flat" | "on-edge" | "upright"): Size {
   const { thick, face } = stock.actual;
   const length = stock.length;
   const pose = orient ?? (along === "y" ? "upright" : "flat");
@@ -193,6 +193,7 @@ const PLACEMENT_RANK: Record<string, number> = { between: 5, "on-top-of": 4, und
 function clashAdvice(work: Work, axis: Axis, next?: Placement, prev?: Placement): string {
   if (!next || !prev) return "";
   const rank = (placement: Placement) => PLACEMENT_RANK[placement.kind] ?? 1;
+  if (prev.kind === "loop") return `. ${work.name}'s ${axis} is in a loop of relations (it is placed from a part that is placed from it), so it was placed first; drop ${describePlacement(next)}`;
   if (prev.kind === "inherit" || prev.kind === "origin") return `. ${work.name}'s ${axis} was copied from ${prev.host ?? "the origin"} before ${describePlacement(next)} ran; give ${work.name} one relation on ${axis} and place it from a part that is already placed`;
   const drop = rank(next) < rank(prev) ? next : rank(prev) < rank(next) ? prev : next;
   const keep = drop === next ? prev : next;
@@ -220,6 +221,10 @@ function matchOf(id: string, axis: Axis, placement: Placement): RelationMatch | 
 const clashFixes = new Map<string, PlanFix>();
 
 function clashFix(work: Work, axis: Axis, next?: Placement, prev?: Placement): PlanFix | undefined {
+  if (next && prev?.kind === "loop") {
+    const match = matchOf(work.id, axis, next);
+    return match ? { kind: "drop", match } : undefined;
+  }
   if (!next || !prev || prev.kind === "inherit" || prev.kind === "origin") return undefined;
   const rank = (placement: Placement) => PLACEMENT_RANK[placement.kind] ?? 1;
   const drop = rank(next) < rank(prev) ? next : rank(prev) < rank(next) ? prev : next;
@@ -447,37 +452,100 @@ const thinAxisOf = (size: Size): Axis => (size.width <= size.height && size.widt
 const longAxisOf = (size: Size): Axis => (size.width >= size.height && size.width >= size.depth ? "x" : size.height >= size.depth ? "y" : "z");
 
 /**
- * A mitered frame lies in one plane: a stile that a mitered rail spans is turned, if it must be, so its thin side
- * matches the rail's. Otherwise a stile on edge stands sideways to the rails and the corners cannot meet.
+ * A mitered frame lies in one plane. Its members are the mitered parts joined to other mitered parts; the plane is the
+ * one their long axes span (or, when they all run one way, the thin side most of them share). Every member is turned,
+ * if it must be, so its thin side is the plane's normal, whatever relations the model wrote.
  */
 function alignFrames(plan: BoardPlan, notes: string[]): BoardPlan {
-  const miters = new Map<string, number>();
-  for (const relation of plan.relations) if (relation.kind === "mitered") miters.set(relation.part, (miters.get(relation.part) ?? 0) + 1);
-  const railOf = new Map<string, string>();
-  for (const relation of plan.relations) {
-    if (relation.kind !== "between" || (miters.get(relation.part) ?? 0) < 2) continue;
-    if (!miters.get(relation.a) || !miters.get(relation.b)) continue;
-    railOf.set(relation.a, relation.part);
-    railOf.set(relation.b, relation.part);
-  }
-  if (!railOf.size) return plan;
+  const mitered = new Set(plan.relations.filter((relation) => relation.kind === "mitered").map((relation) => relation.part));
+  const tilted = new Set(plan.relations.filter((relation) => relation.kind === "angled" && Math.abs(relation.degrees) > 0.1).map((relation) => relation.part));
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
-  const parts = plan.parts.map((part) => {
-    const rail = byId.get(railOf.get(part.id) ?? "");
-    if (!rail) return part;
-    const want = thinAxisOf(localSize(rail.stock, rail.along, rail.orient));
-    const size = localSize(part.stock, part.along, part.orient);
-    if (thinAxisOf(size) === want) return part;
-    for (const orient of ["flat", "on-edge", "upright"] as const) {
-      const turned = localSize(part.stock, part.along, orient);
-      if (thinAxisOf(turned) === want && longAxisOf(turned) === longAxisOf(size)) {
-        notes.push(`${part.name}: turned to lie in the frame's plane with ${rail.name}`);
-        return { ...part, orient };
-      }
+  const links = new Map<string, Set<string>>();
+  for (const joint of plan.joints) {
+    if (!mitered.has(joint.a) || !mitered.has(joint.b) || joint.a === joint.b) continue;
+    links.set(joint.a, new Set([...(links.get(joint.a) ?? []), joint.b]));
+    links.set(joint.b, new Set([...(links.get(joint.b) ?? []), joint.a]));
+  }
+  // A mitered rail set between two mitered stiles is joined to them even when no joint says so.
+  for (const relation of plan.relations) {
+    if (relation.kind !== "between" || !mitered.has(relation.part)) continue;
+    for (const other of [relation.a, relation.b]) {
+      if (!mitered.has(other)) continue;
+      links.set(relation.part, new Set([...(links.get(relation.part) ?? []), other]));
+      links.set(other, new Set([...(links.get(other) ?? []), relation.part]));
     }
-    return part;
+  }
+  if (!links.size) return plan;
+  const turned = new Map<string, "flat" | "on-edge" | "upright">();
+  const seen = new Set<string>();
+  for (const start of links.keys()) {
+    if (seen.has(start)) continue;
+    const group: string[] = [];
+    const queue = [start];
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      group.push(id);
+      for (const next of links.get(id) ?? []) queue.push(next);
+    }
+    const members = group.map((id) => byId.get(id)).filter((part): part is BoardPlan["parts"][number] => !!part && part.stock.kind !== "hardware" && !tilted.has(part.id));
+    if (members.length < 2) continue;
+    const sizes = members.map((part) => localSize(part.stock, part.along, part.orient));
+    const longs = new Set(sizes.map(longAxisOf));
+    let normal: Axis;
+    if (longs.size === 2) normal = AXES.find((axis) => !longs.has(axis))!;
+    else {
+      const count = new Map<Axis, number>();
+      for (const size of sizes) count.set(thinAxisOf(size), (count.get(thinAxisOf(size)) ?? 0) + 1);
+      normal = [...count.entries()].sort((p, q) => q[1] - p[1])[0][0];
+    }
+    const anchor = members.find((part, index) => thinAxisOf(sizes[index]) === normal);
+    // No member lies in that plane yet: mitered panels standing at a box's corners, not a flat frame.
+    if (!anchor) continue;
+    members.forEach((part, index) => {
+      const size = sizes[index];
+      if (thinAxisOf(size) === normal) return;
+      for (const orient of ["flat", "on-edge", "upright"] as const) {
+        const next = localSize(part.stock, part.along, orient);
+        if (thinAxisOf(next) === normal && longAxisOf(next) === longAxisOf(size)) {
+          turned.set(part.id, orient);
+          notes.push(`${part.name}: turned to lie in the frame's plane${anchor ? ` with ${anchor.name}` : ""}`);
+          return;
+        }
+      }
+    });
+  }
+  if (!turned.size) return plan;
+  return { ...plan, parts: plan.parts.map((part) => (turned.has(part.id) ? { ...part, orient: turned.get(part.id)! } : part)) };
+}
+
+/** Dressed thickness of nominal lumber named as two whole numbers (1x16 is 0.75, 2x6 is 1.5, 4x4 is 3.5), or null. */
+export function dressedThickness(nominal: string | undefined): number | null {
+  const key = (nominal ?? "").toLowerCase().replace(/\s+/g, "").replace(/×/g, "x");
+  const pair = key.match(/^(\d+)x(\d+)$/);
+  if (!pair) return null;
+  const n = Math.min(Number(pair[1]), Number(pair[2]));
+  const table: Record<number, number> = { 1: 0.75, 2: 1.5, 3: 2.5, 4: 3.5, 6: 5.5, 8: 7.25 };
+  return table[n] ?? null;
+}
+
+/** A board's stated thickness follows its nominal size (a 2x is 1.5 in); a glued lamination of several is kept. */
+function fitThickness(plan: BoardPlan, notes: string[]): BoardPlan {
+  let changed = false;
+  const parts = plan.parts.map((part) => {
+    if (part.stock.kind !== "board") return part;
+    const dressed = dressedThickness(part.stock.nominal);
+    const stated = part.stock.actual.thick;
+    if (dressed == null || Math.abs(stated - dressed) <= 0.06) return part;
+    const layers = Math.round(stated / dressed);
+    const glued = plan.joints.some((joint) => joint.kind === "glue" && (joint.a === part.id || joint.b === part.id));
+    if (glued && layers >= 2 && Math.abs(stated / dressed - layers) < 0.08) return part;
+    changed = true;
+    notes.push(`${part.name}: ${part.stock.nominal} is ${dressed} in thick, not the stated ${stated} in; drawn at ${dressed} in`);
+    return { ...part, stock: { ...part.stock, actual: { ...part.stock.actual, thick: dressed } } };
   });
-  return { ...plan, parts };
+  return changed ? { ...plan, parts } : plan;
 }
 
 /** Place every part from its relations. A contradiction is an exact error, not a nudge. */
@@ -517,7 +585,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
   const notes: string[] = [];
-  const plan = fitFixedSpans(alignFrames(ripCleats(applyMeasure(parsed.data), notes), notes), notes);
+  const plan = fitFixedSpans(alignFrames(ripCleats(fitThickness(applyMeasure(parsed.data), notes), notes), notes), notes);
   const clashes: string[] = [];
   const resized = new Map<string, number>();
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
@@ -567,15 +635,53 @@ export function solveBoard(input: BoardPlan): SolveResult {
   }
   if (errors.length) return { ok: false, errors };
 
+  // A part no relation places goes beside the parts it is joined to, once they are placed; the origin is only for a root.
+  const neighboursOf = (id: string) => plan.joints.flatMap((joint) => (joint.a === id ? [joint.b] : joint.b === id ? [joint.a] : [])).filter((other) => other !== id && works.has(other) && byId.get(other)?.stock.kind !== "hardware");
+  const hostsSomething = (id: string) => plan.relations.some((relation) => POSITION.has(relation.kind) && relation.part !== id && (("host" in relation && relation.host === id) || ("a" in relation && (relation.a === id || relation.b === id))));
+  const floating = new Set<string>();
+  const loose: string[] = [];
+  let rooted = false;
   for (const work of works.values()) {
     const placed = plan.relations.some((relation) => relation.part === work.id && POSITION.has(relation.kind));
     if (placed) continue;
+    const part = byId.get(work.id)!;
+    const neighbours = neighboursOf(work.id);
+    if (part.stock.kind !== "hardware" && !hostsSomething(work.id) && rooted) {
+      if (neighbours.length) { floating.add(work.id); continue; }
+      loose.push(work.name);
+    }
+    if (part.stock.kind !== "hardware") rooted = true;
     for (const axis of AXES) {
       if (work.bound[axis]) continue;
       work.position[axis] = 0;
       work.bound[axis] = true;
     }
   }
+  if (loose.length) return { ok: false, errors: loose.map((name) => `unsatisfiable: ${name} is placed by no relation and joined to no part, so nothing says where it goes. Give ${name} a relation (on-top-of, attached-to-face or an offset) to the part it belongs on, and a joint`) };
+  /** Places an axis of a part from a placed joined neighbour, or at the origin when no part is placed on that axis yet. */
+  const placeFromNeighbour = (work: Work, axis: Axis, loop = false): boolean => {
+    if (work.bound[axis]) return false;
+    const near = neighboursOf(work.id).map((id) => works.get(id)!).find((other) => other.bound[axis]);
+    if (near) {
+      bind(work, axis, near.position[axis], loop ? "loop" : "inherit", clashes, loop ? { kind: "loop", host: near.name, hostId: near.id } : { kind: "inherit", host: near.name, hostId: near.id });
+      return true;
+    }
+    if ([...works.values()].some((other) => other.bound[axis])) return false;
+    work.position[axis] = 0;
+    work.bound[axis] = true;
+    work.boundWhy[axis] = loop ? "loop" : "origin";
+    work.placedBy[axis] = { kind: loop ? "loop" : "origin" };
+    return true;
+  };
+  const placeFloating = (): boolean => {
+    let any = false;
+    for (const id of floating) {
+      const work = works.get(id)!;
+      for (const axis of AXES) if (placeFromNeighbour(work, axis)) any = true;
+      if (AXES.every((axis) => work.bound[axis])) floating.delete(id);
+    }
+    return any;
+  };
 
   const seen = new Set<string>();
   const pending = plan.relations.filter((relation) => POSITION.has(relation.kind) && relation.kind !== "spaced").filter((relation) => {
@@ -831,17 +937,39 @@ export function solveBoard(input: BoardPlan): SolveResult {
     }
     if (!moved) {
       pullFromHosts();
-      const waiting = pending.findIndex((relation, index) => !done.has(index));
-      const work = waiting >= 0 ? works.get(pending[waiting].part) : undefined;
-      const axis = work ? AXES.find((item) => !work.bound[item] && !pending.some((rel) => rel.part === work.id && rel.kind !== "between" && "host" in rel && !setsAxis(rel, item))) : undefined;
-      if (!work || !axis) break;
-      work.position[axis] = 0;
-      work.bound[axis] = true;
-      work.boundWhy[axis] = "origin";
-      work.placedBy[axis] = { kind: "origin" };
+      if (placeFloating()) continue;
+      const waiting = pending.filter((_, index) => !done.has(index));
+      if (!waiting.length) break;
+      // Unplaced parts the waiting relations hang on: their hosts first, then the parts themselves.
+      const candidates = [...new Set([
+        ...waiting.flatMap((rel) => ("host" in rel ? [rel.host] : "a" in rel ? [rel.a, rel.b] : [])),
+        ...waiting.map((rel) => rel.part),
+      ])].map((id) => works.get(id)).filter((work): work is Work => !!work && AXES.some((axis) => !work.bound[axis]));
+      const free = (work: Work, axis: Axis) => !work.bound[axis] && !pending.some((rel, index) => !done.has(index) && rel.part === work.id && setsAxis(rel, axis));
+      let placedOne = false;
+      for (const work of candidates) {
+        for (const axis of AXES) if (free(work, axis) && placeFromNeighbour(work, axis)) placedOne = true;
+        if (placedOne) break;
+      }
+      // A loop of relations (a leg placed from the top that rests on it): place one member and let the loop's other relation show the clash.
+      if (!placedOne) {
+        for (const work of candidates) {
+          const axis = AXES.find((item) => !work.bound[item]);
+          if (axis && placeFromNeighbour(work, axis, true)) { placedOne = true; break; }
+        }
+      }
+      if (!placedOne) break;
     }
   }
+  placeFloating();
   if (clashes.length) return { ok: false, errors: [clashes[0]], ...(clashFixes.has(clashes[0]) ? { fixes: [clashFixes.get(clashes[0])!] } : {}) };
+  if (floating.size) {
+    return { ok: false, errors: [...floating].map((id) => {
+      const work = works.get(id)!;
+      const missing = AXES.filter((axis) => !work.bound[axis]);
+      return `unsatisfiable: ${work.name} is placed by no relation along ${missing.join(" or ")}, and none of the parts it is joined to (${neighboursOf(id).map((other) => works.get(other)!.name).join(", ")}) is placed there. Give ${work.name} a relation to a placed part`;
+    }) };
+  }
   // A soft centering that never found its group copies its host, as it would have without it.
   pending.forEach((relation, index) => {
     if (done.has(index) || !soft.has(relation) || relation.kind !== "centered") return;

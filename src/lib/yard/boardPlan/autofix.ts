@@ -41,7 +41,7 @@ export function applyFixes(plan: BoardPlan, fixes: PlanFix[]): BoardPlan {
   let parts = plan.parts;
   const done = new Set<string>();
   for (const fix of fixes) {
-    const key = fix.kind === "drop" ? `${fix.match.part}:${fix.match.axis ?? fix.match.kind}` : fix.kind === "offset" || fix.kind === "row" ? `${fix.part}:${fix.axis}` : `${fix.part}:length`;
+    const key = fix.kind === "drop" ? `${fix.match.part}:${fix.match.axis ?? fix.match.kind}` : fix.kind === "offset" || fix.kind === "row" ? `${fix.part}:${fix.axis}` : fix.kind === "orient" ? `${fix.part}:orient` : `${fix.part}:length`;
     if (done.has(key)) continue;
     done.add(key);
     if (fix.kind === "drop") {
@@ -53,6 +53,8 @@ export function applyFixes(plan: BoardPlan, fixes: PlanFix[]): BoardPlan {
       else relations.push({ kind: "offset", part: fix.part, host: fix.host, axis: fix.axis, inches: fix.inches });
     } else if (fix.kind === "row") {
       relations = relations.map((relation) => (relation.kind === "spaced" && relation.part === fix.part && relation.axis === fix.axis ? { ...relation, start: fix.start } : relation));
+    } else if (fix.kind === "orient") {
+      parts = parts.map((part) => (part.id === fix.part ? { ...part, along: fix.along, orient: fix.orient } : part));
     } else {
       parts = parts.map((part) => (part.id === fix.part ? { ...part, stock: { ...part.stock, length: fix.length } } : part));
     }
@@ -67,11 +69,11 @@ export function autoFix(start: BoardPlan, maxSteps = AUTO_FIX_STEPS): AutoFixed 
   let plan = start;
   let current = checkPlan(plan);
   let best: AutoFixed = { ...current, plan, steps: 0 };
-  const seen = new Set<string>([JSON.stringify([plan.relations, plan.parts.map((part) => part.stock.length)])]);
+  const seen = new Set<string>([JSON.stringify([plan.relations, plan.parts.map((part) => [part.stock.length, part.along, part.orient])])]);
   let stale = 0;
   for (let step = 1; step <= maxSteps && current.stage !== 4 && current.fixes.length; step++) {
     const next = applyFixes(plan, current.fixes);
-    const key = JSON.stringify([next.relations, next.parts.map((part) => part.stock.length)]);
+    const key = JSON.stringify([next.relations, next.parts.map((part) => [part.stock.length, part.along, part.orient])]);
     if (seen.has(key)) break;
     seen.add(key);
     plan = next;

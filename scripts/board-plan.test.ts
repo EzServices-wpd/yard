@@ -122,6 +122,7 @@ describe("board plan rulebook", () => {
         { id: "a", name: "A", role: "side", along: "x", stock: pineBoard },
         { id: "b", name: "B", role: "side", along: "x", stock: pineBoard },
       ],
+      relations: [{ kind: "offset", part: "b", host: "a", axis: "x", inches: 0 }],
     }));
     assert.equal(solved.ok, true);
     if (!solved.ok) return;
@@ -1383,6 +1384,7 @@ describe("board plan round 6 rulebook", () => {
         { id: "rail", name: "Rail", role: "rail", along: "x", orient: "on-edge", stock: pineBoard },
         { id: "slat", name: "Slat 3", role: "slat", along: "x", stock: pineBoard },
       ],
+      relations: [{ kind: "offset", part: "slat", host: "rail", axis: "x", inches: 0 }],
     }));
     assert.equal(solved.ok, true);
     if (!solved.ok) return;
@@ -2327,5 +2329,112 @@ describe("board plan round 11: cleat tilt, out-of-plane moves, hardware within p
     const gap = gaps.find((line) => /belongs (on top of Post|under Cap)/.test(line));
     assert.ok(gap, gaps.join(" | "));
     assert.match(gap!, /0\.50 in along y to sit flush/);
+  });
+});
+
+describe("board plan round 12: sheets, flat hardware, frame plane, tilted snaps, neighbour placement, dressed thickness", () => {
+  const est = (usd: number) => ({ source: "estimate" as const, usd });
+  const solveCheck = (input: BoardPlan) => {
+    const solved = solveBoard(input);
+    assert.equal(solved.ok, true, solved.ok ? "" : solved.errors.join(" | "));
+    if (!solved.ok) throw new Error("unsolved");
+    const compiled = compileBoard(solved.plan, solved.poses);
+    return { solved, compiled, gaps: checkBoard(solved.plan, solved.poses, compiled) };
+  };
+  const ply = (id: string, name: string, length: number, face: number) => ({ id, name, role: name.toLowerCase(), along: "x" as const, orient: "flat" as const, stock: { kind: "sheet" as const, species: "pine", nominal: "3/4 plywood", actual: { thick: 0.75, face }, length, price: est(50) } });
+  const shed = (roofName: string) => plan({
+    parts: [ply("floor", "Floor", 48, 48), ply("roof", roofName, 54, 54)],
+    relations: [{ kind: "offset", part: "roof", host: "floor", axis: "y", inches: 40 }, { kind: "offset", part: "roof", host: "floor", axis: "x", inches: -3 }],
+    joints: [{ a: "roof", b: "floor", kind: "screw" }],
+  });
+
+  it("sends back a sheet part larger than any sheet, and buys the sheets the pieces really nest on", () => {
+    const out = solveCheck(shed("Roof"));
+    assert.ok(out.gaps.some((line) => /^Roof is 54\.00 × 54\.00 in and the largest sheet is 96 × 48 in: make it at most 96 in long and 48 in wide, or split it into 2 parts joined at a seam/.test(line)), out.gaps.join(" | "));
+    const row = out.compiled.buy.bom.find((line) => /plywood/i.test(line.name));
+    assert.equal(row?.quantity, 3, JSON.stringify(out.compiled.buy.bom));
+    const seamed = solveCheck(shed("Roof (two panels, seam at the ridge)"));
+    assert.ok(!seamed.gaps.some((line) => /largest sheet/.test(line)), seamed.gaps.join(" | "));
+    assert.equal(seamed.compiled.buy.bom.find((line) => /plywood/i.test(line.name))?.quantity, 3);
+  });
+
+  it("turns flat hardware mounted edge-on so it lies flat on its face", () => {
+    const back = { id: "back", name: "Back", role: "back", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 12 } };
+    const plate = { id: "plate", name: "Mending plate", role: "plate", along: "x" as const, orient: "flat" as const, stock: { ...pineBoard, kind: "hardware" as const, nominal: "plate", length: 3, actual: { thick: 0.1, face: 1.5 }, price: est(2) } };
+    const input = plan({ parts: [back, plate], relations: [{ kind: "attached-to-face", part: "plate", host: "back", face: "front" }, { kind: "offset", part: "plate", host: "back", axis: "x", inches: 4 }, { kind: "offset", part: "plate", host: "back", axis: "y", inches: 1 }], joints: [{ a: "plate", b: "back", kind: "screw" }] });
+    const out = solveCheck(input);
+    const gap = out.gaps.find((line) => /stands edge-on/.test(line));
+    assert.ok(gap, out.gaps.join(" | "));
+    assert.match(gap!, /^Mending plate stands edge-on to Back's face: .* Turn Mending plate so its thin side runs along z: set along x and orient on-edge$/);
+    const fixed = autoFix(input);
+    assert.ok(!fixed.failures.some((line) => /edge-on/.test(line)), fixed.failures.join(" | "));
+    assert.equal(fixed.plan.parts.find((part) => part.id === "plate")!.orient, "on-edge");
+  });
+
+  it("turns every mitered frame piece into the frame's plane, whatever relations placed it", () => {
+    const piece = (id: string, name: string, along: "x" | "y", length: number) => ({ id, name, role: "rail", along, orient: "on-edge" as const, stock: { ...pineBoard, length, nominal: "1x2", actual: { thick: 0.75, face: 1.5 }, price: est(3) } });
+    const out = solveCheck(plan({
+      parts: [piece("bottom", "Bottom rail", "x", 16), piece("top", "Top rail", "x", 16), piece("left", "Left rail", "y", 20), piece("right", "Right rail", "y", 20)],
+      relations: [
+        { kind: "flush-with", part: "left", host: "bottom", face: "left" }, { kind: "flush-with", part: "left", host: "bottom", face: "bottom" }, { kind: "flush-with", part: "left", host: "bottom", face: "front" },
+        { kind: "flush-with", part: "right", host: "bottom", face: "right" }, { kind: "flush-with", part: "right", host: "bottom", face: "bottom" }, { kind: "flush-with", part: "right", host: "bottom", face: "front" },
+        { kind: "flush-with", part: "top", host: "left", face: "left" }, { kind: "flush-with", part: "top", host: "left", face: "top" }, { kind: "flush-with", part: "top", host: "bottom", face: "front" },
+        ...(["bottom", "top", "left", "right"] as const).flatMap((part) => [{ kind: "mitered" as const, part, end: "start" as const, degrees: 45 }, { kind: "mitered" as const, part, end: "end" as const, degrees: 45 }]),
+      ],
+      joints: [{ a: "bottom", b: "left", kind: "glue" }, { a: "bottom", b: "right", kind: "glue" }, { a: "top", b: "left", kind: "glue" }, { a: "top", b: "right", kind: "glue" }],
+    }));
+    for (const pose of out.solved.poses) assert.ok(Math.abs(pose.size.depth - 0.75) < 0.01, pose.id + " " + JSON.stringify(pose.size));
+    assert.ok(out.solved.notes?.some((note) => /Left rail: turned to lie in the frame's plane/.test(note)));
+    assert.ok(!out.gaps.some((line) => /faces a different way|frame's plane/.test(line)), out.gaps.join(" | "));
+  });
+
+  it("does not snap a tilted part flat onto a face", () => {
+    const wall = { id: "wall", name: "Wall", role: "wall", along: "x" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 12, nominal: "1x8", actual: { thick: 0.75, face: 7.25 }, price: est(8) } };
+    const roof = { id: "roof", name: "Roof", role: "roof", along: "x" as const, orient: "flat" as const, stock: { ...pineBoard, length: 12, nominal: "1x8", actual: { thick: 0.75, face: 7.25 }, price: est(8) } };
+    const out = solveCheck(plan({ parts: [wall, roof], relations: [{ kind: "on-top-of", part: "roof", host: "wall" }, { kind: "offset", part: "roof", host: "wall", axis: "y", inches: 0 }].slice(0, 1).concat([]) as BoardPlan["relations"], joints: [{ a: "roof", b: "wall", kind: "screw" }] }));
+    const tilted = out.solved.poses.map((pose) => (pose.id === "roof" ? { ...pose, rotations: [{ axis: "x" as const, degrees: 30 }], corners: pose.corners.map((corner) => ({ ...corner, y: corner.y - 0.5 })), bounds: { min: { ...pose.bounds.min, y: pose.bounds.min.y - 0.5 }, max: { ...pose.bounds.max, y: pose.bounds.max.y - 0.5 } } } : pose));
+    const gaps = checkBoard(out.solved.plan, tilted, out.compiled);
+    assert.ok(!gaps.some((line) => /belongs/.test(line)), gaps.join(" | "));
+  });
+
+  it("places a part no relation places beside the part it is joined to, and names a part joined to nothing", () => {
+    const leg = (id: string, name: string) => ({ id, name, role: "leg", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length: 18, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: est(3) } });
+    const brace = { id: "brace", name: "Brace", role: "brace", along: "z" as const, orient: "on-edge" as const, stock: { ...pineBoard, length: 10 } };
+    const out = solveCheck(plan({ parts: [leg("a", "Left leg"), leg("b", "Right leg"), brace], relations: [{ kind: "offset", part: "b", host: "a", axis: "x", inches: 20 }], joints: [{ a: "brace", b: "b", kind: "screw" }] }));
+    const placed = out.solved.poses.find((pose) => pose.id === "brace")!;
+    const right = out.solved.poses.find((pose) => pose.id === "b")!;
+    assert.equal(placed.position.x, right.position.x);
+    const lost = solveBoard(plan({ parts: [leg("a", "Left leg"), brace] }));
+    assert.equal(lost.ok, false);
+    if (lost.ok) return;
+    assert.match(lost.errors[0], /^unsatisfiable: Brace is placed by no relation and joined to no part, so nothing says where it goes/);
+  });
+
+  it("breaks a loop of relations with a clash the code can fix, instead of leaving every part unplaced", () => {
+    const leg = (id: string, name: string) => ({ id, name, role: "leg", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length: 18, nominal: "2x2", actual: { thick: 1.5, face: 1.5 }, price: est(3) } });
+    const top = { id: "top", name: "Top", role: "top", along: "x" as const, orient: "flat" as const, stock: { ...pineBoard, length: 24, nominal: "1x12", actual: { thick: 0.75, face: 11.25 }, price: est(12) } };
+    const input = plan({
+      parts: [top, leg("l", "Left leg"), leg("r", "Right leg")],
+      relations: [{ kind: "offset", part: "r", host: "l", axis: "x", inches: 20 }, { kind: "on-top-of", part: "top", host: "l" }, { kind: "on-top-of", part: "top", host: "r" }, { kind: "offset", part: "l", host: "top", axis: "y", inches: -20 }, { kind: "offset", part: "r", host: "l", axis: "y", inches: 0 }],
+      joints: [{ a: "top", b: "l", kind: "screw" }, { a: "top", b: "r", kind: "screw" }],
+    });
+    const raw = solveBoard(input);
+    if (!raw.ok) assert.ok(!raw.errors.some((line) => /of its own/.test(line)), raw.errors.join(" | "));
+    const fixed = autoFix(input);
+    assert.ok(fixed.stage >= 3, fixed.failures.join(" | "));
+  });
+
+  it("draws a board at its nominal thickness and says so, but keeps a glued lamination", () => {
+    const top = { id: "top", name: "Top", role: "top", along: "x" as const, orient: "flat" as const, stock: { ...pineBoard, length: 20, nominal: "1x16", actual: { thick: 1, face: 15.25 }, price: est(30) } };
+    const out = solveCheck(plan({ parts: [top] }));
+    assert.equal(out.solved.poses[0].size.height, 0.75);
+    assert.ok(out.solved.notes?.some((note) => note === "Top: 1x16 is 0.75 in thick, not the stated 1 in; drawn at 0.75 in"), JSON.stringify(out.solved.notes));
+    assert.ok(!out.gaps.some((line) => /in thick and 1x16/.test(line)), out.gaps.join(" | "));
+    const two = (id: string, thick: number) => ({ id, name: id, role: "post", along: "y" as const, orient: "upright" as const, stock: { ...pineBoard, length: 30, nominal: "2x4", actual: { thick, face: 3.5 }, price: est(5) } });
+    const lam = solveBoard(plan({ parts: [two("post", 3), two("cap", 1.75)], relations: [{ kind: "offset", part: "cap", host: "post", axis: "x", inches: 3 }], joints: [{ a: "post", b: "cap", kind: "glue" }] }));
+    assert.equal(lam.ok, true);
+    if (!lam.ok) return;
+    assert.equal(lam.plan.parts.find((part) => part.id === "post")!.stock.actual.thick, 3);
+    assert.equal(lam.plan.parts.find((part) => part.id === "cap")!.stock.actual.thick, 1.5);
   });
 });

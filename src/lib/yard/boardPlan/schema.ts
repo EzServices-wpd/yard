@@ -116,7 +116,9 @@ export type PlanFix =
   | { kind: "drop"; match: RelationMatch }
   | { kind: "length"; part: string; length: number }
   /** Move the start of a spaced row of copies. */
-  | { kind: "row"; part: string; axis: "x" | "y" | "z"; start: number };
+  | { kind: "row"; part: string; axis: "x" | "y" | "z"; start: number }
+  /** Turn a part: its length axis and how it lies. */
+  | { kind: "orient"; part: string; along: "x" | "y" | "z"; orient: "flat" | "on-edge" | "upright" };
 
 export type Pose = {
   id: string;

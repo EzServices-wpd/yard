@@ -5,7 +5,7 @@ import { spanFindings } from "../spanCheck";
 import { orderStepsBySupport } from "../supportOrder";
 import type { AssemblyStep, BomLine, BuildPlan, CutLine, Panel, PanelType, YardProject } from "../types";
 import type { BoardPlan, PlanFix, Pose, Vec3 } from "./schema";
-import { isWallHung } from "./solve";
+import { dressedThickness, isWallHung, localSize } from "./solve";
 
 /**
  * Turns a solved plan into a Yard project, a cut list, and a Buy list.
@@ -105,6 +105,35 @@ function plyInches(thick: number): 0.25 | 0.5 | 0.75 | null {
   return null;
 }
 
+/** The largest sheet sold: 4×8. */
+const SHEET_L = 96;
+const SHEET_W = 48;
+
+/** Whether a panel fits on one 4×8 sheet, either way round. */
+function fitsSheet(length: number, width: number): boolean {
+  const long = Math.max(length, width);
+  const short = Math.min(length, width);
+  return long <= SHEET_L + 1e-6 && short <= SHEET_W + 1e-6;
+}
+
+/** A panel larger than a sheet, cut into the fewest equal pieces that each fit one; a panel that fits stays whole. */
+function sheetPieces(length: number, width: number): [number, number][] {
+  if (fitsSheet(length, width)) return [[length, width]];
+  let best: { a: number; b: number } | null = null;
+  for (let a = 1; a <= 12; a++) for (let b = 1; b <= 12; b++) {
+    if (!fitsSheet(length / a, width / b) || (best && a * b >= best.a * best.b)) continue;
+    best = { a, b };
+  }
+  if (!best) return [[length, width]];
+  return Array.from({ length: best.a * best.b }, () => [length / best!.a, width / best!.b] as [number, number]);
+}
+
+/** The plan says a panel is pieced from several sheets: its name or role, or a feature, names a seam. */
+function seamDeclared(plan: BoardPlan, part: BoardPlan["parts"][number]): boolean {
+  const seam = /\b(?:seams?|seamed|pieced|spliced|two[- ]piece|joined panels?|butt[- ]joined)\b/i;
+  return seam.test(`${part.name} ${part.role}`) || plan.features.some((feature) => seam.test(feature.phrase) && (feature.partIds ?? []).includes(part.id));
+}
+
 function sheetStock(thick: number, label: string): { id?: string; price?: number; name: string } {
   const band = plyInches(thick);
   const id = !band ? undefined : label === "4×8"
@@ -149,6 +178,13 @@ function parseStock(nominal: string | undefined): StockSpec | null {
   }
   const known = SECTION[key];
   if (known) return { thick: known[0], face: known[1], min: known[0] - 0.06, max: known[0] + 0.06 };
+  // Nominal lumber named by two whole numbers (1x16, 2x14) is a dressed size: a 1x is 0.75 in thick.
+  const whole = key.match(/^(\d+)x(\d+)$/);
+  const dressed = whole ? dressedThickness(key) : null;
+  if (whole && dressed != null) {
+    const wide = Math.max(Number(whole[1]), Number(whole[2]));
+    return { thick: dressed, face: wide <= 7 ? wide - 0.5 : wide - 0.75, min: dressed - 0.06, max: dressed + 0.06 };
+  }
   const pair = key.match(/^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/);
   if (pair) {
     const a = Number(pair[1]);
@@ -344,9 +380,10 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
   ];
   for (const rows of sheetGroups.values()) {
     const part = plan.parts.find((item) => item.id === rows[0].id)!;
-    const pieces = rows.map((pose) => {
+    // A panel larger than any sheet is bought as the pieces it must be cut from, so the sheet count is always one that nests.
+    const pieces = rows.flatMap((pose) => {
       const owner = plan.parts.find((item) => item.id === pose.id)!;
-      return [blankLength(plan, pose), owner.stock.actual.face] as [number, number];
+      return sheetPieces(blankLength(plan, pose), owner.stock.actual.face);
     });
     const thick = part.stock.actual.thick;
     let best: { qty: number; label: string; id?: string; price?: number; name: string } | null = null;
@@ -802,6 +839,8 @@ function faceTarget(plan: BoardPlan, mover: Pose, anchor: Pose, byId: Map<string
 
 /** Which of two related parts moves, and where: the one whose axis is an editable number, onto the face the relation names. */
 function snapFace(plan: BoardPlan, a: Pose, b: Pose, byId: Map<string, Pose>): Snap | null {
+  // A tilted part's faces are not the box's faces: a sloped roof does not snap flat onto a wall.
+  if ([a, b].some((pose) => pose.rotations.some((turn) => Math.abs(turn.degrees) > 0.1))) return null;
   let { mover, anchor } = moverOf(plan, a, b);
   // Boards that meet edge to edge in one plane line up in it before anything else moves.
   const plane = edgeMates(a, b);
@@ -1200,6 +1239,12 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       gaps.push(`${part.name} is ${part.stock.actual.thick.toFixed(2)} in thick and ${part.stock.nominal} is ${spec.thick.toFixed(2)} in`);
     }
     if (part.stock.kind === "sheet") {
+      const long = Math.max(part.stock.length, part.stock.actual.face);
+      const short = Math.min(part.stock.length, part.stock.actual.face);
+      if (!fitsSheet(long, short) && !seamDeclared(plan, part)) {
+        const split = sheetPieces(long, short).length;
+        gaps.push(`${part.name} is ${long.toFixed(2)} × ${short.toFixed(2)} in and the largest sheet is ${SHEET_L} × ${SHEET_W} in: make it at most ${SHEET_L} in long and ${SHEET_W} in wide, or split it into ${split} parts joined at a seam (name the seam in the parts)`);
+      }
       if (!plyInches(part.stock.actual.thick) && !laminated) {
         gaps.push(`${part.name} is ${part.stock.actual.thick.toFixed(2)} in thick and no plywood in the Buy is that thick`);
       }
@@ -1294,8 +1339,59 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
       break;
     }
   }
+  // Flat hardware (a hinge leaf, a plate, a bracket) lies flat on the face it is mounted to, not edge-on to it.
+  for (const pose of poses) {
+    const part = partOf(pose.id);
+    if (pose.id.includes("~") || !part || part.stock.kind !== "hardware" || /\b(?:screws|nails|bolts|anchors?|plugs?|glue|finish|stain|paint|kit|pack|hooks?|knobs?|pulls?|handles?)\b/.test(words(part))) continue;
+    if (pose.rotations.some((turn) => Math.abs(turn.degrees) > 0.1)) continue;
+    const plate = plateAxis(pose);
+    if (!plate) continue;
+    const row = poses.filter((other) => other.id.split("~")[0] === pose.id);
+    const partners = linked(pose.id).map((id) => byId.get(id)).filter((other): other is Pose => !!other && !isHardware(other.id));
+    const span = (p: Pose, q: Pose, axis: "x" | "y" | "z") => Math.min(p.bounds.max[axis], q.bounds.max[axis]) - Math.max(p.bounds.min[axis], q.bounds.min[axis]);
+    const contacts: { axis: "x" | "y" | "z"; other: Pose; area: number }[] = [];
+    let set = false;
+    for (const copy of row) for (const other of partners) {
+      const spans = (["x", "y", "z"] as const).map((axis) => ({ axis, len: span(copy, other, axis) }));
+      // Let into the wood along its thin side (a mortised hinge): it lies flat already.
+      if (spans.every((item) => item.len > 1 / 16)) { if (spans.find((item) => item.axis === plate)!.len >= dimOf(copy, plate) - 0.01) set = true; continue; }
+      const touch = spans.filter((item) => Math.abs(item.len) <= 1 / 16);
+      const open = spans.filter((item) => item.len > 1 / 16);
+      if (touch.length === 1 && open.length === 2) contacts.push({ axis: touch[0].axis, other, area: open[0].len * open[1].len });
+    }
+    if (set || !contacts.length || contacts.some((item) => item.axis === plate)) continue;
+    const mount = contacts.sort((p, q) => q.area - p.area)[0];
+    const longOf = (size: { width: number; height: number; depth: number }) => (size.width >= size.height && size.width >= size.depth ? "x" : size.height >= size.depth ? "y" : "z");
+    const thinOf = (size: { width: number; height: number; depth: number }) => (size.width <= size.height && size.width <= size.depth ? "x" : size.height <= size.depth ? "y" : "z");
+    const now = localSize(part.stock, part.along, part.orient);
+    let turn: { along: "x" | "y" | "z"; orient: "flat" | "on-edge" | "upright" } | null = null;
+    for (const along of [part.along, ...(["x", "y", "z"] as const).filter((axis) => axis !== part.along)]) {
+      for (const orient of ["flat", "on-edge", "upright"] as const) {
+        const size = localSize(part.stock, along, orient);
+        if (thinOf(size) !== mount.axis) continue;
+        const keeps = (pick: { along: "x" | "y" | "z"; orient: "flat" | "on-edge" | "upright" }) => pick.along === part.along && longOf(localSize(part.stock, pick.along, pick.orient)) === longOf(now);
+        if (!turn || (!keeps(turn) && keeps({ along, orient }))) turn = { along, orient };
+      }
+      if (turn) break;
+    }
+    if (turn && fixSink) fixSink.push({ kind: "orient", part: part.id, along: turn.along, orient: turn.orient });
+    gaps.push(`${pose.name} stands edge-on to ${mount.other.name}'s face: a hinge leaf, plate or bracket lies flat on the face it is mounted to. Turn ${pose.name} so its thin side runs along ${mount.axis}${turn ? `: set along ${turn.along} and orient ${turn.orient}` : ""}`);
+  }
   // Mitered frame pieces lie in one plane: a rail in front of the stiles leaves the corners open.
   const framedParts = frameMembers(plan, poses);
+  // And they all face one way: a member whose face normal differs from the rest of the frame stands across it.
+  {
+    const normals = new Map<string, number>();
+    for (const id of framedParts) { const plane = byId.get(id) && plateAxis(byId.get(id)!); if (plane) normals.set(plane, (normals.get(plane) ?? 0) + 1); }
+    const frameNormal = [...normals.entries()].sort((p, q) => q[1] - p[1])[0]?.[0];
+    if (frameNormal && normals.size > 1) {
+      for (const id of framedParts) {
+        const pose = byId.get(id)!;
+        const plane = plateAxis(pose);
+        if (plane && plane !== frameNormal) gaps.push(`${pose.name} faces a different way from the rest of the frame: its face normal is along ${plane} and the frame's is along ${frameNormal}. Turn ${pose.name} so it lies in the frame's plane`);
+      }
+    }
+  }
   for (const joint of plan.joints) {
     const a = byId.get(joint.a);
     const b = byId.get(joint.b);
