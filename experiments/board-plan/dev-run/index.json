@@ -1,0 +1,65 @@
+{
+  "spent": 0,
+  "index": [
+    {
+      "prompt": "sawhorse with splayed legs",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "child rocking chair with curved rockers",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "dog house with a sloped roof",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "picture frame with mitered corners",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "A-frame step ladder",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "side table with tapered legs",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "blanket chest with a hinged lid",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "wall shelf 24 wide",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "stool with four stretchers",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    },
+    {
+      "prompt": "adirondack chair with an angled back",
+      "served": "engine",
+      "reason": "AI is not available in this environment",
+      "costUsd": 0
+    }
+  ]
+}

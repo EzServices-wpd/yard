@@ -1,0 +1,135 @@
+{
+  "prompt": "A-frame step ladder",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "6 pieces · 5 sizes · 1/2-day · ~$86.84",
+  "cuts": [
+    {
+      "name": "Back",
+      "qty": 1,
+      "lengthIn": 48,
+      "widthIn": 46.5,
+      "thicknessIn": 0.25,
+      "material": "1/4\" plywood 4x8 (backer)",
+      "notes": ""
+    },
+    {
+      "name": "Upright",
+      "qty": 2,
+      "lengthIn": 48,
+      "widthIn": 16,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Bottom",
+      "qty": 1,
+      "lengthIn": 46.5,
+      "widthIn": 15.75,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Center support",
+      "qty": 1,
+      "lengthIn": 46.5,
+      "widthIn": 15.75,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Top",
+      "qty": 1,
+      "lengthIn": 46.5,
+      "widthIn": 15.75,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "3/4\" Plywood 4×8",
+      "qty": 1,
+      "cost": 38.43,
+      "catalogId": "plywood-3-4-4x8",
+      "notes": "From nest · 1 sheet · 1/8\" kerf included."
+    },
+    {
+      "name": "1/4\" plywood 4x8 (backer)",
+      "qty": 1,
+      "cost": 24.98,
+      "catalogId": "plywood-1-4-4x8",
+      "notes": "1 thin back panel (A) — not nested on the 3/4\" sheets."
+    },
+    {
+      "name": "#8 x 1-1/4\" wood screws",
+      "qty": 1,
+      "cost": 8.47,
+      "catalogId": "screws-8",
+      "notes": "42 screws from the model's joints: 12 for 6 butt joints, 30 for 5 back edges."
+    },
+    {
+      "name": "Wood glue",
+      "qty": 1,
+      "cost": 4.98,
+      "catalogId": "glue",
+      "notes": ""
+    },
+    {
+      "name": "Furniture anti-tip kit",
+      "qty": 1,
+      "cost": 9.98,
+      "catalogId": "",
+      "notes": "Strap or bracket from the top back into a wall stud so the unit stays upright."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Yard built a a-frame step ladder as a simple open frame sized for it. Change any size in Measure. Frame Step Ladder. Unit 48\" wide × 16\" deep × 48\" high. Freestanding rectangle. Mark the footprint on the floor. Check it is square. 6 parts on this list. Assumed 48\" wide — type a width to lock it. Assumed 48\" tall — type a height to lock it. Assumed 16\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 3/4\" Plywood 4×8 and 1/4\" plywood (backer)",
+      "description": "Circular saw and a straightedge — or take this cut list to the lumber aisle and have them cut the sheets. Good face up. Write the letter from the cut list on the waste face (the side nobody sees). From the 3/4\" Plywood 4×8: 1 Left upright 48 × 16 × 3/4\". 1 Right upright 48 × 16 × 3/4\". 1 Top 46 1/2 × 15 3/4 × 3/4\". 1 Bottom 46 1/2 × 15 3/4 × 3/4\". 1 Center support 46 1/2 × 15 3/4 × 3/4\". From the 1/4\" plywood (backer): 1 Back 48 × 46 1/2 × 1/4\". Label every piece on the waste face before you move the stack."
+    },
+    {
+      "step": 3,
+      "title": "Stand the main box",
+      "description": "Lay the two uprights on edge. Left upright — 48 × 16 × 3/4\"; Right upright — 48 × 16 × 3/4\". One join: attach Bottom to both uprights with 4 × #8 × 1 1/4\" screws (2 per upright). Glue the mating edges. Predrill near the ends so the ply does not split. Where: Top of Bottom sits 3/4\" up from the floor — flush with the bottom ends of both uprights. Front edge flush with the front of both uprights."
+    },
+    {
+      "step": 4,
+      "title": "Attach Top to both uprights",
+      "description": "One join: attach Top to both uprights with 4 × #8 × 1 1/4\" screws (2 per upright). Glue the mating edges. Predrill near the ends so the ply does not split. Where: Top of Top sits 48\" up from the floor — flush with the top ends of both uprights. Front edge flush with the front of both uprights."
+    },
+    {
+      "step": 5,
+      "title": "Set remaining dividers",
+      "description": "Center support 1 — 46 1/2 × 15 3/4 × 3/4\". Plumb each one. Screw through the nearest shelf or top. Set the Center support 1 on the Bottom. Fasten it with #8 × 1 1/4\" screws, the same screws on the Buy list. Where: Center support: 22 7/8\" from the inside face of Left upright and 22 7/8\" from the inside face of Right upright. Square a pencil line across Bottom at each mark and stand the divider on it. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 6,
+      "title": "Attach Back to the back of the box",
+      "description": "One join: attach Back to the back edges of both Uprights, Top, Bottom and Center support with 30 × #8 × 1 1/4\" screws, one about every 8\" along each edge. Square the box first: both diagonals measure the same. Glue the mating edges. Predrill near the ends so the ply does not split. That brings the build to 42 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 7,
+      "title": "Level it",
+      "description": "Level the unit. The back is already on it so the box stays square. If it sits on a floor that is out, shim the feet, keeping the main box square."
+    },
+    {
+      "step": 8,
+      "title": "Strap the top to a wall stud with the anti-tip kit",
+      "description": "With the unit standing where it lives, find a stud behind its top with a stud finder. Screw the anti-tip kit's bracket to the top back edge and its wall bracket into the stud, then connect the strap snug, so the unit stays upright."
+    }
+  ],
+  "snapshot": null
+}

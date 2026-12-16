@@ -1,0 +1,95 @@
+import { z } from "zod";
+
+/**
+ * A board-level plan. The solver and the rulebook read this object only.
+ * They do not read the sentence the person typed.
+ */
+export const stockSchema = z.object({
+  kind: z.enum(["board", "sheet", "dowel", "hardware"]),
+  species: z.string().min(1).optional(),
+  nominal: z.string().min(1).optional(),
+  actual: z.object({
+    thick: z.number().positive(),
+    face: z.number().positive(),
+  }),
+  length: z.number().positive(),
+  price: z.discriminatedUnion("source", [
+    z.object({ source: z.literal("listing"), catalogId: z.string().min(1) }),
+    z.object({ source: z.literal("estimate"), usd: z.number().positive() }),
+  ]),
+});
+
+export const partSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  role: z.string().min(1),
+  /** Which local axis the stock length runs along, before any tilt. */
+  along: z.enum(["x", "y", "z"]),
+  stock: stockSchema,
+});
+
+const axis = z.enum(["x", "y", "z"]);
+const face = z.enum(["left", "right", "front", "back", "top", "bottom"]);
+
+export const relationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("between"), part: z.string(), a: z.string(), b: z.string(), axis }),
+  z.object({ kind: z.literal("on-top-of"), part: z.string(), host: z.string() }),
+  z.object({ kind: z.literal("flush-with"), part: z.string(), host: z.string(), face }),
+  z.object({ kind: z.literal("attached-to-face"), part: z.string(), host: z.string(), face }),
+  z.object({ kind: z.literal("centered"), part: z.string(), host: z.string(), axis }),
+  z.object({ kind: z.literal("offset"), part: z.string(), host: z.string(), axis, inches: z.number() }),
+  z.object({ kind: z.literal("angled"), part: z.string(), axis, degrees: z.number() }),
+  z.object({ kind: z.literal("mitered"), part: z.string(), end: z.enum(["start", "end"]), degrees: z.number().positive() }),
+  z.object({ kind: z.literal("taper"), part: z.string(), from: z.number().positive(), to: z.number().positive() }),
+]);
+
+export const jointSchema = z.object({
+  a: z.string().min(1),
+  b: z.string().min(1),
+  kind: z.enum(["screw", "glue", "pocket", "dowel", "hinge", "hang"]),
+});
+
+export const featureSchema = z.object({
+  phrase: z.string().min(1),
+  partIds: z.array(z.string()).default([]),
+  buyNames: z.array(z.string()).default([]),
+  stepTitles: z.array(z.string()).default([]),
+});
+
+export const boardPlanSchema = z.object({
+  name: z.string().min(1),
+  parts: z.array(partSchema).min(1),
+  relations: z.array(relationSchema).default([]),
+  joints: z.array(jointSchema).default([]),
+  features: z.array(featureSchema).default([]),
+});
+
+export type Stock = z.infer<typeof stockSchema>;
+export type BoardPart = z.infer<typeof partSchema>;
+export type Relation = z.infer<typeof relationSchema>;
+export type BoardJoint = z.infer<typeof jointSchema>;
+export type BoardFeature = z.infer<typeof featureSchema>;
+export type BoardPlan = z.infer<typeof boardPlanSchema>;
+
+export type Vec3 = { x: number; y: number; z: number };
+
+export type Pose = {
+  id: string;
+  name: string;
+  position: Vec3;
+  size: { width: number; height: number; depth: number };
+  rotation: { axis: "x" | "y" | "z"; degrees: number };
+  bounds: { min: Vec3; max: Vec3 };
+  /** Center of the foot, or the start end, after the tilt. */
+  foot: Vec3;
+  /** Center of the far end after the tilt. */
+  top: Vec3;
+  miters: { end: "start" | "end"; degrees: number }[];
+  taper?: { from: number; to: number };
+};
+
+export type SolveResult =
+  | { ok: true; plan: BoardPlan; poses: Pose[] }
+  | { ok: false; errors: string[] };
+
+export { solveBoard } from "./solve";

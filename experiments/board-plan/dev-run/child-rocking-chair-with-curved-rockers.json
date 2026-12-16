@@ -1,0 +1,142 @@
+{
+  "prompt": "child rocking chair with curved rockers",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "9 pieces · 6 sizes · 1/2-day · ~$56.38",
+  "cuts": [
+    {
+      "name": "Rocker",
+      "qty": 2,
+      "lengthIn": 36,
+      "widthIn": 1.25,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Seat",
+      "qty": 1,
+      "lengthIn": 32,
+      "widthIn": 26,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": "Notch the corners 1 1/2\" × 1 1/2\" so the board fits around the legs."
+    },
+    {
+      "name": "Leg",
+      "qty": 2,
+      "lengthIn": 31.75,
+      "widthIn": 1.5,
+      "thicknessIn": 1.5,
+      "material": "2×2 (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Backrest",
+      "qty": 1,
+      "lengthIn": 26,
+      "widthIn": 16,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Center support",
+      "qty": 1,
+      "lengthIn": 26,
+      "widthIn": 16.25,
+      "thicknessIn": 0.75,
+      "material": "3/4\" Plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Leg",
+      "qty": 2,
+      "lengthIn": 15,
+      "widthIn": 1.5,
+      "thicknessIn": 1.5,
+      "material": "2×2 (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "3/4\" Plywood 4×8",
+      "qty": 1,
+      "cost": 38.43,
+      "catalogId": "plywood-3-4-4x8",
+      "notes": "From nest · 1 sheet · 1/8\" kerf included."
+    },
+    {
+      "name": "2×2 (8 ft)",
+      "qty": 1,
+      "cost": 4.5,
+      "catalogId": "lumber-2x2-8",
+      "notes": "4 parts (leg) cut to 31 3/4\", 15\", from 1 × 8 ft solid lumber with 1/8\" kerf."
+    },
+    {
+      "name": "#8 x 1-1/4\" wood screws",
+      "qty": 1,
+      "cost": 8.47,
+      "catalogId": "screws-8",
+      "notes": "32 screws from the model's joints: 32 for 14 butt joints."
+    },
+    {
+      "name": "Wood glue",
+      "qty": 1,
+      "cost": 4.98,
+      "catalogId": "glue",
+      "notes": ""
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the footprint before the first cut",
+      "description": "Rocking chair. Rocking chair 26\" wide × 32\" deep × 17\" high. Freestanding sit piece — mark the footprint on the floor and check it is square. 9 parts on this list. Assumed 26\" wide — type a width to lock it. Assumed 17\" tall — type a height to lock it. Assumed 32\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 3/4\" Plywood 4×8 and 2×2 (8 ft)",
+      "description": "Circular saw and a straightedge — or take this cut list to the lumber aisle and have them cut the sheets. Good face up. Write the letter from the cut list on the waste face (the side nobody sees). From the 3/4\" Plywood 4×8: 2 Rocker 36 × 1 1/4 × 3/4\". 1 Seat 32 × 26 × 3/4\". 1 Backrest 26 × 16 × 3/4\". 1 Center support 26 × 16 1/4 × 3/4\". From the 2×2 (8 ft): 2 C Leg 31 3/4 × 1 1/2 × 1 1/2\". 2 F Leg 15 × 1 1/2 × 1 1/2\". Label every piece on the waste face before you move the stack. — especially Seat, Backrest, and each Rocker rail when listed."
+    },
+    {
+      "step": 3,
+      "title": "Glue up the thick parts",
+      "description": "Front left leg: 2 layers of 3/4\" Plywood 4×8; Front right leg: 2 layers of 3/4\" Plywood 4×8; Back left leg: 2 layers of 3/4\" Plywood 4×8; Back right leg: 2 layers of 3/4\" Plywood 4×8. Spread glue on each face, stack the layers with the edges flush, clamp them flat and let them cure before shaping or drilling."
+    },
+    {
+      "step": 4,
+      "title": "Set the Center support 1",
+      "description": "Set the Center support 1 on the floor, square to the marks. It is the base the next parts fasten to."
+    },
+    {
+      "step": 5,
+      "title": "Mount the rockers",
+      "description": "Rocker 1 — 36 × 1 1/4 × 3/4\"; Rocker 2 — 36 × 1 1/4 × 3/4\". Mount each curved rocker rail under the legs — Rocker 1 and Rocker 2, not skis or a sled. Screw up through the rocker into each C leg. Keep both rockers parallel so the chair tracks straight. Set the Rocker 1 on the floor, square to the marks. It is the base the next parts fasten to. Where: Top edges of both rockers sit 1 1/4\" up from the floor. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 6,
+      "title": "Stand the legs and frame",
+      "description": "Front left leg — 15 × 1 1/2 × 1 1/2\"; Front right leg — 15 × 1 1/2 × 1 1/2\"; Back left leg — 31 3/4 × 1 1/2 × 1 1/2\"; Back right leg — 31 3/4 × 1 1/2 × 1 1/2\". Aprons / seat rails as labeled. Set the four legs plumb on the footprint. Glue and #8 × 1 1/4\" screws through the aprons into the legs. Predrill near the ends so the ply does not split. Set the Front left leg on the Rocker 1. Fasten it with #8 × 1 1/4\" screws, the same screws on the Buy list. Drive 8 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 7,
+      "title": "Attach the seat",
+      "description": "Seat — 32 × 26 × 3/4\". Set the seat on the frame at sit height. Glue and screw down into the front seat rail and side rails / legs. Predrill near the ends. Where: Top of Seat sits 17\" up from the floor. Its underside rests on the top of Center support and both F legs, 16 1/4\" up from the floor. Drive 12 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 8,
+      "title": "Attach the back",
+      "description": "Backrest — 26 × 16 × 3/4\". Screw the backrest to the back legs above the seat. Glue the joints too. The back must not rack when you lean. Where: Top edge of Backrest sits 33\" up from the floor. Drive 8 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 32 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 9,
+      "title": "Level it and sit-test",
+      "description": "Level the rocking chair on the floor. Shim a foot if the floor is out, keeping the frame square. Sit on the seat — it should feel solid, not springy. Wipe glue squeeze-out."
+    }
+  ],
+  "snapshot": null
+}

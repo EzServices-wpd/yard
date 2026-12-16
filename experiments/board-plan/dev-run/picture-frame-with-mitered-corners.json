@@ -1,0 +1,142 @@
+{
+  "prompt": "picture frame with mitered corners",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "26 pieces of Standard Popsicle Stick · weekend · ~$38.94",
+  "cuts": [
+    {
+      "name": "Rail",
+      "qty": 8,
+      "lengthIn": 4.5,
+      "widthIn": 0.375,
+      "thicknessIn": 0.08,
+      "material": "Standard Popsicle Stick",
+      "notes": ""
+    },
+    {
+      "name": "Spacer",
+      "qty": 8,
+      "lengthIn": 4.5,
+      "widthIn": 0.375,
+      "thicknessIn": 0.08,
+      "material": "Standard Popsicle Stick",
+      "notes": ""
+    },
+    {
+      "name": "Stile",
+      "qty": 8,
+      "lengthIn": 4.5,
+      "widthIn": 0.375,
+      "thicknessIn": 0.08,
+      "material": "Standard Popsicle Stick",
+      "notes": ""
+    },
+    {
+      "name": "Stand",
+      "qty": 2,
+      "lengthIn": 4.125,
+      "widthIn": 0.375,
+      "thicknessIn": 0.08,
+      "material": "Standard Popsicle Stick",
+      "notes": ""
+    },
+    {
+      "name": "Acrylic",
+      "qty": 1,
+      "lengthIn": 7,
+      "widthIn": 5,
+      "thicknessIn": 0.125,
+      "material": "Clear acrylic sheet",
+      "notes": "Cut from the clear acrylic sheet on the Buy list."
+    },
+    {
+      "name": "Backer",
+      "qty": 1,
+      "lengthIn": 7.875,
+      "widthIn": 5.875,
+      "thicknessIn": 0.0625,
+      "material": "Chipboard sheet",
+      "notes": "Cut from the chipboard sheet on the Buy list."
+    }
+  ],
+  "buy": [
+    {
+      "name": "Standard Popsicle Sticks",
+      "qty": 1,
+      "cost": 14.98,
+      "catalogId": "popsicle-standard",
+      "notes": "26 pieces · Cut to: 4 1/2\", 4 1/8\" · from 26 whole sticks"
+    },
+    {
+      "name": "Wood glue",
+      "qty": 1,
+      "cost": 4.98,
+      "catalogId": "glue",
+      "notes": "Primary join: glue · ~16 joints"
+    },
+    {
+      "name": "Clear acrylic sheet 9 × 12",
+      "qty": 1,
+      "cost": 9.99,
+      "catalogId": "acrylic-sheet",
+      "notes": "Score and snap it to 5\" × 7\" (the photo size); it sits in front of the photo."
+    },
+    {
+      "name": "Chipboard sheets 8 1/2 × 11",
+      "qty": 1,
+      "cost": 8.99,
+      "catalogId": "chipboard-sheet",
+      "notes": "One sheet cut to 5 7/8\" × 7 7/8\" is the backer."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Read this Picture frame · 5×7 photo · 4 3/4×6 3/4 window before you cut",
+      "description": "26 pieces of Standard Popsicle Stick. 2 marked cuts (2 × 4 1/8\"). 24 pieces stay full stock. Envelope about 6 1/4\" × 4 1/8\" × 8 5/16\"."
+    },
+    {
+      "step": 2,
+      "title": "Lay out the footprint on the bench",
+      "description": "Tape a rectangle 6 5/16\" × 4 1/8\" on the bench. Mark centerlines both ways."
+    },
+    {
+      "step": 3,
+      "title": "Cut the Standard Popsicle Stick and Clear acrylic sheet and Chipboard sheet",
+      "description": "From the Standard Popsicle Stick: 8 Rail 4 1/2 × 3/8 × 1/16\". 8 Spacer 4 1/2 × 3/8 × 1/16\". 8 Stile 4 1/2 × 3/8 × 1/16\". 2 Stand 4 1/8 × 3/8 × 1/16\". From the Clear acrylic sheet: 1 Acrylic 7 × 5 × 1/8\". From the Chipboard sheet: 1 Backer 7 7/8 × 5 7/8 × 1/16\". Snips or a razor on a scrap board. Mark A, B, C on the first of each size, then batch the rest."
+    },
+    {
+      "step": 4,
+      "title": "Glue the top and bottom rails — 8 rail sticks",
+      "description": "8 rail sticks. Wood glue. Hold 30–60 seconds. Wipe squeeze-out. Let it cure overnight before it carries weight. Dry-fit the joint, then join. Rails set the window width (the photo less a quarter inch) and end flush at the outer corners; longer sides lap whole sticks face to face. Where: The rails lie at 1/4\", 5/8\", 7 3/4\" and 8 1/8\" up from the bottom (center lines)."
+    },
+    {
+      "step": 5,
+      "title": "Glue the stiles behind the rails — 8 stile sticks",
+      "description": "8 stile sticks. Wood glue. Hold 30–60 seconds. Wipe squeeze-out. Let it cure overnight before it carries weight. Dry-fit the joint, then join. Stiles set the window height and overlap the rails at all four corners: a closed band whose inner edge is the lip that holds the photo. Where: The 8 stiles stand plumb, 4 1/2\" tall."
+    },
+    {
+      "step": 6,
+      "title": "Glue the spacer behind the border, sized to the photo — 8 spacer sticks",
+      "description": "8 spacer sticks. Wood glue. Hold 30–60 seconds. Wipe squeeze-out. Let it cure overnight before it carries weight. Dry-fit the joint, then join. Frame face down. The spacer sticks ring a 5 1/16\" × 7 1/16\" opening, just bigger than the photo, so it seats against the lip. Stack, front to back: border, clear acrylic (5\" × 7\"), photo, backer, then the stand feet. Tape the backer on with four tabs (lift them to change the photo), or glue its edge for good. Where: The spacers lie at 7/16\" and 7 7/8\" up from the bottom (center lines). The 4 spacers stand plumb, 4 1/2\" tall, centers 5 7/16\" apart one way and 1/16\" the other — measure the diagonals equal."
+    },
+    {
+      "step": 7,
+      "title": "Set the acrylic, photo and backer into the spacer",
+      "description": "Frame face down. Peel the film off the acrylic, set it in the spacer opening against the lip, then lay the photo face down on it, then the backer over the spacer sticks. Tape it on with four tabs (lift them to change the photo), or glue its edge for good. Glue the Backer to the parts it meets and clamp it until it sets. It is too thin for a screw."
+    },
+    {
+      "step": 8,
+      "title": "Glue the two stand feet under the bottom corners — 2 stand foots",
+      "description": "2 stand foots. Wood glue. Hold 30–60 seconds. Wipe squeeze-out. Let it cure overnight before it carries weight. Dry-fit the joint, then join. Flat under the bottom band, reaching front and back, they stand the frame on a shelf. Where: All 2 stands lie flat on the floor (center line)."
+    },
+    {
+      "step": 9,
+      "title": "Check plumb and square",
+      "description": "Stand it up. Sight the long edges. If something racks, find the soft joint and re-join."
+    }
+  ],
+  "snapshot": null
+}

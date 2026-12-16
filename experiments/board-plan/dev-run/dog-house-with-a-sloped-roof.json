@@ -1,0 +1,214 @@
+{
+  "prompt": "dog house with a sloped roof",
+  "served": "engine",
+  "reason": "AI is not available in this environment",
+  "costUsd": 0,
+  "calls": 1,
+  "summary": "19 pieces · 7 sizes · 1-day · ~$165",
+  "cuts": [
+    {
+      "name": "Back slat",
+      "qty": 4,
+      "lengthIn": 34.5,
+      "widthIn": 2,
+      "thicknessIn": 0.75,
+      "material": "1×6 Board (8 ft)",
+      "notes": ""
+    },
+    {
+      "name": "Floor",
+      "qty": 1,
+      "lengthIn": 34.5,
+      "widthIn": 15.25,
+      "thicknessIn": 0.75,
+      "material": "23/32\" BC exterior plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Top",
+      "qty": 1,
+      "lengthIn": 34.5,
+      "widthIn": 15.25,
+      "thicknessIn": 0.75,
+      "material": "23/32\" BC exterior plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Door",
+      "qty": 1,
+      "lengthIn": 34.375,
+      "widthIn": 27,
+      "thicknessIn": 0.75,
+      "material": "23/32\" BC exterior plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Back post",
+      "qty": 2,
+      "lengthIn": 30,
+      "widthIn": 0.75,
+      "thicknessIn": 0.75,
+      "material": "23/32\" BC exterior plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Front post",
+      "qty": 2,
+      "lengthIn": 30,
+      "widthIn": 0.75,
+      "thicknessIn": 0.75,
+      "material": "23/32\" BC exterior plywood 4×8",
+      "notes": ""
+    },
+    {
+      "name": "Slat",
+      "qty": 8,
+      "lengthIn": 14.5,
+      "widthIn": 2,
+      "thicknessIn": 0.75,
+      "material": "1×6 Board (8 ft)",
+      "notes": ""
+    }
+  ],
+  "buy": [
+    {
+      "name": "23/32\" BC exterior plywood 4×8",
+      "qty": 1,
+      "cost": 51.31,
+      "catalogId": "plywood-3-4-4x8",
+      "notes": "From nest · 1 sheet · 1/8\" kerf included. BC exterior-glue plywood: an outdoor build has no interior sheet goods."
+    },
+    {
+      "name": "1×6 Board (8 ft)",
+      "qty": 2,
+      "cost": 29.36,
+      "catalogId": "lumber-1x6-8",
+      "notes": "2 × 8 ft 1×6 Board (8 ft) for the 12 parts on the cut list. Packed with 1/8\" kerf."
+    },
+    {
+      "name": "#8 x 1-1/4\" exterior-coated or stainless wood screws",
+      "qty": 2,
+      "cost": 25.98,
+      "catalogId": "outdoor-screws",
+      "notes": "56 screws from the model's joints: 56 for 28 butt joints. Exterior-coated or stainless so they stay bright in the rain and leave no rust streaks."
+    },
+    {
+      "name": "Titebond III Ultimate wood glue (waterproof, exterior)",
+      "qty": 1,
+      "cost": 8.97,
+      "catalogId": "outdoor-glue",
+      "notes": "Waterproof exterior glue for every joint on an outdoor build."
+    },
+    {
+      "name": "Soft-close concealed cabinet hinges",
+      "qty": 1,
+      "cost": 8.99,
+      "catalogId": "cabinet-hinges",
+      "notes": "2 hinges for 1 door (1 pair): 2 on a door up to 40\" tall, 3 up to 60\", 4 up to 80\", 5 above. Hang each door with a 1/16\" gap all round."
+    },
+    {
+      "name": "Cabinet bar pulls",
+      "qty": 1,
+      "cost": 12.98,
+      "catalogId": "cabinet-bar-pulls",
+      "notes": "One bar pull on each door or drawer (1 pull)."
+    },
+    {
+      "name": "Exterior finish — spar urethane or exterior oil, 1 quart (also seals the end grain)",
+      "qty": 1,
+      "cost": 18.98,
+      "catalogId": "outdoor-finish",
+      "notes": "Three coats on every face. Flood the bottom ends of Left front post, Left back post, Right front post, Right back post and every other cut end until they stop soaking it in."
+    },
+    {
+      "name": "Outdoor furniture glides (nylon, nail-in)",
+      "qty": 1,
+      "cost": 7.99,
+      "catalogId": "outdoor-glides",
+      "notes": "One under each foot (4) so the end grain sits off wet ground."
+    }
+  ],
+  "steps": [
+    {
+      "step": 1,
+      "title": "Confirm the kennel before the first cut",
+      "description": "Dog house. Freestanding wooden dog crate 36\" wide × 16\" deep × 30\" high. The dog goes inside. Mark the rectangle on the floor. 19 parts on this list. No shelves. Assumed 36\" wide — type a width to lock it. Assumed 30\" tall — type a height to lock it. Assumed 16\" deep — type a depth to lock it."
+    },
+    {
+      "step": 2,
+      "title": "Cut the 23/32\" BC exterior plywood 4×8 and 1×6 Board (8 ft)",
+      "description": "Circular saw and a straightedge — or take this cut list to the lumber aisle and have them cut the sheets. Good face up. Write the letter from the cut list on the waste face (the side nobody sees). From the 23/32\" BC exterior plywood 4×8: 2 Uprights 30 × 3/4 × 3/4\". 2 Back posts 30 × 3/4 × 3/4\". 1 Floor 34 1/2 × 15 1/4 × 3/4\". 1 Top 34 1/2 × 15 1/4 × 3/4\". 1 Door 34 3/8 × 27 × 3/4\". From the 1×6 Board (8 ft): 8 Slats 14 1/2 × 2 × 3/4\". 4 Back slats 34 1/2 × 2 × 3/4\". Label every piece on the waste face before you move the stack."
+    },
+    {
+      "step": 3,
+      "title": "Stand the sides, floor, and back",
+      "description": "Left front post — 30 × 3/4 × 3/4\"; Left back post — 30 × 3/4 × 3/4\"; Right front post — 30 × 3/4 × 3/4\"; Right back post — 30 × 3/4 × 3/4\". Floor — 34 1/2 × 15 1/4 × 3/4\". Glue and #8 × 1¼\" exterior screws. Floor sits between the sides, tight to the back. Check both diagonals before the glue skins. Where: Top of Floor sits 3/4\" up from the floor — flush with the bottom ends of the left front post and the right front post. Front edge flush with the front of the left front post and the right front post. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 4,
+      "title": "Fasten the Right slat 4, Right slat 3, Right slat 2 and Right slat 1",
+      "description": "Fasten the Right slat 4 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Fasten the Right slat 3 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Fasten the Right slat 2 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Fasten the Right slat 1 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 16 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 5,
+      "title": "Fasten the Left slat 4",
+      "description": "Fasten the Left slat 4 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 6,
+      "title": "Fasten the Back slat 4",
+      "description": "Fasten the Back slat 4 to both posts and both slats with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 7,
+      "title": "Fasten the Left slat 3",
+      "description": "Fasten the Left slat 3 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 8,
+      "title": "Fasten the Back slat 3",
+      "description": "Fasten the Back slat 3 to both posts and both slats with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 9,
+      "title": "Fasten the Left slat 2",
+      "description": "Fasten the Left slat 2 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 10,
+      "title": "Fasten the Back slat 2",
+      "description": "Fasten the Back slat 2 to both posts and both slats with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 11,
+      "title": "Fasten the Left slat 1",
+      "description": "Fasten the Left slat 1 to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 12,
+      "title": "Fasten the Back slat 1",
+      "description": "Fasten the Back slat 1 to both posts and both slats with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2)."
+    },
+    {
+      "step": 13,
+      "title": "Screw the top on",
+      "description": "Top — 34 1/2 × 15 1/4 × 3/4\". Top sits between the sides, tight to the back — same join as the floor. Glue and #8 × 1¼\" exterior screws through both sides into the top edges, and into the back. Front edge flush. Fasten the Top to both posts with #8 x 1 1/4\" exterior screws, the same screws on the Buy list. Where: Top of Top sits 30\" up from the floor — flush with the top ends of the left front post and the right front post. Front edge flush with the front of the left front post and the right front post. Drive 4 × #8 × 1 1/4\" screws in this step, where the parts meet: one about every 8\" along each joint (at least 2). That brings the build to 56 screws where the parts meet, the count on the Buy list."
+    },
+    {
+      "step": 14,
+      "title": "Hang the door on 2 hinges and latch it",
+      "description": "Door — 34 3/8 × 27 × 3/4\". Set the door in place with a 1/16\" gap all round and screw two 3\" utility hinges along its left edge to the left upright. No screws go through the door into anything else, so it opens. Fit the barrel bolt on its free edge so it locks shut. The bolt shoots into the right upright. The door sits above the floor and leaves a 1½\" air gap at the top. Where: Hinge centers 3\" down from the top and 3\" up from the bottom of Door (21\" apart), on the hinge edge (the left edge) — on the cabinet side that is 3 3/4\" and 24 3/4\" up from the floor."
+    },
+    {
+      "step": 15,
+      "title": "Drill air holes and set it down",
+      "description": "Drill three 1½\" holes, about 2\" down from the top, on each side and the back — 4\" apart. A wooden crate has to breathe. Set the kennel on the floor. No wall lag."
+    },
+    {
+      "step": 16,
+      "title": "Seal it for outdoors — finish, end grain and feet",
+      "description": "Sand to 180 grit and wipe off the dust. Seal the end grain first: brush finish onto the bottom ends of Left front post, Left back post, Right front post, Right back post and every other cut end, let it soak in, and add coats until the end grain stops drinking — end grain wicks water up into the wood. Then brush three coats of exterior finish (spar urethane or exterior oil) on every face, inside and out, with a light sand between coats. When the finish is dry, tap a nylon glide into each of the 4 feet so the sealed end grain sits off wet ground."
+    }
+  ],
+  "snapshot": null
+}
