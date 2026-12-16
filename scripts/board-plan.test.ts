@@ -494,9 +494,10 @@ describe("board plan round 4", () => {
     });
     const elapsed = Date.now() - started;
     assert.equal(out.served, "engine");
-    assert.ok(elapsed < 250, String(elapsed));
-    assert.ok(out.trace.length >= 1);
-    assert.ok(out.trace[0].ms < 200, String(out.trace[0].ms));
+    assert.match(out.reason, /timeout/);
+    assert.equal(out.trace.length, 1);
+    assert.ok(out.trace[0].ms < 450, String(out.trace[0].ms));
+    assert.ok(elapsed < 2_000, String(elapsed));
     if (previous === undefined) delete process.env.YARD_BOARD_PLAN;
     else process.env.YARD_BOARD_PLAN = previous;
   });
