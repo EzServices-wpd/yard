@@ -178,17 +178,17 @@ export const WORKED_TABLE: BoardPlan = {
   parts: [
     board("leg", "Leg", "leg", "y", 16, 1.5, 1.5),
     board("legB", "Leg B", "leg", "y", 16, 1.5, 1.5),
-    board("apron", "Apron", "apron", "x", 18.5, 0.75, 3.5),
+    { ...board("apron", "Apron", "apron", "x", 18.5, 0.75, 3.5), orient: "on-edge" as const },
     board("top", "Top", "top", "x", 22, 0.75, 16),
     board("brace", "Brace", "leg", "y", 16, 1.5, 1.5),
   ],
   relations: [
     { kind: "offset", part: "legB", host: "leg", axis: "x", inches: 20 },
-    { kind: "offset", part: "apron", host: "leg", axis: "y", inches: 15.25 },
+    { kind: "offset", part: "apron", host: "leg", axis: "y", inches: 12.5 },
     { kind: "between", part: "apron", a: "leg", b: "legB", axis: "x" },
     { kind: "on-top-of", part: "top", host: "apron" },
     { kind: "angled", part: "brace", axis: "z", degrees: 8 },
-    { kind: "offset", part: "brace", host: "leg", axis: "x", inches: 8 },
+    { kind: "offset", part: "brace", host: "leg", axis: "x", inches: 24 },
   ],
   joints: [
     { a: "apron", b: "leg", kind: "screw" },

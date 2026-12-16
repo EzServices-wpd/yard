@@ -166,6 +166,8 @@ export type Panel = {
    * y is up, x is width, z is depth.
    */
   rotation?: { axis: "x" | "y" | "z"; degrees: number };
+  /** Further tilts about the same foot, in the order written. Engine panels leave this unset. */
+  rotations?: { axis: "x" | "y" | "z"; degrees: number }[];
   /** A round rod from a to b (inches, from the box's min corner), drawn inside its bounding box: a leaning tipi pole. */
   strut?: { a: [number, number, number]; b: [number, number, number]; r: number };
   /** Curved form drawn in the part's box: a dome (half sphere, base down) or an open cone (tipi cover). */

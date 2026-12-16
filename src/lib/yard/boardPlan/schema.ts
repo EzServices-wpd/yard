@@ -25,6 +25,8 @@ export const partSchema = z.object({
   role: z.string().min(1),
   /** Which local axis the stock length runs along, before any tilt. y is up, x is width, z is depth. */
   along: z.enum(["x", "y", "z"]),
+  /** flat: thin side up. on-edge: the wide face is vertical. upright: the length stands up. */
+  orient: z.enum(["flat", "on-edge", "upright"]).optional(),
   stock: stockSchema,
   /** Copies of this part. count and a gap, or a span, along one axis. */
   repeat: z.object({
@@ -94,7 +96,10 @@ export type Pose = {
   name: string;
   position: Vec3;
   size: { width: number; height: number; depth: number };
+  /** First tilt, kept so a single rotation still reads as rotation. */
   rotation: { axis: "x" | "y" | "z"; degrees: number };
+  /** Up to two tilts, composed in the order they were written, both about the foot. */
+  rotations: { axis: "x" | "y" | "z"; degrees: number }[];
   bounds: { min: Vec3; max: Vec3 };
   corners: Vec3[];
   /** Center of the foot, or the start end, after the tilt. */

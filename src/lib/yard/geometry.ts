@@ -269,14 +269,16 @@ function spin(point: { x: number; y: number; z: number }, origin: { x: number; y
 export function panelWorldCorners(panel: Panel): { x: number; y: number; z: number }[] {
   const { x, y, z } = panel.position;
   const { width: w, height: h, depth: d } = panel.size;
-  if (panel.rotation && Math.abs(panel.rotation.degrees) > 1e-6) {
-    const pivot = boardTurnPivot(panel.size, panel.rotation);
+  const turns = panel.rotations?.filter((turn) => Math.abs(turn.degrees) > 1e-6)
+    ?? (panel.rotation && Math.abs(panel.rotation.degrees) > 1e-6 ? [panel.rotation] : []);
+  if (turns.length) {
+    const pivot = boardTurnPivot(panel.size, turns[0]);
     const origin = { x: x + pivot.x, y: y + pivot.y, z: z + pivot.z };
     const locals: [number, number, number][] = [
       [x, y, z], [x + w, y, z], [x + w, y, z + d], [x, y, z + d],
       [x, y + h, z], [x + w, y + h, z], [x + w, y + h, z + d], [x, y + h, z + d],
     ];
-    return locals.map(([px, py, pz]) => spin({ x: px, y: py, z: pz }, origin, panel.rotation!));
+    return locals.map(([px, py, pz]) => turns.reduce((point, turn) => spin(point, origin, turn), { x: px, y: py, z: pz }));
   }
   const yaw = panel.yaw ?? 0;
   const locals: [number, number, number][] = [

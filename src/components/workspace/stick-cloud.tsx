@@ -107,11 +107,18 @@ export function PanelMesh({
   // panel.yaw is Three.js Y-up radians (see tableFitted / panelWorldCorners).
   let groupRot: [number, number, number] = [0, yaw, 0];
   let meshPos: [number, number, number] = [0, 0, 0];
-  if (panel.rotation && Math.abs(panel.rotation.degrees) > 0.05) {
-    const pivot = boardTurnPivot(panel.size, panel.rotation);
-    const rad = (panel.rotation.degrees * Math.PI) / 180;
+  const turns = panel.rotations?.filter((turn) => Math.abs(turn.degrees) > 0.05)
+    ?? (panel.rotation && Math.abs(panel.rotation.degrees) > 0.05 ? [panel.rotation] : []);
+  if (turns.length) {
+    const pivot = boardTurnPivot(panel.size, turns[0]);
+    const q = new THREE.Quaternion();
+    for (const turn of turns) {
+      const vector = turn.axis === "x" ? new THREE.Vector3(1, 0, 0) : turn.axis === "y" ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(vector, (turn.degrees * Math.PI) / 180));
+    }
+    const euler = new THREE.Euler().setFromQuaternion(q, "XYZ");
     groupPos = [(panel.position.x + pivot.x) * explode, panel.position.y + pivot.y, (panel.position.z + pivot.z) * explode];
-    groupRot = panel.rotation.axis === "x" ? [rad, 0, 0] : panel.rotation.axis === "y" ? [0, rad, 0] : [0, 0, rad];
+    groupRot = [euler.x, euler.y, euler.z];
     meshPos = [w / 2 - pivot.x, h / 2 - pivot.y, d / 2 - pivot.z];
   }
 

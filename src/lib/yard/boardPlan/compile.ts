@@ -70,7 +70,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
     const part = plan.parts.find((item) => item.id === pose.id)!;
     const listing = part.stock.price.source === "listing" ? part.stock.price.catalogId : "lumber-1x4-8";
     const note = cutNote(pose);
-    const turned = Math.abs(pose.rotation.degrees) > 0.1;
+    const turns = pose.rotations.filter((turn) => Math.abs(turn.degrees) > 0.1);
     return {
       id: pose.id,
       type: panelType(part.role),
@@ -78,7 +78,7 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       position: { ...pose.position },
       size: { ...pose.size },
       materialId: listing,
-      ...(turned ? { rotation: { axis: pose.rotation.axis, degrees: pose.rotation.degrees } } : {}),
+      ...(turns.length ? { rotation: turns[0], rotations: turns } : {}),
       ...(note ? { cutNote: note } : {}),
       blank: {
         lengthIn: blankLength(plan, pose),
@@ -147,10 +147,17 @@ export function compileBoard(plan: BoardPlan, poses: Pose[]): CompiledBoard {
       });
       continue;
     }
-    const board = row.listing ? (getCatalogItem(row.listing)?.dims.length ?? 96) : 96;
-    const qty = Math.max(1, nestBoardCount(row.poses.map((pose) => blankLength(plan, pose)), board));
+    const cuts = row.poses.map((pose) => blankLength(plan, pose));
+    const stockLengths = [72, 96, 120, 144];
+    const longest = Math.max(...cuts);
+    const board = row.listing
+      ? (getCatalogItem(row.listing)?.dims.length ?? 96)
+      : (stockLengths.find((length) => length + 0.01 >= longest) ?? 144);
+    const qty = Math.max(1, nestBoardCount(cuts, board));
     const item = row.listing ? getCatalogItem(row.listing) : undefined;
-    const name = row.listing ? (item?.name ?? row.label) : `${row.label} — Estimated price`;
+    const feet = Math.round(board / 12);
+    const nominal = part.stock.nominal ?? "board";
+    const name = row.listing ? (item?.name ?? row.label) : `${nominal} × ${feet} ft — Estimated price`;
     const cost = row.listing ? item?.unitCostUsd : row.usd;
     bom.push({
       name,
@@ -298,6 +305,30 @@ export function checkBoard(plan: BoardPlan, poses: Pose[], compiled: CompiledBoa
     const base = Math.min(x1 - x0, z1 - z0);
     const height = Math.max(...poses.map((pose) => pose.bounds.max.y));
     if (base + 0.5 < height * 0.5) gaps.push("the frame will tip unless it is held");
+  }
+  const words = (part: BoardPlan["parts"][number]) => `${part.role} ${part.name}`.toLowerCase();
+  const mayStand = /leg|post|foot|base|rocker|runner|wall|cleat|side|box|rail|apron|stretcher|beam/;
+  for (const pose of poses) {
+    const part = plan.parts.find((item) => item.id === pose.id);
+    if (!part || pose.bounds.min.y > 0.1 || mayStand.test(words(part))) continue;
+    if (/bracket|shelf|lid|peg|hook|top|door/.test(words(part))) gaps.push(`${part.name} rests on the floor`);
+  }
+  const wallHung = /wall/i.test(plan.name) || plan.features.some((feature) => /wall/i.test(feature.phrase));
+  if (wallHung) {
+    const cleat = plan.parts.some((part) => /cleat|wall/.test(words(part)));
+    const hardware = compiled.buy.bom.some((line) => /cleat|anchor|screw/i.test(line.name));
+    if (!cleat || !hardware) gaps.push("a wall-hung build needs a cleat or wall hardware in the Buy");
+  }
+  for (const joint of plan.joints) {
+    if (joint.kind !== "hang") continue;
+    const host = plan.parts.find((part) => part.id === joint.b);
+    if (!host || !/wall|cleat/.test(words(host))) gaps.push(`a hang joint's host must be the wall or a cleat, not ${host?.name ?? joint.b}`);
+  }
+  for (const part of plan.parts) {
+    if (!/\blid\b|\bdoor\b/.test(words(part))) continue;
+    const hinged = plan.joints.some((joint) => joint.kind === "hinge" && (joint.a === part.id || joint.b === part.id));
+    const bought = compiled.buy.bom.some((line) => /hinge/i.test(line.name));
+    if (!hinged && !bought) gaps.push(`${part.name} has no hinge`);
   }
   const shown = compiled.buy.feasibility?.summary?.match(/~\$([\d,.]+)/);
   if (shown) {

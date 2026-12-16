@@ -3,6 +3,8 @@ import { boardPlanSchema, type BoardPlan, type Pose, type SolveResult, type Vec3
 type Axis = "x" | "y" | "z";
 type Size = { width: number; height: number; depth: number };
 
+type Turn = { axis: Axis; degrees: number };
+
 type Work = {
   id: string;
   name: string;
@@ -10,18 +12,31 @@ type Work = {
   size: Size;
   position: Vec3;
   bound: Record<Axis, boolean>;
-  rotation: { axis: Axis; degrees: number };
+  boundWhy: Record<Axis, string>;
+  rotation: Turn;
+  rotations: Turn[];
   miters: { end: "start" | "end"; degrees: number }[];
   taper?: { from: number; to: number };
 };
 
 const AXES: Axis[] = ["x", "y", "z"];
 
-function localSize(stock: BoardPlan["parts"][number]["stock"], along: Axis): Size {
+function localSize(stock: BoardPlan["parts"][number]["stock"], along: Axis, orient?: "flat" | "on-edge" | "upright"): Size {
   const { thick, face } = stock.actual;
   const length = stock.length;
-  if (along === "y") return { width: thick, height: length, depth: face };
+  const pose = orient ?? (along === "y" ? "upright" : "flat");
+  if (pose === "on-edge") {
+    if (along === "z") return { width: thick, height: face, depth: length };
+    if (along === "y") return { width: thick, height: length, depth: face };
+    return { width: length, height: face, depth: thick };
+  }
+  if (pose === "upright") {
+    if (along === "x") return { width: length, height: face, depth: thick };
+    if (along === "z") return { width: thick, height: face, depth: length };
+    return { width: thick, height: length, depth: face };
+  }
   if (along === "z") return { width: face, height: thick, depth: length };
+  if (along === "y") return { width: face, height: thick, depth: length };
   return { width: length, height: thick, depth: face };
 }
 
@@ -59,18 +74,15 @@ function farOf(size: Size, along: Axis): Vec3 {
 }
 
 function worldCorners(work: Work): Vec3[] {
-  const pivot = footPivot(work.size, work.along, work.rotation);
+  const pivot = footPivot(work.size, work.along, work.rotations[0] ?? work.rotation);
   const origin = { x: work.position.x + pivot.x, y: work.position.y + pivot.y, z: work.position.z + pivot.z };
   const corners: Vec3[] = [];
   for (const x of [0, work.size.width]) {
     for (const y of [0, work.size.height]) {
       for (const z of [0, work.size.depth]) {
-        corners.push(rotate(
-          { x: work.position.x + x, y: work.position.y + y, z: work.position.z + z },
-          origin,
-          work.rotation.axis,
-          work.rotation.degrees,
-        ));
+        let point = { x: work.position.x + x, y: work.position.y + y, z: work.position.z + z };
+        for (const turn of work.rotations) point = rotate(point, origin, turn.axis, turn.degrees);
+        corners.push(point);
       }
     }
   }
@@ -96,12 +108,14 @@ function world(work: Work): { min: Vec3; max: Vec3 } {
 
 const TOLERANCE = 0.1;
 
-function bind(work: Work, axis: Axis, value: number, why: string): string | null {
+function bind(work: Work, axis: Axis, value: number, why: string, clashes: string[]): string | null {
   if (work.bound[axis] && Math.abs(work.position[axis] - value) > TOLERANCE) {
-    return `unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and it is already ${work.position[axis].toFixed(2)}`;
+    clashes.push(`unsatisfiable: ${work.name} ${why} wants ${axis} at ${value.toFixed(2)} and ${work.boundWhy[axis]} wants ${axis} at ${work.position[axis].toFixed(2)}`);
+    return null;
   }
   work.position[axis] = value;
   work.bound[axis] = true;
+  work.boundWhy[axis] = why;
   return null;
 }
 
@@ -111,37 +125,85 @@ function readyAxis(work: Work | undefined, axis: Axis): boolean {
 
 const POSITION = new Set(["between", "on-top-of", "flush-with", "attached-to-face", "centered", "offset", "spaced"]);
 
-function expandSpaced(plan: BoardPlan): { plan: BoardPlan; seeds: { id: string; axis: Axis; value: number }[] } {
-  const parts = [...plan.parts];
-  const relations = [];
-  const seeds: { id: string; axis: Axis; value: number }[] = [];
-  for (const rel of plan.relations) {
-    if (rel.kind !== "spaced") { relations.push(rel); continue; }
-    const src = parts.find((part) => part.id === rel.part);
-    if (!src) continue;
-    const size = localSize(src.stock, src.along);
-    const extent = rel.axis === "x" ? size.width : rel.axis === "y" ? size.height : size.depth;
-    const ids = [src.id];
-    for (let i = 1; i < rel.count; i++) {
-      const id = `${src.id}-${i + 1}`;
-      ids.push(id);
-      parts.push({ ...src, id, name: `${src.name} ${i + 1}` });
-    }
-    const start = rel.start ?? 0;
-    const positions = rel.end != null
-      ? ids.map((_, index) => start + (ids.length === 1 ? 0 : index * ((rel.end! - start - extent) / (ids.length - 1))))
-      : ids.map((_, index) => start + index * (extent + (rel.gap ?? 0)));
-    ids.forEach((id, index) => seeds.push({ id, axis: rel.axis, value: positions[index] }));
+function workFrom(part: BoardPlan["parts"][number], id = part.id, name = part.name): Work {
+  return {
+    id,
+    name,
+    along: part.along,
+    size: localSize(part.stock, part.along, part.orient),
+    position: { x: 0, y: 0, z: 0 },
+    bound: { x: false, y: false, z: false },
+    boundWhy: { x: "", y: "", z: "" },
+    rotation: { axis: "z", degrees: 0 },
+    rotations: [],
+    miters: [],
+  };
+}
+
+function poseFrom(work: Work): Pose {
+  if (work.rotations.length) {
+    const low = Math.min(...worldCorners(work).map((corner) => corner.y));
+    const dip = work.position.y - low;
+    if (dip > 0.001) work.position.y += dip;
   }
-  return { plan: { ...plan, parts, relations }, seeds };
+  const corners = worldCorners(work);
+  const pivot = footPivot(work.size, work.along, work.rotations[0] ?? work.rotation);
+  const anchorWorld = { x: work.position.x + pivot.x, y: work.position.y + pivot.y, z: work.position.z + pivot.z };
+  const far = farOf(work.size, work.along);
+  let top = { x: work.position.x + far.x, y: work.position.y + far.y, z: work.position.z + far.z };
+  for (const turn of work.rotations) top = rotate(top, anchorWorld, turn.axis, turn.degrees);
+  return {
+    id: work.id,
+    name: work.name,
+    position: work.position,
+    size: work.size,
+    rotation: work.rotations[0] ?? { axis: "z", degrees: 0 },
+    rotations: work.rotations,
+    bounds: world(work),
+    corners,
+    foot: anchorWorld,
+    top,
+    miters: work.miters,
+    taper: work.taper,
+  };
+}
+
+function shiftCopies(plan: BoardPlan, poses: Pose[]): { plan: BoardPlan; poses: Pose[] } {
+  const parts = [...plan.parts];
+  const next = [...poses];
+  for (const rel of plan.relations) {
+    if (rel.kind !== "spaced") continue;
+    const srcPose = next.find((pose) => pose.id === rel.part);
+    const srcPart = parts.find((part) => part.id === rel.part);
+    if (!srcPose || !srcPart) continue;
+    const extent = rel.axis === "x" ? srcPose.size.width : rel.axis === "y" ? srcPose.size.height : srcPose.size.depth;
+    const step = rel.end != null
+      ? (rel.count <= 1 ? 0 : (rel.end - srcPose.position[rel.axis] - extent) / Math.max(1, rel.count - 1))
+      : extent + (rel.gap ?? 0);
+    for (let i = 1; i < rel.count; i++) {
+      const id = `${srcPart.id}~${i + 1}`;
+      if (parts.some((part) => part.id === id)) continue;
+      const position = { ...srcPose.position, [rel.axis]: srcPose.position[rel.axis] + i * step };
+      parts.push({ ...srcPart, id, name: `${srcPart.name} ${i + 1}` });
+      const work = workFrom(srcPart, id, `${srcPart.name} ${i + 1}`);
+      work.position = position;
+      work.bound = { x: true, y: true, z: true };
+      work.rotations = srcPose.rotations.map((turn) => ({ ...turn }));
+      work.rotation = work.rotations[0] ?? { axis: "z", degrees: 0 };
+      work.miters = srcPose.miters.map((miter) => ({ ...miter }));
+      work.taper = srcPose.taper ? { ...srcPose.taper } : undefined;
+      next.push(poseFrom(work));
+    }
+  }
+  return { plan: { ...plan, parts }, poses: next };
 }
 
 /** Place every part from its relations. A contradiction is an exact error, not a nudge. */
 export function solveBoard(input: BoardPlan): SolveResult {
   const parsed = boardPlanSchema.safeParse(input);
   if (!parsed.success) return { ok: false, errors: parsed.error.issues.map((issue) => `unsatisfiable: ${issue.path.join(".")} ${issue.message}`) };
-  const expanded = expandSpaced(parsed.data);
-  const plan = expanded.plan;
+  const plan = parsed.data;
+  const clashes: string[] = [];
   const byId = new Map(plan.parts.map((part) => [part.id, part]));
   const works = new Map<string, Work>();
   for (const part of plan.parts) {
@@ -149,10 +211,12 @@ export function solveBoard(input: BoardPlan): SolveResult {
       id: part.id,
       name: part.name,
       along: part.along,
-      size: localSize(part.stock, part.along),
+      size: localSize(part.stock, part.along, part.orient),
       position: { x: 0, y: 0, z: 0 },
       bound: { x: false, y: false, z: false },
+      boundWhy: { x: "", y: "", z: "" },
       rotation: { axis: "z", degrees: 0 },
+      rotations: [],
       miters: [],
     });
   }
@@ -169,9 +233,15 @@ export function solveBoard(input: BoardPlan): SolveResult {
     const work = works.get(relation.part);
     if (!work) continue;
     if (relation.kind === "angled") {
-      if (work.rotation.degrees !== 0 && (work.rotation.axis !== relation.axis || Math.abs(work.rotation.degrees - relation.degrees) > 0.05)) {
-        errors.push(`unsatisfiable: ${work.name} is already tilted ${work.rotation.degrees}° about ${work.rotation.axis}`);
-      } else work.rotation = { axis: relation.axis, degrees: relation.degrees };
+      const same = work.rotations.find((turn) => turn.axis === relation.axis);
+      if (same && Math.abs(same.degrees - relation.degrees) > TOLERANCE) {
+        errors.push(`unsatisfiable: ${work.name} is already tilted ${same.degrees}° about ${same.axis}`);
+      } else if (!same && work.rotations.length >= 2) {
+        errors.push(`unsatisfiable: ${work.name} already has two tilts`);
+      } else if (!same) {
+        work.rotations.push({ axis: relation.axis, degrees: relation.degrees });
+        work.rotation = work.rotations[0];
+      }
     } else if (relation.kind === "mitered") work.miters.push({ end: relation.end, degrees: relation.degrees });
     else if (relation.kind === "taper") {
       if (work.taper && (work.taper.from !== relation.from || work.taper.to !== relation.to)) errors.push(`unsatisfiable: ${work.name} already tapers from ${work.taper.from} to ${work.taper.to}`);
@@ -179,12 +249,6 @@ export function solveBoard(input: BoardPlan): SolveResult {
     }
   }
   if (errors.length) return { ok: false, errors };
-  for (const seed of expanded.seeds) {
-    const work = works.get(seed.id);
-    if (!work) continue;
-    const error = bind(work, seed.axis, seed.value, "spaced");
-    if (error) return { ok: false, errors: [error] };
-  }
 
   for (const work of works.values()) {
     const placed = plan.relations.some((relation) => relation.part === work.id && POSITION.has(relation.kind));
@@ -213,16 +277,33 @@ export function solveBoard(input: BoardPlan): SolveResult {
     const faceAxis: Axis = side === "left" || side === "right" ? "x" : side === "front" || side === "back" ? "z" : "y";
     return faceAxis === axis;
   };
+  const inheritAxes = (work: Work, host: Work, except: Axis) => {
+    for (const axis of AXES) {
+      if (axis === except || work.bound[axis]) continue;
+      const waiting = pending.some((rel, index) => !done.has(index) && rel.part === work.id && setsAxis(rel, axis));
+      if (waiting || !host.bound[axis]) continue;
+      bind(work, axis, host.position[axis], "inherit", clashes);
+    }
+  };
+  const pullFromHosts = () => {
+    for (const relation of pending) {
+      if (relation.kind !== "offset" && relation.kind !== "centered" && relation.kind !== "on-top-of" && relation.kind !== "flush-with" && relation.kind !== "attached-to-face") continue;
+      const work = works.get(relation.part);
+      const host = works.get(relation.host);
+      if (!work || !host) continue;
+      const except: Axis = relation.kind === "on-top-of" ? "y" : relation.kind === "offset" || relation.kind === "centered" ? relation.axis : (relation.face === "left" || relation.face === "right" ? "x" : relation.face === "front" || relation.face === "back" ? "z" : "y");
+      inheritAxes(work, host, except);
+    }
+  };
   for (let pass = 0; pass < pending.length * 4 + 4; pass++) {
-    for (const work of works.values()) {
-      for (const axis of AXES) {
-        if (work.bound[axis]) continue;
-        const waiting = pending.some((relation, index) => !done.has(index) && relation.part === work.id && setsAxis(relation, axis));
-        if (!waiting) {
-          work.position[axis] = 0;
-          work.bound[axis] = true;
-        }
-      }
+    pullFromHosts();
+    for (const relation of pending) {
+      if (relation.kind !== "offset" && relation.kind !== "centered" && relation.kind !== "on-top-of" && relation.kind !== "flush-with" && relation.kind !== "attached-to-face") continue;
+      const work = works.get(relation.part);
+      const host = works.get(relation.host);
+      if (!work || !host) continue;
+      const except: Axis = relation.kind === "on-top-of" ? "y" : relation.kind === "offset" || relation.kind === "centered" ? relation.axis : (relation.face === "left" || relation.face === "right" ? "x" : relation.face === "front" || relation.face === "back" ? "z" : "y");
+      inheritAxes(work, host, except);
     }
     let moved = false;
     for (let index = 0; index < pending.length; index++) {
@@ -234,8 +315,10 @@ export function solveBoard(input: BoardPlan): SolveResult {
       let applied = false;
       if (relation.kind === "offset") {
         const host = works.get(relation.host);
-        if (host && readyAxis(host, relation.axis)) error = bind(work, relation.axis, host.position[relation.axis] + relation.inches, "offset");
-        else if (work.bound[relation.axis] && host && !host.bound[relation.axis]) error = bind(host, relation.axis, work.position[relation.axis] - relation.inches, "offset");
+        if (host && readyAxis(host, relation.axis)) {
+          error = bind(work, relation.axis, host.position[relation.axis] + relation.inches, "offset", clashes);
+          inheritAxes(work, host, relation.axis);
+        } else if (work.bound[relation.axis] && host && !host.bound[relation.axis]) error = bind(host, relation.axis, work.position[relation.axis] - relation.inches, "offset", clashes);
         else continue;
         applied = true;
       } else if (relation.kind === "on-top-of" || relation.kind === "centered" || relation.kind === "flush-with" || relation.kind === "attached-to-face") {
@@ -252,21 +335,27 @@ export function solveBoard(input: BoardPlan): SolveResult {
         const partBox = world(work);
         if (relation.kind === "on-top-of") {
           const rel = partBox.min.y - work.position.y;
-          if (readyAxis(host, "y")) error = bind(work, "y", box.max.y - rel, "on-top-of");
-          else error = bind(host, "y", partBox.min.y - (box.max.y - host.position.y), "on-top-of");
+          if (readyAxis(host, "y")) {
+            error = bind(work, "y", box.max.y - rel, "on-top-of", clashes);
+            inheritAxes(work, host, "y");
+          } else error = bind(host, "y", partBox.min.y - (box.max.y - host.position.y), "on-top-of", clashes);
         } else if (relation.kind === "centered") {
           const rel = (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - work.position[relation.axis];
           const mid = (box.min[relation.axis] + box.max[relation.axis]) / 2;
-          if (readyAxis(host, relation.axis)) error = bind(work, relation.axis, mid - rel, "centered");
-          else error = bind(host, relation.axis, (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - ((box.min[relation.axis] + box.max[relation.axis]) / 2 - host.position[relation.axis]), "centered");
+          if (readyAxis(host, relation.axis)) {
+            error = bind(work, relation.axis, mid - rel, "centered", clashes);
+            inheritAxes(work, host, relation.axis);
+          } else error = bind(host, relation.axis, (partBox.min[relation.axis] + partBox.max[relation.axis]) / 2 - ((box.min[relation.axis] + box.max[relation.axis]) / 2 - host.position[relation.axis]), "centered", clashes);
         } else {
           const side = relation.face;
           const axis: Axis = side === "left" || side === "right" ? "x" : side === "front" || side === "back" ? "z" : "y";
           const high = side === "right" || side === "front" || side === "top";
           const rel = (high ? partBox.max[axis] : partBox.min[axis]) - work.position[axis];
           const target = high ? box.max[axis] : box.min[axis];
-          if (readyAxis(host, axis)) error = bind(work, axis, target - rel, relation.kind);
-          else error = bind(host, axis, (high ? partBox.max[axis] : partBox.min[axis]) - ((high ? box.max[axis] : box.min[axis]) - host.position[axis]), relation.kind);
+          if (readyAxis(host, axis)) {
+            error = bind(work, axis, target - rel, relation.kind, clashes);
+            inheritAxes(work, host, axis);
+          } else error = bind(host, axis, (high ? partBox.max[axis] : partBox.min[axis]) - ((high ? box.max[axis] : box.min[axis]) - host.position[axis]), relation.kind, clashes);
         }
         applied = true;
       } else if (relation.kind === "between") {
@@ -284,7 +373,7 @@ export function solveBoard(input: BoardPlan): SolveResult {
         if (opening < -0.05 || Math.abs(opening - extent) > 0.1) {
           return { ok: false, errors: [`unsatisfiable: ${work.name} is ${extent.toFixed(2)} in along ${relation.axis} and the opening between ${a.name} and ${b.name} is ${opening.toFixed(2)} in`] };
         }
-        error = bind(work, relation.axis, left.max[relation.axis] - relMin, "between");
+        error = bind(work, relation.axis, left.max[relation.axis] - relMin, "between", clashes);
         applied = true;
       }
       if (error) return { ok: false, errors: [error] };
@@ -294,17 +383,28 @@ export function solveBoard(input: BoardPlan): SolveResult {
       }
     }
     if (!moved) {
+      pullFromHosts();
       const waiting = pending.findIndex((relation, index) => !done.has(index));
       const work = waiting >= 0 ? works.get(pending[waiting].part) : undefined;
-      const axis = work ? AXES.find((item) => !work.bound[item]) : undefined;
+      const axis = work ? AXES.find((item) => !work.bound[item] && !pending.some((rel) => rel.part === work.id && rel.kind !== "between" && "host" in rel && !setsAxis(rel, item))) : undefined;
       if (!work || !axis) break;
       work.position[axis] = 0;
       work.bound[axis] = true;
+      work.boundWhy[axis] = "origin";
     }
   }
+  if (clashes.length) return { ok: false, errors: [clashes[0]] };
   const stuck = pending.filter((_, index) => !done.has(index));
   if (stuck.length) {
     return { ok: false, errors: stuck.map((relation) => `unsatisfiable: ${relation.kind} for ${byId.get(relation.part)?.name ?? relation.part} could not be placed`) };
+  }
+  for (const relation of pending) {
+    if (relation.kind !== "offset" && relation.kind !== "centered" && relation.kind !== "on-top-of" && relation.kind !== "flush-with" && relation.kind !== "attached-to-face") continue;
+    const work = works.get(relation.part);
+    const host = works.get(relation.host);
+    if (!work || !host) continue;
+    const except: Axis = relation.kind === "on-top-of" ? "y" : relation.kind === "offset" || relation.kind === "centered" ? relation.axis : (relation.face === "left" || relation.face === "right" ? "x" : relation.face === "front" || relation.face === "back" ? "z" : "y");
+    inheritAxes(work, host, except);
   }
   for (const work of works.values()) {
     for (const axis of AXES) {
@@ -313,32 +413,8 @@ export function solveBoard(input: BoardPlan): SolveResult {
     }
   }
 
-  const poses: Pose[] = plan.parts.map((part) => {
-    const work = works.get(part.id)!;
-    const corners = worldCorners(work);
-    const pivot = footPivot(work.size, work.along, work.rotation);
-    const anchorWorld = { x: work.position.x + pivot.x, y: work.position.y + pivot.y, z: work.position.z + pivot.z };
-    const far = farOf(work.size, work.along);
-    const top = rotate(
-      { x: work.position.x + far.x, y: work.position.y + far.y, z: work.position.z + far.z },
-      anchorWorld,
-      work.rotation.axis,
-      work.rotation.degrees,
-    );
-    const box = world(work);
-    return {
-      id: work.id,
-      name: work.name,
-      position: work.position,
-      size: work.size,
-      rotation: work.rotation,
-      bounds: box,
-      corners,
-      foot: anchorWorld,
-      top,
-      miters: work.miters,
-      taper: work.taper,
-    };
-  });
-  return { ok: true, plan, poses };
+  if (clashes.length) return { ok: false, errors: [clashes[0]] };
+  const poses = plan.parts.map((part) => poseFrom(works.get(part.id)!));
+  const copied = shiftCopies(plan, poses);
+  return { ok: true, plan: copied.plan, poses: copied.poses };
 }
