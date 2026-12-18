@@ -225,7 +225,9 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
         estimatedCost: Math.round(HW.concealed.each * 2 * pairs * 100) / 100,
         notes: `${plural(n, "hinge")} for ${plural(doors.length, "door")} (${plural(pairs, "pair")}): 2 on a door up to 40" tall, 3 up to 60", 4 up to 80", 5 above. Hang each door with a 1/16" gap all round.`,
       });
-      const pulls = doors.length + project.panels.filter((panel) => /drawer front/i.test(panel.name)).length;
+      // One pull per front, of the front's own type: a door buys a bar pull here, a drawer front buys its cup pull
+      // with the drawer hardware in report.ts. Counting drawer fronts here too bought every drawer a second pull.
+      const pulls = doors.length;
       extra.push({
         name: "Cabinet bar pulls",
         quantity: Math.max(1, pulls),
@@ -234,7 +236,7 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
         searchQuery: "cabinet bar pulls door handle",
         asin: "B09TVX1TWZ",
         estimatedCost: 2.6 * Math.max(1, pulls),
-        notes: `One bar pull on each door or drawer (${plural(pulls, "pull")}).`,
+        notes: `One bar pull on each door (${plural(pulls, "pull")}).`,
       });
     }
   }
@@ -268,7 +270,8 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
   // Sliding leaves are not hinged, so the door block above never lists their pulls.
   const slidingLeaves = project.panels.filter((p) => p.name === "Sliding door");
   if (slidingLeaves.length && !ctx.screwless && !/bar pull/i.test(have())) {
-    const pulls = slidingLeaves.length + project.panels.filter((panel) => /drawer front/i.test(panel.name)).length;
+    // A drawer front's cup pull is bought with the drawer hardware (report.ts), not here.
+    const pulls = slidingLeaves.length;
     extra.push({
       name: "Cabinet bar pulls",
       quantity: Math.max(1, pulls),
@@ -277,7 +280,7 @@ export function hingedBuy(project: YardProject, bom: Bom, ctx: { crate: boolean;
       searchQuery: "cabinet bar pulls door handle",
       asin: "B09TVX1TWZ",
       estimatedCost: 2.6 * Math.max(1, pulls),
-      notes: `One bar pull on each door or drawer (${plural(pulls, "pull")}).`,
+      notes: `One bar pull on each door (${plural(pulls, "pull")}).`,
     });
   }
   for (const id of ["frame-glass", "acrylic-sheet"] as const) {

@@ -98,7 +98,7 @@ describe("span canaries stay the release build", () => {
       assert.equal(plan.bom.length, bom, prompt);
       assert.equal(plan.instructions.length, steps, prompt);
     };
-    pin("pocket vanity", 506.43, 50, 15, 17);
+    pin("pocket vanity", 493.45, 50, 15, 17);
     pin("Andersen 36x48", 439.26, 14, 8, 10);
     pin("desk 60x30x29", 330.05, 41, 8, 12);
     pin("3 foot Eiffel Tower from popsicle sticks", 19.96, 784, 2, 10);
